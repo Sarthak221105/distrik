@@ -65,9 +65,9 @@ export function SiteNav() {
         style={
           open || isScrolled
             ? {
-                backgroundColor: "rgba(255, 255, 255, 0.72)",
-                backdropFilter: "blur(16px) saturate(180%)",
-                WebkitBackdropFilter: "blur(16px) saturate(180%)",
+                backgroundColor: "rgba(255, 255, 255, 0.60)",
+                backdropFilter: "blur(12px) saturate(180%)",
+                WebkitBackdropFilter: "blur(12px) saturate(180%)",
               }
             : {
                 backgroundColor: "var(--surface)",
