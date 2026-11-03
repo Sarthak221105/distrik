@@ -25,8 +25,9 @@ export function SiteNav() {
 
   useEffect(() => {
     const updateScrollState = () => {
-      // Transition as soon as the user scrolls away from the top (> 15px)
-      setIsScrolled(window.scrollY > 15);
+      const scrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      // Transition to translucent frosted glass as soon as the user scrolls away from the top (> 15px)
+      setIsScrolled(scrollY > 15);
     };
 
     updateScrollState();
@@ -61,11 +62,22 @@ export function SiteNav() {
     <header className={cn(CONTAINER, "sticky top-0 z-40 pt-2.5 sm:pt-3.5")}>
       <nav
         aria-label="Main"
+        style={
+          open || isScrolled
+            ? {
+                backgroundColor: "rgba(255, 255, 255, 0.72)",
+                backdropFilter: "blur(16px) saturate(180%)",
+                WebkitBackdropFilter: "blur(16px) saturate(180%)",
+              }
+            : {
+                backgroundColor: "var(--surface)",
+              }
+        }
         className={cn(
           "w-full flex h-[54px] sm:h-[60px] items-center gap-3.5 sm:gap-4 rounded-full border px-4 sm:px-6 transition-all duration-300 ease-out",
           open || isScrolled
-            ? "border-border/60 bg-surface/80 shadow-md backdrop-blur-lg backdrop-saturate-150 supports-[backdrop-filter]:bg-surface/75"
-            : "border-border/80 bg-surface shadow-2xs",
+            ? "border-border/60 shadow-md"
+            : "border-border/80 shadow-2xs",
         )}
       >
         <Logo />
@@ -125,7 +137,12 @@ export function SiteNav() {
       <div
         id="mobile-menu"
         hidden={!open}
-        className="mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-border bg-surface/95 p-3.5 shadow-xl backdrop-blur-md lg:hidden"
+        style={{
+          backgroundColor: "rgba(255, 255, 255, 0.95)",
+          backdropFilter: "blur(16px) saturate(180%)",
+          WebkitBackdropFilter: "blur(16px) saturate(180%)",
+        }}
+        className="mt-2 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-border p-3.5 shadow-xl lg:hidden"
       >
         <div className="grid gap-1">
           {productLinks.map((l) => (
