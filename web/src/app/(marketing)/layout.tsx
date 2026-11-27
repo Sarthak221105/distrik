@@ -11,16 +11,16 @@ html { scroll-behavior: smooth; }
 
 export default function MarketingLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col overflow-x-clip bg-background">
+    <div className="font-marketing flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
       <style href="distrik-marketing-base" precedence="default">
         {baseCss}
       </style>
       <noscript>
-        <style>{`[data-reveal]{opacity:1!important;translate:none!important;filter:none!important}`}</style>
+        <style>{`[data-stagger],.tagline-word{opacity:1!important;translate:none!important}`}</style>
       </noscript>
       <a
         href="#main"
-        className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="button-sm sr-only z-50 rounded-xl bg-primary px-3 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-4 focus:left-4"
       >
         Skip to content
       </a>

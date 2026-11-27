@@ -28,7 +28,7 @@ export function LogoImage({
       alt="Distrik"
       width={120}
       height={40}
-      className={cn("h-6 sm:h-7 w-auto object-contain", className)}
+      className={cn("h-6 w-auto object-contain", className)}
       priority
     />
   );
@@ -45,7 +45,7 @@ export function Logo({
     <Link
       href="/"
       className={cn(
-        "inline-flex items-center transition-opacity duration-200 hover:opacity-90 active:scale-95",
+        "inline-flex items-center transition-[opacity,transform] duration-300 ease-base hover:opacity-80 active:scale-[0.98]",
         className,
       )}
       aria-label="Distrik home"

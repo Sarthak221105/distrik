@@ -78,7 +78,6 @@
   --radius-lg: var(--radius);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-geist), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-serif), Georgia, Cambria, "Times New Roman", Times, serif;
 
   /* Systematic typography scale (75% proportional refinement) */
   --text-h1: 60px;
@@ -102,6 +101,107 @@
   --shadow-xl: 0 28px 56px -14px rgb(var(--shadow-color) / 0.14), 0 10px 20px -8px rgb(var(--shadow-color) / 0.06);
   --inset-shadow-sm: inset 0 2px 4px rgb(var(--shadow-color) / 0.04);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Base motion curve for the marketing site: weighted, decelerates into place. */
+  --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ------------------------------------------------------------------
+   Marketing design system (landing page, policies, signup).
+   Text styles pair one Tailwind type scale step with one weight, so a
+   style never introduces an off scale value. Use them by name:
+   heading-1 ... heading-6, title-1 ... title-5, body-1 ... body-7,
+   button-lg / button-md / button-sm / button-xsm, caption-1 ... caption-5.
+   Spacing uses only 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80, 96 px
+   (Tailwind steps 0, 0.5, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24).
+   ------------------------------------------------------------------ */
+
+/* Heading: page and section headings. text-6xl ... text-xl, semibold. */
+@utility heading-1 { font-size: 3.75rem; line-height: 1; font-weight: 600; letter-spacing: -0.035em; }
+@utility heading-2 { font-size: 3rem; line-height: 1; font-weight: 600; letter-spacing: -0.03em; }
+@utility heading-3 { font-size: 2.25rem; line-height: 2.5rem; font-weight: 600; letter-spacing: -0.025em; }
+@utility heading-4 { font-size: 1.875rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.02em; }
+@utility heading-5 { font-size: 1.5rem; line-height: 2rem; font-weight: 600; letter-spacing: -0.015em; }
+@utility heading-6 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 600; letter-spacing: -0.01em; }
+
+/* Title: card titles, list item titles, block labels, nav items. Medium. */
+@utility title-1 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 500; letter-spacing: -0.01em; }
+@utility title-2 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 500; letter-spacing: -0.01em; }
+@utility title-3 { font-size: 1rem; line-height: 1.5rem; font-weight: 500; }
+@utility title-4 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+@utility title-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+
+/* Body: running text. Within each size, 1 is strongest. Body 7 is the lead paragraph. */
+@utility body-1 { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+@utility body-2 { font-size: 1rem; line-height: 1.5rem; font-weight: 500; }
+@utility body-3 { font-size: 1rem; line-height: 1.5rem; font-weight: 400; }
+@utility body-4 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
+@utility body-5 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+@utility body-6 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; }
+@utility body-7 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 400; }
+
+/* Button: text inside buttons only. Semibold. */
+@utility button-lg { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; }
+@utility button-md { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+@utility button-sm { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
+@utility button-xsm { font-size: 0.75rem; line-height: 1rem; font-weight: 600; }
+
+/* Caption: metadata, helper text, badges, timestamps, fine print. */
+@utility caption-1 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+@utility caption-2 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; }
+@utility caption-3 { font-size: 0.75rem; line-height: 1rem; font-weight: 600; }
+@utility caption-4 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+@utility caption-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 400; }
+
+/* One typeface across the marketing site. */
+.font-marketing {
+  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 400;
+}
+
+/* Hero heading: left to right text gradient (light theme). The only gradient on the site. */
+.hero-heading-gradient {
+  background-image: linear-gradient(to right, #000000, #666666);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Entrance on load: rise 32px and fade in on the base curve. */
+@keyframes mk-rise {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mk-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.mk-enter {
+  animation: mk-rise 700ms var(--ease-base) both;
+  animation-delay: var(--d, 0ms);
+}
+/* Disclosure content (FAQ answers): drops 8px into place. */
+@keyframes mk-drop {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.mk-drop { animation: mk-drop 500ms var(--ease-base) both; }
+@media (prefers-reduced-motion: reduce) {
+  .mk-enter { animation-name: mk-fade; animation-duration: 400ms; }
+  .mk-drop { animation-name: mk-fade; animation-duration: 300ms; }
+}
+
+/* Skeleton loaders, shaped by the caller. Pulses opacity only. */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+.skeleton {
+  background-color: var(--surface-muted);
+  animation: skeleton-pulse 1.6s var(--ease-base) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
 }
 
 html {
@@ -137,109 +237,116 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.font-editorial-serif {
-  font-family: var(--font-serif);
-}
-
-/* Animations and keyframes */
+/* Shared motion curves. */
 :root {
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-base: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-@keyframes enter {
-  from { opacity: 0; transform: translateY(24px); filter: blur(8px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+/* ------------------------------------------------------------------
+   Landing page scenes. Each scene is a full screen chapter.
+   SceneDeck (scene-deck.tsx) writes two numbers on every scene:
+   --enter: 0 while the scene is below the screen, 1 once its top reaches the top.
+   --exit:  0 until its bottom passes the bottom edge, 1 once it has left.
+   On large screens the page snaps one scene at a time and each scene
+   recedes (moves slower, shrinks a little, dims) while the next slides
+   over it. Phones, short screens and reduced motion get a plain flow.
+   ------------------------------------------------------------------ */
+:root {
+  --nav-surface: rgba(255, 255, 255, 0.6);
 }
-@keyframes grow-x {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-@keyframes rise-y {
-  from { transform: scaleY(0); }
-  to { transform: scaleY(1); }
-}
-@keyframes float-y {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
-}
-@keyframes float-slow {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(-12px) rotate(0.5deg); }
-}
-@keyframes float-alt {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  50% { transform: translateY(10px) rotate(-0.5deg); }
-}
-@keyframes glow-pulse {
-  0%, 100% { opacity: 0.55; transform: scale(1); }
-  50% { opacity: 0.85; transform: scale(1.06); }
-}
-@keyframes pulse-dot {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.4); opacity: 0.75; }
-}
-@keyframes pulse-wave {
-  0%, 100% { height: 6px; }
-  50% { height: 26px; }
-}
-@keyframes sheen {
-  from { transform: translateX(-140%) skewX(-20deg); }
-  to { transform: translateX(260%) skewX(-20deg); }
-}
-@keyframes glow-line {
-  0% { transform: translateX(-100%); opacity: 0; }
-  50% { opacity: 1; }
-  100% { transform: translateX(200%); opacity: 0; }
-}
-@keyframes soft-ping {
-  0% { transform: scale(0.95); opacity: 0.9; }
-  70%, 100% { transform: scale(2.2); opacity: 0; }
+html[data-nav-tone="dark"] {
+  --nav-surface: rgba(19, 18, 9, 0.6);
 }
 
-.animate-enter { animation: enter 0.9s var(--ease-out-soft) both; animation-delay: var(--d, 0ms); }
-.animate-grow { animation: grow-x 1.1s var(--ease-out-soft) both; animation-delay: var(--d, 0ms); }
-.animate-rise { animation: rise-y 1s var(--ease-out-soft) both; animation-delay: var(--d, 0ms); }
-.animate-float { animation: float-y 5s ease-in-out infinite; }
-.animate-float-slow { animation: float-slow 7s ease-in-out infinite; }
-.animate-float-alt { animation: float-alt 8s ease-in-out infinite; }
-.animate-glow-pulse { animation: glow-pulse 7s ease-in-out infinite; }
-.animate-pulse-dot { animation: pulse-dot 2.2s ease-in-out infinite; }
-
-/* Interactive Sheen Button */
-.btn-sheen { position: relative; overflow: hidden; isolation: isolate; }
-.btn-sheen::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 45%;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
-  transform: translateX(-140%) skewX(-20deg);
-  pointer-events: none;
+.scene {
+  position: relative;
+  isolation: isolate;
+  --enter: 1;
+  --exit: 0;
 }
-.btn-sheen:hover::after { animation: sheen 0.9s var(--ease-out-soft); }
-
-/* Card lift and interactive glow */
-.card-hover-effect {
-  transition: transform 0.32s var(--ease-out-soft), box-shadow 0.32s var(--ease-out-soft), border-color 0.32s ease;
-}
-.card-hover-effect:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 20px 42px -12px rgba(45, 35, 25, 0.12);
-  border-color: rgba(191, 83, 44, 0.45);
+.scene-inner {
+  position: relative;
+  transform-origin: 50% 30%;
 }
 
-/* Audio equalizer bars for AI Voice Call */
-.sound-bar {
-  display: inline-block;
-  width: 3px;
-  background-color: var(--accent);
-  border-radius: 9999px;
-  animation: pulse-wave 1.1s ease-in-out infinite;
+/* Staggered reveal: children marked data-stagger arrive in order the first time
+   their scene comes into view. --i sets the order. */
+[data-stagger] {
+  transition: opacity 700ms var(--ease-base), translate 700ms var(--ease-base);
+  transition-delay: calc(var(--i, 0) * 80ms);
 }
-
+.scene:not([data-seen]) [data-stagger] {
+  opacity: 0;
+  translate: 0 32px;
+}
 @media (prefers-reduced-motion: reduce) {
-  .animate-enter, .animate-grow, .animate-rise, .animate-float, .animate-float-slow, .animate-float-alt, .animate-glow-pulse, .animate-pulse-dot, .sound-bar { animation: none; }
-  .btn-sheen:hover::after { animation: none; }
-  .card-hover-effect:hover { transform: none; }
+  .scene:not([data-seen]) [data-stagger] { translate: none; }
+}
+
+@media (min-width: 1024px) and (min-height: 640px) and (prefers-reduced-motion: no-preference) {
+  html[data-scenes] {
+    scroll-snap-type: y mandatory;
+  }
+  html[data-scenes] .scene {
+    min-height: 100svh;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  html[data-scenes] .scene-snap-end {
+    scroll-snap-align: end;
+  }
+  html[data-scenes] .scene-inner {
+    transform:
+      translate3d(0, calc(var(--exit) * 24svh + (1 - var(--enter)) * 8svh), 0)
+      scale(calc(1 - var(--exit) * 0.06));
+    opacity: calc(1 - var(--exit) * 0.6);
+    will-change: transform, opacity;
+  }
+  /* The scene being covered dims, as if it sits further back. */
+  html[data-scenes] .scene::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: #000000;
+    opacity: calc(var(--exit) * 0.3);
+    pointer-events: none;
+  }
+}
+
+/* Tagline words: each lights up when the scene's --enter passes its own threshold.
+   --w is the word's place in reading order from 0 to 1. */
+.tagline-word {
+  opacity: 0.3;
+  opacity: calc(0.3 + 0.7 * clamp(0, (var(--enter) * 1.5 - 0.45 - var(--w)) * 1000, 1));
+  transition: opacity 500ms var(--ease-base);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tagline-word { opacity: 1; }
+}
+
+/* Solution diagram: dots travel along a lane. Each lane is a size container,
+   so 100cqw is the lane's own width. They pause while their scene is not
+   the current one, and stop for reduced motion (the static arrows remain). */
+.flow-lane { container-type: inline-size; }
+@keyframes flow-right {
+  0% { transform: translateX(0); opacity: 0; }
+  15%, 80% { opacity: 1; }
+  100% { transform: translateX(calc(100cqw - 8px)); opacity: 0; }
+}
+@keyframes flow-left {
+  0% { transform: translateX(calc(100cqw - 8px)); opacity: 0; }
+  15%, 80% { opacity: 1; }
+  100% { transform: translateX(0); opacity: 0; }
+}
+.flow-dot {
+  animation: flow-right 2.8s var(--ease-base) infinite both;
+  animation-delay: var(--delay, 0ms);
+}
+.flow-dot[data-dir="left"] { animation-name: flow-left; }
+.scene:not([data-active]) .flow-dot { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .flow-dot { animation: none; opacity: 0; }
 }

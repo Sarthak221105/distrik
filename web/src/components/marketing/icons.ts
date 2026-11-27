@@ -1,0 +1,37 @@
+// Phosphor icons for the marketing site. Per icon imports keep the bundle to
+// what is used, and the SSR build renders in server and client components.
+export { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
+export { ArrowUpRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
+export { CaretDownIcon } from "@phosphor-icons/react/dist/ssr/CaretDown";
+export { ChatsCircleIcon } from "@phosphor-icons/react/dist/ssr/ChatsCircle";
+export { CheckCircleIcon } from "@phosphor-icons/react/dist/ssr/CheckCircle";
+export { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
+export { ChecksIcon } from "@phosphor-icons/react/dist/ssr/Checks";
+export { DatabaseIcon } from "@phosphor-icons/react/dist/ssr/Database";
+export { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
+export { FilePdfIcon } from "@phosphor-icons/react/dist/ssr/FilePdf";
+export { HandshakeIcon } from "@phosphor-icons/react/dist/ssr/Handshake";
+export { ListChecksIcon } from "@phosphor-icons/react/dist/ssr/ListChecks";
+export { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
+export { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
+export { MapPinIcon } from "@phosphor-icons/react/dist/ssr/MapPin";
+export { MegaphoneIcon } from "@phosphor-icons/react/dist/ssr/Megaphone";
+export { PackageIcon } from "@phosphor-icons/react/dist/ssr/Package";
+export { PhoneCallIcon } from "@phosphor-icons/react/dist/ssr/PhoneCall";
+export { PlusIcon } from "@phosphor-icons/react/dist/ssr/Plus";
+export { ReceiptIcon } from "@phosphor-icons/react/dist/ssr/Receipt";
+export { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
+export { ScalesIcon } from "@phosphor-icons/react/dist/ssr/Scales";
+export { ShieldCheckIcon } from "@phosphor-icons/react/dist/ssr/ShieldCheck";
+export { StorefrontIcon } from "@phosphor-icons/react/dist/ssr/Storefront";
+export { TargetIcon } from "@phosphor-icons/react/dist/ssr/Target";
+export { TranslateIcon } from "@phosphor-icons/react/dist/ssr/Translate";
+export { UserCheckIcon } from "@phosphor-icons/react/dist/ssr/UserCheck";
+export { UsersThreeIcon } from "@phosphor-icons/react/dist/ssr/UsersThree";
+export { WarningCircleIcon } from "@phosphor-icons/react/dist/ssr/WarningCircle";
+export { WhatsappLogoIcon } from "@phosphor-icons/react/dist/ssr/WhatsappLogo";
+export { XCircleIcon } from "@phosphor-icons/react/dist/ssr/XCircle";
+export { BuildingsIcon } from "@phosphor-icons/react/dist/ssr/Buildings";
+export { WifiSlashIcon } from "@phosphor-icons/react/dist/ssr/WifiSlash";
+export { ClockIcon } from "@phosphor-icons/react/dist/ssr/Clock";
+export { ArrowsClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ArrowsClockwise";

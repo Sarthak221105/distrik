@@ -62,8 +62,12 @@ export async function proxy(request: NextRequest) {
     }
   }
 
-  // "/" is the public landing page for signed out visitors.
-  const isPublic = path === "/" || PUBLIC_PATHS.some((p) => path === p || path.startsWith(p + "/"));
+  // "/" is the public landing page for signed out visitors. Its social sharing
+  // image is served at /opengraph-image-<hash> and must reach link crawlers.
+  const isPublic =
+    path === "/" ||
+    path.startsWith("/opengraph-image") ||
+    PUBLIC_PATHS.some((p) => path === p || path.startsWith(p + "/"));
 
   if (!userData.user) {
     if (isPublic) return response;
