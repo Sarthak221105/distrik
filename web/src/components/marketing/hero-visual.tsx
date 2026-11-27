@@ -19,11 +19,17 @@ import type { LabelKey } from "./network-scene";
  * poster, and the live scene nudges them to follow the camera.
  */
 
-const LABELS: { key: LabelKey; title: string; detail: string; dot: string; pos: { left: string; top: string } }[] = [
-  { key: "found", title: "New distributor found", detail: "Fit score 86", dot: "bg-accent", pos: { left: "38.6%", top: "37.8%" } },
-  { key: "approval", title: "Needs your approval", detail: "₹540 ask, floor ₹558", dot: "bg-warning", pos: { left: "25%", top: "50%" } },
-  { key: "order", title: "Order confirmed", detail: "Jain Agencies · 60 jars", dot: "bg-success", pos: { left: "75.8%", top: "50.8%" } },
+// Resting spots as a share of the square render (where the poster shows each anchor).
+const LABELS: { key: LabelKey; title: string; detail: string; dot: string; left: number; top: number }[] = [
+  { key: "found", title: "New distributor found", detail: "Fit score 86", dot: "bg-accent", left: 38.6, top: 37.8 },
+  { key: "approval", title: "Needs your approval", detail: "₹540 ask, floor ₹558", dot: "bg-warning", left: 25, top: 50 },
+  { key: "order", title: "Order confirmed", detail: "Jain Agencies · 60 jars", dot: "bg-success", left: 75.8, top: 50.8 },
 ];
+
+// Phones show a 4:3 window of the square that trims 75% of the spare height from
+// the top (CROP_FROM_TOP in network-scene.ts, object-[50%_75%] on the poster).
+// The same point, as a share of the 4:3 box: (top - 0.75 * 25%) / 75%.
+const phoneTop = (top: number) => (top - 0.75 * 25) / 0.75;
 
 function canRenderLive() {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
@@ -83,7 +89,7 @@ export function HeroVisual({ className }: { className?: string }) {
   }, []);
 
   return (
-    // 4:3 on phones (no labels, so the empty sky is cropped), square from sm up where labels sit above the tile.
+    // 4:3 on phones (most of the empty sky is cropped; labels shrink to one line), square from sm up.
     <figure className={cn("relative mx-auto aspect-[4/3] w-full sm:aspect-square", className)}>
       <div
         role="img"
@@ -121,7 +127,7 @@ export function HeroVisual({ className }: { className?: string }) {
         {/* Labels wait for the city to stand before they appear. */}
         <div
           className={cn(
-            "pointer-events-none absolute inset-0 hidden opacity-0 transition-opacity duration-700 ease-base sm:block",
+            "pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-700 ease-base",
             live && "opacity-100 [transition-delay:1400ms]",
             mode === "fallback" && "opacity-100",
           )}
@@ -134,18 +140,19 @@ export function HeroVisual({ className }: { className?: string }) {
                 if (el) labelRefs.current[l.key] = el;
               }}
               data-label={l.key}
-              className="absolute"
-              style={{ left: l.pos.left, top: l.pos.top } as CSSProperties}
+              className="absolute top-(--top-phone) sm:top-(--top)"
+              style={{ left: `${l.left}%`, "--top": `${l.top}%`, "--top-phone": `${phoneTop(l.top).toFixed(1)}%` } as CSSProperties}
             >
+              {/* Phones: a one line pill with the status. Larger screens add the detail line. */}
               <div className="flex -translate-x-1/2 -translate-y-full flex-col items-center">
-                <div className="rounded-xl border border-border bg-surface/90 px-3 py-2 shadow-sm backdrop-blur-sm">
+                <div className="rounded-full border border-border bg-surface/90 px-2 py-1 shadow-sm backdrop-blur-sm sm:rounded-xl sm:px-3 sm:py-2">
                   <p className="caption-3 flex items-center gap-2 whitespace-nowrap text-foreground">
                     <span className={cn("size-2 rounded-full", l.dot)} />
                     {l.title}
                   </p>
-                  <p className="caption-5 mt-0.5 whitespace-nowrap text-muted-foreground">{l.detail}</p>
+                  <p className="caption-5 mt-0.5 hidden whitespace-nowrap text-muted-foreground sm:block">{l.detail}</p>
                 </div>
-                <span className="h-6 w-px bg-foreground/30" />
+                <span className="h-4 w-px bg-foreground/30 sm:h-6" />
                 <span className="size-1.5 rounded-full bg-foreground" />
               </div>
             </div>
