@@ -112,7 +112,8 @@ export function ApprovalPanel() {
 }
 
 const poRows = [
-  { label: "Item", quote: "Mustard oil 5 L", po: "Mustard oil 5 L" },
+  // Non-breaking space keeps "5 L" together when the column is narrow.
+  { label: "Item", quote: "Mustard oil 5\u00A0L", po: "Mustard oil 5\u00A0L" },
   { label: "Quantity", quote: "100 jars", po: "100 jars" },
   { label: "Rate", quote: "₹558", po: "₹558" },
   { label: "GST", quote: "5%", po: "5%" },
@@ -127,7 +128,10 @@ export function OrderPanel() {
           <span className="caption-3 text-muted-foreground uppercase">Field</span>
           <span className="caption-3 text-muted-foreground uppercase">Quotation</span>
           <span className="caption-3 text-muted-foreground uppercase">Their PO</span>
-          <span className="sr-only">Match</span>
+          {/* A real grid cell; an sr-only span on its own is absolutely positioned and would drop out of the grid. */}
+          <span>
+            <span className="sr-only">Match</span>
+          </span>
           {poRows.map((r) => (
             <div key={r.label} className="contents">
               <span className="caption-4 text-muted-foreground">{r.label}</span>

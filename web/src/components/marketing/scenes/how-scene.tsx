@@ -39,24 +39,27 @@ export function HowScene() {
         </div>
 
         <ol className="relative mt-12 grid gap-8 md:grid-cols-3 md:gap-8 lg:mt-16">
-          {/* The rail behind the step markers, filled left to right on first view. */}
+          {/* The rail behind the step markers, filled left to right (top to bottom on phones) on first view. */}
           <span className="absolute top-4 right-0 left-0 hidden h-px bg-border md:block" aria-hidden>
             <span className="block h-full origin-left scale-x-0 bg-foreground transition-[scale] duration-1000 ease-base [transition-delay:300ms] motion-reduce:transition-none in-data-[seen]:scale-x-100" />
           </span>
+          <span className="absolute top-4 bottom-4 left-4 w-px bg-border md:hidden" aria-hidden>
+            <span className="block h-full w-full origin-top scale-y-0 bg-foreground transition-[scale] duration-1000 ease-base [transition-delay:300ms] motion-reduce:transition-none in-data-[seen]:scale-y-100" />
+          </span>
           {steps.map((s, i) => (
-            <li key={s.title} className="relative flex flex-col gap-4" {...stagger(3 + i)}>
+            <li key={s.title} className="relative grid grid-cols-[2rem_1fr] gap-x-4 gap-y-2 md:flex md:flex-col md:gap-4" {...stagger(3 + i)}>
               <span
                 className={cn(
-                  "caption-3 relative flex size-8 items-center justify-center rounded-full border border-foreground bg-surface tabular text-foreground",
+                  "caption-3 relative row-span-3 flex size-8 items-center justify-center rounded-full border border-foreground bg-surface tabular text-foreground",
                   "transition-[background-color,color] duration-500 ease-base in-data-[seen]:bg-foreground in-data-[seen]:text-background",
                 )}
                 style={{ transitionDelay: `${500 + i * 250}ms` } as CSSProperties}
               >
                 {i + 1}
               </span>
-              <p className="caption-3 text-accent uppercase">{s.who}</p>
-              <h3 className="heading-6 text-foreground">{s.title}</h3>
-              <p className="body-3 max-w-[360px] text-pretty text-muted-foreground">{s.body}</p>
+              <p className="caption-3 col-start-2 self-center text-accent uppercase md:self-auto">{s.who}</p>
+              <h3 className="heading-6 col-start-2 text-foreground">{s.title}</h3>
+              <p className="body-3 col-start-2 max-w-[360px] text-pretty text-muted-foreground">{s.body}</p>
             </li>
           ))}
         </ol>

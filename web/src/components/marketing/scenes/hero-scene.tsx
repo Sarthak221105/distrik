@@ -14,12 +14,19 @@ const facts = [
   { icon: MapPinIcon, label: "Data stored in India" },
 ];
 
-/** Scene 1. Left: what Distrik does and the one action. Right: the network in 3D. */
+/**
+ * Scene 1. What Distrik does and the one action, beside the network in 3D.
+ *
+ * Three parts on one grid. Phones read them top to bottom (headline, the
+ * city full bleed, then the pitch and the form), so the visual is in the
+ * first screen. Large screens put the city in the right column across every
+ * row and centre the text beside it.
+ */
 export function HeroScene() {
   return (
-    <Scene id="hero" labelledBy="hero-title" className="bg-background" innerClassName="lg:pt-24">
-      <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_1fr] lg:gap-12">
-        <div className="flex flex-col items-start">
+    <Scene id="hero" labelledBy="hero-title" className="bg-background" innerClassName="pt-24 lg:pt-24">
+      <div className="grid lg:grid-cols-[1.05fr_1fr] lg:grid-rows-[1fr_auto_auto_1fr] lg:gap-x-12">
+        <div className="flex flex-col items-start lg:col-start-1 lg:row-start-2">
           <p className="mk-enter caption-1 inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-muted-foreground" style={enter(0)}>
             <span className="size-2 rounded-full bg-accent" aria-hidden />
             AI sales agent for Indian FMCG manufacturers
@@ -38,13 +45,19 @@ export function HeroScene() {
             From finding dealers <br className="hidden sm:block" />
             to closing orders.
           </h1>
+        </div>
 
+        <div className="mk-enter -mx-4 mt-4 flex justify-center sm:mx-0 sm:mt-8 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:mt-0 lg:items-center" style={enter(200)}>
+          <HeroVisual className="max-w-[min(100%,640px,72svh)]" />
+        </div>
+
+        <div className="flex flex-col items-start lg:col-start-1 lg:row-start-3">
           <p className="mk-enter body-3 mt-4 max-w-[560px] text-pretty text-muted-foreground sm:body-7" style={enter(120)}>
             Opening a new city usually means hiring reps and making cold calls. Distrik finds the distributors there, sells
             to them on WhatsApp inside your price rules, and brings back only the decisions that need your team.
           </p>
 
-          <div className="mk-enter mt-8 flex w-full max-w-[480px] flex-col gap-3" style={enter(180)}>
+          <div className="mk-enter mt-6 flex w-full max-w-[480px] flex-col gap-3 sm:mt-8" style={enter(180)}>
             <WaitlistForm variant="inline" />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <WaitlistCount />
@@ -57,7 +70,7 @@ export function HeroScene() {
             </div>
           </div>
 
-          <ul className="mk-enter caption-1 mt-8 flex flex-wrap gap-x-6 gap-y-2 text-muted-foreground" style={enter(240)}>
+          <ul className="mk-enter caption-1 mt-6 flex flex-wrap gap-x-6 gap-y-2 text-muted-foreground sm:mt-8" style={enter(240)}>
             {facts.map((f) => (
               <li key={f.label} className="inline-flex items-center gap-2">
                 <f.icon className="size-4 text-accent" aria-hidden />
@@ -65,10 +78,6 @@ export function HeroScene() {
               </li>
             ))}
           </ul>
-        </div>
-
-        <div className="mk-enter flex justify-center" style={enter(200)}>
-          <HeroVisual className="max-w-[min(100%,640px,72svh)]" />
         </div>
       </div>
     </Scene>

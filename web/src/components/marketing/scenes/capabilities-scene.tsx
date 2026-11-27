@@ -68,20 +68,34 @@ export function CapabilitiesScene() {
               : -1;
     if (next < 0) return;
     e.preventDefault();
-    setActive(next);
+    select(next);
     tabs.current[next]?.focus();
+  };
+
+  // On phones the tabs are a sideways row: keep the chosen one in view.
+  const select = (i: number) => {
+    setActive(i);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    tabs.current[i]?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reduce ? "auto" : "smooth" });
   };
 
   return (
     <Scene id="product" labelledBy="product-title" className="bg-background">
-      <div className="grid items-center gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
-        <div className="flex flex-col items-start">
+      {/* grid-cols-1 and min-w-0 let the chip row scroll inside the column instead of widening it. */}
+      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+        <div className="flex min-w-0 flex-col items-start">
           <SceneEyebrow {...stagger(0)}>What Distrik does</SceneEyebrow>
           <h2 id="product-title" className="heading-4 mt-4 max-w-[680px] text-balance text-foreground md:heading-3" {...stagger(1)}>
             An AI sales agent built for FMCG manufacturers entering new markets
           </h2>
 
-          <div role="tablist" aria-label="Capabilities" aria-orientation="vertical" className="mt-8 grid w-full" {...stagger(2)}>
+          {/* Phones: a row of chips you can swipe. Large screens: a vertical list. */}
+          <div
+            role="tablist"
+            aria-label="Capabilities"
+            className="-mx-4 mt-8 flex w-[calc(100%+32px)] gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:w-[calc(100%+48px)] sm:px-6 lg:mx-0 lg:grid lg:w-full lg:gap-0 lg:overflow-visible lg:px-0 lg:pb-0 [&::-webkit-scrollbar]:hidden"
+            {...stagger(2)}
+          >
             {capabilities.map((c, i) => {
               const selected = i === active;
               return (
@@ -96,33 +110,43 @@ export function CapabilitiesScene() {
                   aria-selected={selected}
                   aria-controls={`${base}-panel-${c.key}`}
                   tabIndex={selected ? 0 : -1}
-                  onClick={() => setActive(i)}
+                  onClick={() => select(i)}
                   onKeyDown={(e) => onKey(e, i)}
                   className={cn(
-                    "group grid grid-cols-[auto_1fr] items-start gap-x-4 border-t border-border py-4 text-left transition-colors duration-300 ease-base last:border-b focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                    "group flex shrink-0 items-center gap-2 rounded-full border py-2 pr-4 pl-2 text-left transition-colors duration-300 ease-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    "lg:grid lg:shrink lg:grid-cols-[auto_1fr] lg:items-start lg:gap-x-4 lg:gap-y-0 lg:rounded-none lg:border-0 lg:border-t lg:border-border lg:bg-transparent lg:px-0 lg:py-4 lg:last:border-b",
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground lg:text-foreground"
+                      : "border-border bg-surface text-muted-foreground hover:text-foreground",
                   )}
                 >
                   <span
                     className={cn(
-                      "flex size-8 items-center justify-center rounded-xl transition-colors duration-300 ease-base [&_svg]:size-4",
-                      selected ? "bg-primary text-primary-foreground" : "bg-surface-muted text-muted-foreground group-hover:text-foreground",
+                      "flex size-6 items-center justify-center rounded-full transition-colors duration-300 ease-base lg:size-8 lg:rounded-xl [&_svg]:size-4",
+                      selected
+                        ? "bg-white/15 text-primary-foreground lg:bg-primary"
+                        : "bg-surface-muted text-muted-foreground group-hover:text-foreground",
                     )}
                     aria-hidden
                   >
                     {c.icon}
                   </span>
-                  <span className="title-2 self-center">{c.title}</span>
-                  {/* The description shows for the selected capability only; it stays in the panel for the rest. */}
-                  <span className={cn("body-6 col-start-2 mt-1 text-pretty text-muted-foreground", !selected && "hidden")}>{c.body}</span>
+                  <span className="title-4 whitespace-nowrap lg:title-2 lg:self-center lg:whitespace-normal">{c.title}</span>
+                  {/* Large screens: the description shows under the selected capability. */}
+                  <span className={cn("body-6 col-start-2 mt-1 hidden text-pretty text-muted-foreground", selected && "lg:block")}>{c.body}</span>
                 </button>
               );
             })}
           </div>
+          {/* Phones: the selected capability's description sits between the chips and its panel. */}
+          <p className="body-6 mt-4 min-h-16 text-pretty text-muted-foreground lg:hidden" aria-live="polite">
+            {capabilities[active].body}
+          </p>
         </div>
 
         {/* The deck: the selected panel in front, the next two stacked behind it. */}
-        <div className="relative mt-12 h-[440px] sm:h-[480px] lg:mt-12" {...stagger(3)}>
+        {/* mt-12 leaves room for the two panels peeking above the front one. */}
+        <div className="relative mt-12 h-[440px] sm:h-[480px]" {...stagger(3)}>
           {capabilities.map((c, i) => {
             const depth = (i - active + n) % n;
             const shown = depth <= 2;

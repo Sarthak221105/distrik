@@ -41,11 +41,12 @@ function Tagline() {
 
 /* --------------------------------------------------------------- diagram */
 
-function Node({ icon, title, detail, strong }: { icon: ReactNode; title: string; detail: string; strong?: boolean }) {
+function Node({ icon, title, detail, strong, row }: { icon: ReactNode; title: string; detail: string; strong?: boolean; row?: boolean }) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 rounded-2xl border p-4 lg:p-6",
+        "flex rounded-2xl border p-4",
+        row ? "flex-row items-center gap-4" : "flex-col gap-3 lg:p-6",
         strong ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface text-foreground",
       )}
     >
@@ -101,6 +102,24 @@ function Lane({ out, back, offset }: { out: string; back: string; offset: number
   );
 }
 
+/** Phone connector between two nodes: a short rail with what goes down and what comes back. */
+function MobileLink({ out, back }: { out: string; back: string }) {
+  return (
+    <li className="ml-9 grid gap-1 border-l border-border py-3 pl-6">
+      <span className="caption-5 flex items-center gap-2 text-muted-foreground">
+        <span className="size-2 rounded-full bg-accent" aria-hidden />
+        <span className="sr-only">Out: </span>
+        {out}
+      </span>
+      <span className="caption-5 flex items-center gap-2 text-muted-foreground">
+        <span className="size-2 rounded-full bg-success" aria-hidden />
+        <span className="sr-only">Back: </span>
+        {back}
+      </span>
+    </li>
+  );
+}
+
 function FlowDiagram() {
   return (
     <figure aria-labelledby="flow-caption">
@@ -112,18 +131,18 @@ function FlowDiagram() {
         <Lane out="Answers, quotes, follow ups" back="Asks and purchase orders" offset={350} />
         <Node icon={<StorefrontIcon />} title="Distributors" detail="On WhatsApp, in their own language" />
       </div>
-      {/* Phones: the same loop, read top to bottom. */}
-      <ol className="grid gap-3 md:hidden">
+      {/* Phones: the same loop, read top to bottom, with what flows each way between the steps. */}
+      <ol className="grid md:hidden">
         <li>
-          <Node icon={<BuildingsIcon />} title="Your company" detail="Products, price floors and the market you name" />
+          <Node row icon={<BuildingsIcon />} title="Your company" detail="Products, price floors and the market you name" />
         </li>
-        <li className="caption-5 px-4 text-muted-foreground">↓ Catalogue and rules · ↑ Approvals and orders to confirm</li>
+        <MobileLink out="Catalogue and rules" back="Approvals and orders to confirm" />
         <li>
-          <Node strong icon={<RobotIcon />} title="Distrik AI" detail="Finds buyers, answers, quotes and follows up" />
+          <Node row strong icon={<RobotIcon />} title="Distrik AI" detail="Finds buyers, answers, quotes and follows up" />
         </li>
-        <li className="caption-5 px-4 text-muted-foreground">↓ Answers, quotes, follow ups · ↑ Asks and purchase orders</li>
+        <MobileLink out="Answers, quotes, follow ups" back="Asks and purchase orders" />
         <li>
-          <Node icon={<StorefrontIcon />} title="Distributors" detail="On WhatsApp, in their own language" />
+          <Node row icon={<StorefrontIcon />} title="Distributors" detail="On WhatsApp, in their own language" />
         </li>
       </ol>
       <figcaption id="flow-caption" className="caption-2 mt-6 text-muted-foreground">

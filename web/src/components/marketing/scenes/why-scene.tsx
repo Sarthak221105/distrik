@@ -43,10 +43,10 @@ export function WhyScene() {
           </p>
           <ul className="mt-8 grid w-full gap-6 sm:grid-cols-2">
             {reasons.map((r, i) => (
-              <li key={r.title} className="grid content-start gap-2" {...stagger(3 + i)}>
-                <r.icon className="size-6 text-[#E8A487]" aria-hidden />
-                <h3 className="title-3 text-white">{r.title}</h3>
-                <p className="body-6 text-pretty text-white/60">{r.body}</p>
+              <li key={r.title} className="grid grid-cols-[auto_1fr] content-start gap-x-4 gap-y-1 sm:grid-cols-1 sm:gap-2" {...stagger(3 + i)}>
+                <r.icon className="row-span-2 mt-0.5 size-6 text-[#E8A487] sm:row-span-1 sm:mt-0" aria-hidden />
+                <h3 className="title-3 col-start-2 text-white sm:col-start-1">{r.title}</h3>
+                <p className="body-6 col-start-2 text-pretty text-white/60 sm:col-start-1">{r.body}</p>
               </li>
             ))}
           </ul>

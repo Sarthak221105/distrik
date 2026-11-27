@@ -100,8 +100,8 @@ export function ProblemScene() {
 
         <ol className="grid">
           {symptoms.map((s, i) => (
-            <li key={s.title} className="flex items-center gap-6 border-t border-white/10 py-6 last:border-b" {...stagger(3 + i)}>
-              <div className="hidden shrink-0 sm:block">{s.visual}</div>
+            <li key={s.title} className="flex flex-col items-start gap-4 border-t border-white/10 py-6 last:border-b sm:flex-row sm:items-center sm:gap-6" {...stagger(3 + i)}>
+              <div className="shrink-0">{s.visual}</div>
               <div className="grid gap-1">
                 <h3 className="title-2 flex items-baseline gap-3 text-white">
                   <span className="caption-3 tabular text-[#E8A487]">{String(i + 1).padStart(2, "0")}</span>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { EmptyState, ErrorState, Skeleton } from "@/components/domain/states";
 import { formatINR } from "@/lib/format";
@@ -266,6 +266,19 @@ export function PricingPlans({
   const { data, isPending, isError, error, refetch } = usePublicStats();
   const plans = data?.plans && data.plans.length > 0 ? data.plans : DEFAULT_PLANS;
   const saving = yearlySavingPct(plans);
+  const featured = Math.max(0, plans.findIndex((p) => p.is_featured));
+  // In compact mode, phones and tablets swipe through the plans instead of stacking them.
+  const swipe = Boolean(compact) && plans.length > 1;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const loading = isPending && !data;
+
+  // Open the swipeable row on the most popular plan, centred, once the row is on the page.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (loading || !swipe || !row || row.scrollWidth <= row.clientWidth) return;
+    const card = row.children[featured] as HTMLElement | undefined;
+    if (card) row.scrollLeft = card.offsetLeft - (row.clientWidth - card.clientWidth) / 2;
+  }, [loading, swipe, featured, plans.length]);
 
   return (
     <div className={cn("grid", compact ? "gap-6" : "gap-8", className)}>
@@ -280,7 +293,7 @@ export function PricingPlans({
         </div>
       )}
 
-      {isPending && !data ? (
+      {loading ? (
         <div className="mx-auto grid w-full max-w-xl gap-4 lg:max-w-none lg:grid-cols-3 lg:gap-6" aria-busy="true">
           <span className="sr-only" role="status">
             Loading plans
@@ -290,15 +303,27 @@ export function PricingPlans({
           <PlanCardSkeleton />
         </div>
       ) : plans.length > 0 ? (
-        <div
-          className={cn(
-            "mx-auto grid w-full items-stretch gap-4 lg:gap-6",
-            plans.length === 1 ? "max-w-md" : plans.length === 2 ? "max-w-3xl md:grid-cols-2" : "max-w-xl lg:max-w-none lg:grid-cols-3",
-          )}
-        >
-          {plans.map((p) => (
-            <PlanCard key={p.code} plan={p} cycle={cycle} compact={compact} />
-          ))}
+        <div className="grid gap-3">
+          <div
+            ref={rowRef}
+            className={cn(
+              swipe
+                ? "relative -mx-4 flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-auto lg:grid lg:w-full lg:snap-none lg:overflow-visible lg:px-0 lg:pb-0 lg:gap-6 [&::-webkit-scrollbar]:hidden"
+                : "mx-auto grid w-full items-stretch gap-4 lg:gap-6",
+              plans.length === 1 ? "max-w-md" : plans.length === 2 ? "max-w-3xl md:grid-cols-2" : swipe ? "lg:grid-cols-3" : "max-w-xl lg:max-w-none lg:grid-cols-3",
+            )}
+          >
+            {plans.map((p) => (
+              <PlanCard
+                key={p.code}
+                plan={p}
+                cycle={cycle}
+                compact={compact}
+                className={swipe ? "w-[85%] shrink-0 snap-center sm:w-[60%] lg:w-auto lg:shrink" : undefined}
+              />
+            ))}
+          </div>
+          {swipe && <p className="caption-5 text-center text-muted-foreground lg:hidden">Swipe to compare plans</p>}
         </div>
       ) : isError ? (
         <ErrorState title="Could not load plans" error={error} onRetry={() => void refetch()} className="mx-auto w-full max-w-xl rounded-2xl" />

@@ -31,11 +31,13 @@ export function Scene({
       data-tone={tone}
       aria-labelledby={labelledBy}
       aria-label={labelledBy ? undefined : label}
-      className={cn("scene flex flex-col", className)}
+      // On phones the nav floats over the page, so anchor jumps stop 64px short of the scene.
+      className={cn("scene flex scroll-mt-16 flex-col lg:scroll-mt-0", className)}
     >
       <div
         className={cn(
-          "scene-inner mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 pt-24 pb-16 sm:px-6 lg:px-8 lg:pt-24 lg:pb-12",
+          // Phones stack scenes in a normal flow, so they get a tighter vertical rhythm.
+          "scene-inner mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:pt-24 lg:pb-12",
           innerClassName,
         )}
       >
