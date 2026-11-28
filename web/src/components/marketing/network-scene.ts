@@ -1,10 +1,15 @@
 import {
+  BoxGeometry,
+  CanvasTexture,
   Color,
+  ConeGeometry,
   DirectionalLight,
+  ExtrudeGeometry,
   Group,
   HemisphereLight,
   IcosahedronGeometry,
   Mesh,
+  MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   NeutralToneMapping,
@@ -13,30 +18,36 @@ import {
   PlaneGeometry,
   PMREMGenerator,
   QuadraticBezierCurve3,
+  RepeatWrapping,
   RingGeometry,
   Scene,
   ShadowMaterial,
   SphereGeometry,
+  Shape,
   SRGBColorSpace,
   TubeGeometry,
+  type Texture,
   Vector3,
   WebGLRenderer,
   type Material,
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { createCity, type CityArc } from "./city";
+import { createCity, ROADS, type CityArc } from "./city";
 
 /*
- * The hero's 3D scene: Distrik's distribution network on a model of a city.
+ * The hero's 3D scene: Distrik's distribution network on a model of a town.
  *
- *   city          the market you name: blocks, a glass downtown, a river (city.ts)
- *   charcoal hub  your company, with a terracotta top
- *   faceted core  Distrik AI, floating above the hub
- *   buyer nodes   distributors, stockists and wholesalers; height is size
- *   arcs, pulses  outreach on WhatsApp travelling out to approved buyers
+ *   platform      one thick glossy tile, orange light along its foot, a warm glow beneath
+ *   town          lawns, round trees, ring roads lit orange, a pale skyline (city.ts)
+ *   warehouse     your company: sand walls and the orange Distrik panel
+ *   faceted core  Distrik AI, floating above the warehouse
+ *   shops         distributors, stockists and wholesalers; height is size. Each has
+ *                 an orange striped awning over a lit window
+ *   map pins      above each shop Distrik works with, in its status colour
+ *   arcs, pulses  outreach on WhatsApp travelling out to approved buyers' pins
  *   green packets orders travelling back to you
- *   amber cap     a buyer whose ask needs your approval
+ *   amber pin     a buyer whose ask needs your approval
  *   ping ring     a newly discovered distributor
  *
  * Plain three.js, loaded on demand. Renders only while visible, follows the
@@ -44,34 +55,41 @@ import { createCity, type CityArc } from "./city";
  */
 
 export type LabelKey = "approval" | "order" | "found";
+type BufferGeometryLike = ConstructorParameters<typeof Mesh>[0];
 
 type NodeState = "neutral" | "contacted" | "approval" | "order" | "found";
 type NodeSpec = { angle: number; r: number; h: number; state: NodeState; label?: LabelKey };
 
+// Shops stand on the lawns, clear of the ring roads and the four avenues.
 const NODES: NodeSpec[] = [
   { angle: 15, r: 2.4, h: 0.45, state: "contacted" },
   { angle: 48, r: 1.8, h: 0.3, state: "contacted" },
-  { angle: 78, r: 2.55, h: 0.62, state: "neutral" },
+  { angle: 78, r: 2.4, h: 0.62, state: "neutral" },
   { angle: 108, r: 1.9, h: 0.4, state: "contacted" },
   { angle: 140, r: 2.45, h: 0.34, state: "approval", label: "approval" },
-  { angle: 170, r: 1.75, h: 0.55, state: "neutral" },
+  { angle: 163, r: 1.75, h: 0.55, state: "neutral" },
   { angle: 200, r: 2.5, h: 0.38, state: "found", label: "found" },
   { angle: 232, r: 1.95, h: 0.66, state: "neutral" },
-  { angle: 262, r: 2.15, h: 0.42, state: "contacted" },
+  { angle: 255, r: 2.15, h: 0.42, state: "contacted" },
   { angle: 296, r: 1.85, h: 0.5, state: "contacted" },
   { angle: 322, r: 2.5, h: 0.36, state: "order", label: "order" },
-  { angle: 352, r: 1.8, h: 0.3, state: "order" },
+  { angle: 342, r: 1.8, h: 0.3, state: "order" },
 ];
 
 const COLORS = {
-  plinth: "#EFE7DC",
-  hub: "#23201C",
-  accent: "#BF532C",
-  node: "#FFFFFF",
-  capNeutral: "#D9D0C4",
-  approval: "#D97706",
-  order: "#2E7D32",
-  arc: "#CDBFAE",
+  plinth: "#FDFBF8",
+  glow: "#FF6A1F",
+  wall: "#EADFD0",
+  hubRoof: "#F6F1EA",
+  trim: "#9A8B7C",
+  hub: "#2A2521",
+  door: "#D8D0C5",
+  accent: "#FF6A1F",
+  shop: "#FFFFFF",
+  roof: "#F2EEE9",
+  approval: "#C2780A",
+  order: "#2E9D4A",
+  arc: "#E3B79A",
 };
 
 // Outreach leaves from Distrik AI, which floats above your company.
@@ -107,7 +125,7 @@ export function createNetworkScene({ host, labels, quality, onReady, onLost }: N
   const pmrem = new PMREMGenerator(renderer);
   const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envMap;
-  scene.environmentIntensity = 0.35;
+  scene.environmentIntensity = 0.5;
 
   const CROP_FROM_TOP = 0.75;
   const BASE_AZ = (45 * Math.PI) / 180;
@@ -116,8 +134,8 @@ export function createNetworkScene({ host, labels, quality, onReady, onLost }: N
   const target = new Vector3(0, 0.55, 0);
 
   /* ------------------------------------------------------------ lights */
-  scene.add(new HemisphereLight("#FFF9F2", "#D6C8B6", 0.9));
-  const key = new DirectionalLight("#FFF3E6", 2.4);
+  scene.add(new HemisphereLight("#FFFFFF", "#E8D8C8", 1.05));
+  const key = new DirectionalLight("#FFF4EA", 2.2);
   key.position.set(-3.2, 8.5, 2.4);
   key.castShadow = true;
   key.shadow.mapSize.set(quality === "high" ? 2048 : 1024, quality === "high" ? 2048 : 1024);
@@ -140,133 +158,294 @@ export function createNetworkScene({ host, labels, quality, onReady, onLost }: N
     mats.push(m);
     return m;
   };
-  const plinthMat = track(new MeshStandardMaterial({ color: COLORS.plinth, roughness: 0.92 }));
-  const hubMat = track(new MeshStandardMaterial({ color: COLORS.hub, roughness: 0.5, metalness: 0.15 }));
-  const accentMat = track(new MeshPhysicalMaterial({ color: COLORS.accent, roughness: 0.35, clearcoat: 0.6 }));
+  // Glossy white platform, like a moulded tile.
+  const plinthMat = track(new MeshPhysicalMaterial({ color: COLORS.plinth, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
   const coreMat = track(
     new MeshPhysicalMaterial({
       color: COLORS.accent,
       roughness: 0.22,
       clearcoat: 1,
       clearcoatRoughness: 0.15,
-      emissive: new Color("#6A220C"),
+      emissive: new Color("#7A2A08"),
       emissiveIntensity: 0.35,
       flatShading: true,
     }),
   );
-  const nodeMat = track(new MeshPhysicalMaterial({ color: COLORS.node, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 }));
-  // Caps glow faintly so distributors stand out among the white city blocks.
-  const glowCap = (c: string) =>
-    track(new MeshPhysicalMaterial({ color: c, roughness: 0.35, clearcoat: 0.6, emissive: new Color(c), emissiveIntensity: 0.22 }));
-  const capMats: Record<NodeState, Material> = {
-    neutral: track(new MeshStandardMaterial({ color: COLORS.capNeutral, roughness: 0.6 })),
-    contacted: glowCap(COLORS.accent),
-    approval: glowCap(COLORS.approval),
-    order: glowCap(COLORS.order),
-    found: track(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.4 })),
+  const shopMat = track(new MeshPhysicalMaterial({ color: COLORS.shop, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 }));
+  const roofMat = track(new MeshStandardMaterial({ color: COLORS.roof, roughness: 0.5 }));
+  // Map pins in each distributor's status colour, with a white dot facing the camera.
+  const pinMat = (c: string) => track(new MeshPhysicalMaterial({ color: c, roughness: 0.28, clearcoat: 0.8, emissive: new Color(c), emissiveIntensity: 0.18 }));
+  const pinMats: Partial<Record<NodeState, Material>> = {
+    contacted: pinMat(COLORS.accent),
+    found: pinMat(COLORS.accent),
+    approval: pinMat(COLORS.approval),
+    order: pinMat(COLORS.order),
   };
+  const pinDotMat = track(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.4 }));
   const arcMat = track(new MeshStandardMaterial({ color: COLORS.arc, roughness: 0.6, transparent: true, opacity: 0.9 }));
   const pulseMat = track(new MeshStandardMaterial({ color: COLORS.accent, emissive: new Color(COLORS.accent), emissiveIntensity: 0.8 }));
   const packetMat = track(new MeshStandardMaterial({ color: COLORS.order, emissive: new Color(COLORS.order), emissiveIntensity: 0.5 }));
   const pingMat = track(new MeshStandardMaterial({ color: COLORS.accent, transparent: true, opacity: 0.5, depthWrite: false }));
   const shadowMat = track(new ShadowMaterial({ opacity: 0.12 }));
+  // Orange light along the platform's foot; it skips tone mapping so it stays a clean orange.
+  const glowMat = track(new MeshStandardMaterial({ color: COLORS.glow, emissive: new Color(COLORS.glow), emissiveIntensity: 1.5, toneMapped: false }));
+  // Shop windows: dark glass with a warm light inside.
+  const windowMat = track(
+    new MeshPhysicalMaterial({ color: "#3A3F4B", roughness: 0.15, clearcoat: 1, emissive: new Color("#FFB27A"), emissiveIntensity: 0.32 }),
+  );
+  // Warehouse: sand walls, a pale roof, a charcoal entrance and loading doors.
+  const wallMat = track(new MeshStandardMaterial({ color: COLORS.wall, roughness: 0.65 }));
+  const hubRoofMat = track(new MeshStandardMaterial({ color: COLORS.hubRoof, roughness: 0.55 }));
+  const trimMat = track(new MeshStandardMaterial({ color: COLORS.trim, roughness: 0.6 }));
+  const entranceMat = track(new MeshStandardMaterial({ color: COLORS.hub, roughness: 0.45, metalness: 0.1 }));
+
+  /* ---------------------------------------------------------- textures */
+  const textures: Texture[] = [];
+  const canvasTexture = (w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext("2d");
+    if (ctx) draw(ctx);
+    const tex = new CanvasTexture(cv);
+    tex.colorSpace = SRGBColorSpace;
+    textures.push(tex);
+    return tex;
+  };
+  // Awning cloth: orange and white in vertical stripes.
+  const awningMap = canvasTexture(64, 8, (ctx) => {
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 ? "#FFFFFF" : COLORS.accent;
+      ctx.fillRect(i * 8, 0, 8, 8);
+    }
+  });
+  awningMap.wrapS = RepeatWrapping;
+  const awningMat = track(new MeshStandardMaterial({ map: awningMap, roughness: 0.7 }));
+  // The warehouse panel: an orange tile with a white parcel, lit from within.
+  const panelMap = canvasTexture(128, 128, (ctx) => {
+    const g = ctx.createLinearGradient(0, 128, 128, 0);
+    g.addColorStop(0, "#FF3A0A");
+    g.addColorStop(0.55, "#FF6A1F");
+    g.addColorStop(1, "#FF9A3C");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 7;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(64, 30);
+    ctx.lineTo(94, 46);
+    ctx.lineTo(94, 82);
+    ctx.lineTo(64, 98);
+    ctx.lineTo(34, 82);
+    ctx.lineTo(34, 46);
+    ctx.closePath();
+    ctx.moveTo(34, 46);
+    ctx.lineTo(64, 62);
+    ctx.lineTo(94, 46);
+    ctx.moveTo(64, 62);
+    ctx.lineTo(64, 98);
+    ctx.moveTo(49, 38);
+    ctx.lineTo(79, 54);
+    ctx.stroke();
+  });
+  const panelMat = track(new MeshStandardMaterial({ map: panelMap, emissive: new Color("#FFFFFF"), emissiveMap: panelMap, emissiveIntensity: 0.85, toneMapped: false }));
+  // Roll up loading doors: pale panels with fine horizontal grooves.
+  const doorMap = canvasTexture(32, 64, (ctx) => {
+    ctx.fillStyle = COLORS.door;
+    ctx.fillRect(0, 0, 32, 64);
+    ctx.fillStyle = "#BFB5A8";
+    for (let y = 4; y < 64; y += 6) ctx.fillRect(0, y, 32, 1.5);
+  });
+  const doorMat = track(new MeshStandardMaterial({ map: doorMap, roughness: 0.6 }));
+  // A soft round glow on the floor, transparent at its edge.
+  const underglowMat = track(
+    new MeshBasicMaterial({
+      map: canvasTexture(256, 256, (ctx) => {
+        const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+        g.addColorStop(0, "rgba(255, 106, 31, 0.42)");
+        g.addColorStop(0.55, "rgba(255, 120, 50, 0.2)");
+        g.addColorStop(1, "rgba(255, 140, 70, 0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 256, 256);
+      }),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
 
   /* -------------------------------------------------------------- world */
   const world = new Group();
   scene.add(world);
+  const add = (geo: BufferGeometryLike, mat: Material, x: number, y: number, z: number, shadows = true) => {
+    const m = new Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = shadows;
+    m.receiveShadow = shadows;
+    world.add(m);
+    return m;
+  };
+  const roundedSquare = (half: number, r: number) => {
+    const sh = new Shape();
+    sh.moveTo(-half + r, -half);
+    sh.lineTo(half - r, -half);
+    sh.quadraticCurveTo(half, -half, half, -half + r);
+    sh.lineTo(half, half - r);
+    sh.quadraticCurveTo(half, half, half - r, half);
+    sh.lineTo(-half + r, half);
+    sh.quadraticCurveTo(-half, half, -half, half - r);
+    sh.lineTo(-half, -half + r);
+    sh.quadraticCurveTo(-half, -half, -half + r, -half);
+    return sh;
+  };
 
-  const plinth = new Mesh(new RoundedBoxGeometry(6.2, 0.36, 6.2, 4, 0.14), plinthMat);
-  plinth.position.y = -0.18;
-  plinth.receiveShadow = true;
-  plinth.castShadow = true;
-  world.add(plinth);
+  // The platform: one thick tile with softly rounded corners and edges, a line of
+  // orange light along its foot, and a warm glow spilling out beneath it.
+  const plinth = add(
+    new ExtrudeGeometry(roundedSquare(3.26, 0.5), { depth: 0.22, bevelEnabled: true, bevelThickness: 0.07, bevelSize: 0.07, bevelSegments: 5, curveSegments: 24 }),
+    plinthMat,
+    0,
+    -0.29,
+    0,
+  );
+  plinth.rotation.x = -Math.PI / 2;
+  const foot = add(new ExtrudeGeometry(roundedSquare(3.3, 0.54), { depth: 0.035, bevelEnabled: false, curveSegments: 24 }), glowMat, 0, -0.395, 0, false);
+  foot.rotation.x = -Math.PI / 2;
 
-  // Where each distributor stands, worked out first so the city can build around them.
+  // Each shop's size, the top of its map pin, and the side its front faces. The front
+  // faces the camera, on whichever of the two near sides has more room before a road.
+  const roadClearance = (x: number, z: number) => {
+    const ax = Math.abs(x);
+    const az = Math.abs(z);
+    const ring = Math.max(ax, az);
+    return Math.min(ax, az, Math.abs(ring - ROADS.inner), Math.abs(ring - ROADS.outer));
+  };
   const placed = NODES.map((n) => {
     const a = (n.angle * Math.PI) / 180;
-    return { ...n, x: Math.cos(a) * n.r, z: Math.sin(a) * n.r };
+    const x = Math.cos(a) * n.r;
+    const z = Math.sin(a) * n.r;
+    const h = 0.36 + (n.h - 0.3) * 0.4;
+    const pinBase = h + 0.16;
+    const face = roadClearance(x, z + 0.45) >= roadClearance(x + 0.45, z) ? 0 : Math.PI / 2;
+    return { ...n, x, z, h, pinBase, pinHead: pinBase + 0.27, hasPin: n.state !== "neutral", face };
   });
-  const arcMid = (x: number, z: number, h: number) => CORE_Y + 0.2 + SOURCE.distanceTo(new Vector3(x, h + 0.06, z)) * 0.12;
+  const arcMid = (end: Vector3) => CORE_Y + 0.2 + SOURCE.distanceTo(end) * 0.12;
+  const HUB_TOP = 0.8;
   const city = createCity({
-    nodes: placed.map((n) => ({ x: n.x, z: n.z, h: n.h, labelled: Boolean(n.label) })),
+    // For sight lines a shop counts up to its pin.
+    nodes: placed.map((n) => ({ x: n.x, z: n.z, h: n.hasPin ? n.pinHead + 0.02 : n.h, labelled: Boolean(n.label) })),
     arcs: placed
       .filter((n) => n.state !== "neutral" && n.state !== "found")
-      .map((n): CityArc => ({ x: n.x, z: n.z, topY: n.h + 0.06, midY: arcMid(n.x, n.z, n.h) })),
+      .map((n): CityArc => {
+        const end = new Vector3(n.x, n.pinHead, n.z);
+        return { x: n.x, z: n.z, topY: n.pinHead, midY: arcMid(end) };
+      }),
     sourceY: CORE_Y,
-    hub: { half: 0.56, top: 0.96 },
+    hub: { half: 0.74, top: HUB_TOP },
     view: { dirX: Math.cos(BASE_AZ), dirZ: Math.sin(BASE_AZ), tanEl: Math.tan(BASE_EL) },
     quality,
   });
   world.add(city.group);
 
-  // Ground shadow so the tile sits on the page.
+  // Ground shadow so the tile sits on the page, over a warm glow that spills out from under it.
+  const underglow = new Mesh(new PlaneGeometry(11, 11), underglowMat);
+  underglow.rotation.x = -Math.PI / 2;
+  underglow.position.y = -0.412;
+  underglow.renderOrder = -1;
+  world.add(underglow);
   const ground = new Mesh(new PlaneGeometry(30, 30), shadowMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.42;
+  ground.position.y = -0.41;
   ground.receiveShadow = true;
   world.add(ground);
 
-  // Your company: charcoal hub with a terracotta top.
-  const hub = new Mesh(new RoundedBoxGeometry(1.1, 0.9, 1.1, 4, 0.09), hubMat);
-  hub.position.y = 0.45;
-  hub.castShadow = true;
-  hub.receiveShadow = true;
-  world.add(hub);
-  const hubTop = new Mesh(new RoundedBoxGeometry(1.12, 0.08, 1.12, 3, 0.03), accentMat);
-  hubTop.position.y = 0.92;
-  hubTop.castShadow = true;
-  world.add(hubTop);
+  // Your company: a warehouse with the orange Distrik panel over its entrance and
+  // two loading doors on the side facing the camera.
+  add(new RoundedBoxGeometry(1.42, 0.7, 1.2, 4, 0.05), wallMat, 0, 0.35, 0);
+  add(new RoundedBoxGeometry(1.44, 0.05, 1.22, 2, 0.02), trimMat, 0, 0.7, 0);
+  add(new RoundedBoxGeometry(1.48, 0.07, 1.26, 3, 0.03), hubRoofMat, 0, 0.765, 0);
+  add(new RoundedBoxGeometry(0.3, 0.11, 0.22, 2, 0.04), roofMat, -0.34, 0.85, -0.24);
+  add(new RoundedBoxGeometry(0.2, 0.09, 0.2, 2, 0.03), roofMat, 0.24, 0.84, -0.32);
+  add(new RoundedBoxGeometry(0.12, 0.56, 0.7, 3, 0.04), entranceMat, 0.75, 0.28, 0.1);
+  add(new BoxGeometry(0.012, 0.36, 0.36), panelMat, 0.812, 0.34, 0.1, false);
+  add(new BoxGeometry(0.42, 0.34, 0.012), doorMat, -0.27, 0.17, 0.606, false);
+  add(new BoxGeometry(0.36, 0.34, 0.012), doorMat, 0.29, 0.17, 0.606, false);
 
-  // Distrik AI: faceted core above the hub.
+  // Distrik AI: faceted core above the warehouse.
   const core = new Mesh(new IcosahedronGeometry(0.34, 0), coreMat);
   core.position.y = CORE_Y;
   core.castShadow = true;
   world.add(core);
   // A thin beam ties the AI to your company.
-  const beamGeo = new TubeGeometry(new QuadraticBezierCurve3(new Vector3(0, 0.96, 0), new Vector3(0, 1.3, 0), new Vector3(0, CORE_Y - 0.3, 0)), 8, 0.012, 6, false);
+  const beamGeo = new TubeGeometry(
+    new QuadraticBezierCurve3(new Vector3(0, HUB_TOP, 0), new Vector3(0, (HUB_TOP + CORE_Y) / 2, 0), new Vector3(0, CORE_Y - 0.3, 0)),
+    8,
+    0.012,
+    6,
+    false,
+  );
   world.add(new Mesh(beamGeo, arcMat));
 
   // Buyers.
-  const nodeTopGeo = new RoundedBoxGeometry(0.4, 0.06, 0.4, 2, 0.02);
   const pulseGeo = new SphereGeometry(0.05, 16, 12);
   const packetGeo = new RoundedBoxGeometry(0.11, 0.11, 0.11, 2, 0.025);
-  const pingGeo = new RingGeometry(0.3, 0.33, 48);
-  const disposables: { dispose: () => void }[] = [nodeTopGeo, pulseGeo, packetGeo, pingGeo, city];
+  const pingGeo = new RingGeometry(0.42, 0.46, 56);
+  // Shopfront: an awning hinged at its back edge, and a window under it.
+  const awningGeo = new BoxGeometry(0.52, 0.016, 0.17).translate(0, 0, 0.085);
+  const windowGeo = new BoxGeometry(0.46, 0.15, 0.01);
+  const roofGeo = new RoundedBoxGeometry(0.66, 0.05, 0.66, 2, 0.02);
+  // Map pin: a round head over a cone, its tip just above the roof.
+  const pinHeadGeo = new SphereGeometry(0.13, 28, 20);
+  const pinTipGeo = new ConeGeometry(0.105, 0.27, 28).rotateX(Math.PI).translate(0, 0.135, 0);
+  const pinDotGeo = new SphereGeometry(0.055, 16, 12);
+  const disposables: { dispose: () => void }[] = [pulseGeo, packetGeo, pingGeo, awningGeo, windowGeo, roofGeo, pinHeadGeo, pinTipGeo, pinDotGeo, city, ...textures];
 
   type Flow = { curve: QuadraticBezierCurve3; mesh: Mesh; offset: number; back: boolean; stopAt: number };
   const flows: Flow[] = [];
   const labelAnchors: { key: LabelKey; pos: Vector3 }[] = [];
   let ping: Mesh | null = null;
+  const toCamera = new Vector3(Math.cos(BASE_AZ), 0, Math.sin(BASE_AZ));
 
   placed.forEach((n, i) => {
     const { x, z } = n;
-    const bodyGeo = new RoundedBoxGeometry(0.4, n.h, 0.4, 3, 0.05);
+    const bodyGeo = new RoundedBoxGeometry(0.6, n.h, 0.6, 3, 0.05);
     disposables.push(bodyGeo);
-    const body = new Mesh(bodyGeo, nodeMat);
-    body.position.set(x, n.h / 2, z);
-    body.castShadow = true;
-    body.receiveShadow = true;
-    world.add(body);
-    const cap = new Mesh(nodeTopGeo, capMats[n.state]);
-    cap.position.set(x, n.h + 0.03, z);
-    cap.castShadow = true;
-    world.add(cap);
+    add(bodyGeo, shopMat, x, n.h / 2, z);
+    add(roofGeo, roofMat, x, n.h + 0.025, z);
 
-    const top = new Vector3(x, n.h + 0.06, z);
-    if (n.label) labelAnchors.push({ key: n.label, pos: top.clone().add(new Vector3(0, 0.12, 0)) });
+    // Shopfront.
+    const fx = Math.sin(n.face);
+    const fz = Math.cos(n.face);
+    const awningY = Math.min(0.28, n.h - 0.08);
+    const awning = add(awningGeo, awningMat, x + fx * 0.3, awningY, z + fz * 0.3);
+    awning.rotation.set(0.5, n.face, 0, "YXZ");
+    const shopWindow = add(windowGeo, windowMat, x + fx * 0.302, awningY - 0.11, z + fz * 0.302, false);
+    shopWindow.rotation.y = n.face;
+
+    if (n.hasPin) {
+      const pm = pinMats[n.state] ?? pinDotMat;
+      add(pinTipGeo, pm, x, n.pinBase, z);
+      add(pinHeadGeo, pm, x, n.pinHead, z);
+      add(pinDotGeo, pinDotMat, x + toCamera.x * 0.094, n.pinHead + 0.015, z + toCamera.z * 0.094, false);
+    }
+
+    const top = new Vector3(x, n.pinHead, z);
+    if (n.label) labelAnchors.push({ key: n.label, pos: new Vector3(x, n.pinHead + 0.2, z) });
 
     if (n.state === "found") {
       ping = new Mesh(pingGeo, pingMat);
       ping.rotation.x = -Math.PI / 2;
-      ping.position.set(x, 0.022, z);
+      ping.position.set(x, 0.035, z);
       world.add(ping);
       return;
     }
     if (n.state === "neutral") return;
 
-    // Arc from Distrik AI to the buyer.
+    // Arc from Distrik AI to the buyer's pin.
     const mid = SOURCE.clone().add(top).multiplyScalar(0.5);
-    mid.y = arcMid(x, z, n.h);
+    mid.y = arcMid(top);
     const curve = new QuadraticBezierCurve3(SOURCE.clone(), mid, top);
     const tubeGeo = new TubeGeometry(curve, 48, 0.009, 6, false);
     disposables.push(tubeGeo);

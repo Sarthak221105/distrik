@@ -37,12 +37,18 @@ export function Scene({
       <div
         className={cn(
           // Phones stack scenes in a normal flow, so they get a tighter vertical rhythm.
-          "scene-inner mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:pt-24 lg:pb-12",
+          // Below 85rem (1360px) wide the extra right padding keeps content clear of the section dots.
+          // The breakpoint is in rem so it sorts after lg (64rem) and wins.
+          // Short laptop screens trim the top and bottom so each scene fits one screen.
+          "scene-inner mx-auto flex w-full max-w-[1280px] flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:pt-24 lg:pr-20 lg:pb-12 min-[85rem]:pr-8 short:pt-20 short:pb-6",
           innerClassName,
         )}
       >
         {children}
       </div>
+      {/* A second snap point at the scene's end: when a scene is taller than a short screen,
+          paging shows its last part before moving on. Same position as the start otherwise. */}
+      <span className="scene-end" aria-hidden />
     </section>
   );
 }
@@ -61,7 +67,11 @@ export function SceneEyebrow({
 }: { tone?: "light" | "dark" } & HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p {...rest} className={cn("caption-1 inline-flex items-center gap-2", tone === "dark" ? "text-[#E8A487]" : "text-accent", className)}>
-      <span className={cn("size-2 rounded-full", tone === "dark" ? "bg-[#E8A487]" : "bg-accent")} aria-hidden />
+      {/* Light scenes: the brand site's small gradient square. Dark scenes keep their own colour. */}
+      <span
+        className={cn(tone === "dark" ? "size-2 rounded-full bg-[#E8A487]" : "size-2 rounded-[2px] bg-(image:--brand-gradient)")}
+        aria-hidden
+      />
       {children}
     </p>
   );

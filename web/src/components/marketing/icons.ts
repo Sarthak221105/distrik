@@ -23,6 +23,8 @@ export { ReceiptIcon } from "@phosphor-icons/react/dist/ssr/Receipt";
 export { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 export { ScalesIcon } from "@phosphor-icons/react/dist/ssr/Scales";
 export { ShieldCheckIcon } from "@phosphor-icons/react/dist/ssr/ShieldCheck";
+export { ShoppingCartIcon } from "@phosphor-icons/react/dist/ssr/ShoppingCart";
+export { UserIcon } from "@phosphor-icons/react/dist/ssr/User";
 export { StorefrontIcon } from "@phosphor-icons/react/dist/ssr/Storefront";
 export { TargetIcon } from "@phosphor-icons/react/dist/ssr/Target";
 export { TranslateIcon } from "@phosphor-icons/react/dist/ssr/Translate";

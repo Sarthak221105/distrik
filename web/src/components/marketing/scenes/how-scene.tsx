@@ -26,7 +26,7 @@ const stages = ["Discover", "Qualify", "Connect", "Negotiate", "Close"];
 /** Scene 5. The workflow as a timeline: a rail fills in as the scene arrives, then each step lands. */
 export function HowScene() {
   return (
-    <Scene id="how-it-works" labelledBy="how-title" className="bg-surface">
+    <Scene id="how-it-works" labelledBy="how-title" className="mk-bg-soft">
       <div className="flex flex-col">
         <div className="flex flex-col items-start gap-4">
           <SceneEyebrow {...stagger(0)}>How it works</SceneEyebrow>
@@ -38,7 +38,7 @@ export function HowScene() {
           </p>
         </div>
 
-        <ol className="relative mt-12 grid gap-8 md:grid-cols-3 md:gap-8 lg:mt-16">
+        <ol className="relative mt-12 grid gap-8 md:grid-cols-3 md:gap-8 lg:mt-16 short:mt-8">
           {/* The rail behind the step markers, filled left to right (top to bottom on phones) on first view. */}
           <span className="absolute top-4 right-0 left-0 hidden h-px bg-border md:block" aria-hidden>
             <span className="block h-full origin-left scale-x-0 bg-foreground transition-[scale] duration-1000 ease-base [transition-delay:300ms] motion-reduce:transition-none in-data-[seen]:scale-x-100" />
@@ -64,7 +64,7 @@ export function HowScene() {
           ))}
         </ol>
 
-        <div className="mt-12 flex flex-col gap-4 border-t border-border pt-8 md:flex-row md:items-center md:justify-between lg:mt-16" {...stagger(6)}>
+        <div className="mt-12 flex flex-col gap-4 border-t border-border pt-8 md:flex-row md:items-center md:justify-between lg:mt-16 short:mt-8 short:pt-6" {...stagger(6)}>
           <p className="caption-2 text-muted-foreground">Every deal moves through the same five stages, and none can be skipped.</p>
           <ol className="flex flex-wrap items-center gap-2" aria-label="Deal stages">
             {stages.map((stage, i) => (

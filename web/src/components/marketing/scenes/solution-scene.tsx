@@ -155,9 +155,9 @@ function FlowDiagram() {
 /** Scene 3. How Distrik solves it: the tagline, then the loop that delivers it. */
 export function SolutionScene() {
   return (
-    <Scene id="solution" labelledBy="solution-title" className="bg-surface">
-      <div className="grid gap-12 lg:gap-16">
-        <div className="flex flex-col items-start gap-6">
+    <Scene id="solution" labelledBy="solution-title" className="mk-bg-glow">
+      <div className="grid gap-12 lg:gap-16 short:gap-8">
+        <div className="flex flex-col items-start gap-6 short:gap-4">
           <SceneEyebrow {...stagger(0)}>How Distrik solves it</SceneEyebrow>
           <Tagline />
         </div>

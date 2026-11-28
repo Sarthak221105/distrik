@@ -5,7 +5,9 @@ import { cn } from "@/lib/utils";
 
 type SceneMeta = { id: string; title: string };
 
-const SCENES_QUERY = "(min-width: 1024px) and (min-height: 640px) and (prefers-reduced-motion: no-preference)";
+// Full screen scenes on large landscape screens, also with reduced motion (globals.css
+// then drops only the recede transition). Keep in step with the scene media queries there.
+const SCENES_QUERY = "(min-width: 1024px) and (min-height: 640px) and (orientation: landscape)";
 
 /**
  * Runs the landing page as a sequence of full screen scenes.

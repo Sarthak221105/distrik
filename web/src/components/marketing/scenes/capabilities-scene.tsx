@@ -80,7 +80,7 @@ export function CapabilitiesScene() {
   };
 
   return (
-    <Scene id="product" labelledBy="product-title" className="bg-background">
+    <Scene id="product" labelledBy="product-title" className="mk-bg-stage">
       {/* grid-cols-1 and min-w-0 let the chip row scroll inside the column instead of widening it. */}
       <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
         <div className="flex min-w-0 flex-col items-start">
@@ -93,7 +93,7 @@ export function CapabilitiesScene() {
           <div
             role="tablist"
             aria-label="Capabilities"
-            className="-mx-4 mt-8 flex w-[calc(100%+32px)] gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:w-[calc(100%+48px)] sm:px-6 lg:mx-0 lg:grid lg:w-full lg:gap-0 lg:overflow-visible lg:px-0 lg:pb-0 [&::-webkit-scrollbar]:hidden"
+            className="-mx-4 mt-8 short:mt-6 flex w-[calc(100%+32px)] gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:w-[calc(100%+48px)] sm:px-6 lg:mx-0 lg:grid lg:w-full lg:gap-0 lg:overflow-visible lg:px-0 lg:pb-0 [&::-webkit-scrollbar]:hidden"
             {...stagger(2)}
           >
             {capabilities.map((c, i) => {
@@ -114,7 +114,7 @@ export function CapabilitiesScene() {
                   onKeyDown={(e) => onKey(e, i)}
                   className={cn(
                     "group flex shrink-0 items-center gap-2 rounded-full border py-2 pr-4 pl-2 text-left transition-colors duration-300 ease-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    "lg:grid lg:shrink lg:grid-cols-[auto_1fr] lg:items-start lg:gap-x-4 lg:gap-y-0 lg:rounded-none lg:border-0 lg:border-t lg:border-border lg:bg-transparent lg:px-0 lg:py-4 lg:last:border-b",
+                    "lg:grid lg:shrink lg:grid-cols-[auto_1fr] lg:items-start lg:gap-x-4 lg:gap-y-0 lg:rounded-none lg:border-0 lg:border-t lg:border-border lg:bg-transparent lg:px-0 lg:py-4 lg:last:border-b short:py-3",
                     selected
                       ? "border-primary bg-primary text-primary-foreground lg:text-foreground"
                       : "border-border bg-surface text-muted-foreground hover:text-foreground",

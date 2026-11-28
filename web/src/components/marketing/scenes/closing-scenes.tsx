@@ -7,23 +7,18 @@ import { Scene, SceneEyebrow, stagger } from "../scene";
 import { WaitlistCount } from "../waitlist-count";
 import { WaitlistForm } from "../waitlist-form";
 
-/** Scene 7. Plans, live from the plans table, leading into the existing signup flow. */
+/** Scene 7. Growth and Custom plans, as on the Distrik brand site, leading into the existing signup flow. */
 export function PricingScene() {
   return (
-    <Scene id="pricing" labelledBy="pricing-title" className="bg-background" innerClassName="lg:pt-24 lg:pb-8">
+    <Scene id="pricing" labelledBy="pricing-title" className="mk-bg-pricing" innerClassName="lg:pt-24 lg:pb-8">
       <div {...stagger(0)}>
         <PricingPlans
-          compact
           header={
             <div className="flex flex-col items-start gap-4">
               <SceneEyebrow>Pricing</SceneEyebrow>
-              <h2 id="pricing-title" className="heading-4 max-w-[680px] text-balance text-foreground md:heading-3">
-                Plans for every stage of expansion
+              <h2 id="pricing-title" className="heading-4 max-w-[680px] text-balance text-foreground md:heading-3 xl:heading-2">
+                Pricing for your <span className="text-[#8F8378]">next city.</span>
               </h2>
-              <p className="body-3 max-w-[560px] text-pretty text-muted-foreground">
-                One price per company, plus GST. Pick a plan by the size of your team and how many markets you want to run at
-                once.
-              </p>
             </div>
           }
         />
@@ -35,7 +30,7 @@ export function PricingScene() {
 /** Scene 8. The questions manufacturers ask, with the answers in plain text for search. */
 export function FaqScene({ faqs }: { faqs: FaqItem[] }) {
   return (
-    <Scene id="faq" labelledBy="faq-title" className="bg-surface">
+    <Scene id="faq" labelledBy="faq-title" className="mk-bg-glow">
       <div className="grid gap-8 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
         <div className="flex flex-col items-start gap-4 lg:sticky lg:top-24 lg:self-start">
           <SceneEyebrow {...stagger(0)}>FAQ</SceneEyebrow>

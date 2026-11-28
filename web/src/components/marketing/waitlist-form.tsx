@@ -110,7 +110,7 @@ function FormError({ id, message }: { id: string; message: string }) {
 
 function SubmitButton({ pending, className }: { pending: boolean; className?: string }) {
   return (
-    <button type="submit" disabled={pending} aria-busy={pending || undefined} className={mkButton({ className })}>
+    <button type="submit" disabled={pending} aria-busy={pending || undefined} className={mkButton({ variant: "brand", className })}>
       {pending ? "Joining the waitlist" : "Join the waitlist"}
       {!pending && <ArrowRightIcon aria-hidden />}
     </button>

@@ -25,7 +25,7 @@ const barGlass: CSSProperties = {
   WebkitBackdropFilter: "blur(16px) saturate(180%)",
 };
 const panelGlass: CSSProperties = {
-  backgroundColor: "rgba(250, 247, 242, 0.94)",
+  backgroundColor: "rgba(255, 250, 246, 0.97)",
   backdropFilter: "blur(24px) saturate(160%)",
   WebkitBackdropFilter: "blur(24px) saturate(160%)",
 };
@@ -166,7 +166,7 @@ export function SiteNav() {
         aria-label="Main"
         style={barGlass}
         className={cn(
-          "pointer-events-auto relative z-10 mx-auto flex w-full items-center gap-1 rounded-2xl border p-1 shadow-sm transition-[border-color] duration-500 ease-base lg:w-fit",
+          "pointer-events-auto relative z-10 mx-auto flex w-full items-center gap-1 rounded-2xl border p-1 shadow-[0_8px_30px_-12px_rgba(120,50,10,0.18)] transition-[border-color] duration-500 ease-base lg:w-fit",
           t.bar,
         )}
       >
@@ -214,7 +214,11 @@ export function SiteNav() {
         <Link href="/login" className={cn(navLink, "ml-auto hidden lg:ml-0 lg:inline-flex")}>
           Sign in
         </Link>
-        <Link href="/#waitlist" className={mkButton({ size: "sm", className: cn("ml-auto lg:ml-0", t.cta) })}>
+        {/* Orange gradient over light scenes, white over dark ones. */}
+        <Link
+          href="/#waitlist"
+          className={mkButton({ variant: tone === "dark" && !open ? "primary" : "brand", size: "sm", className: cn("ml-auto lg:ml-0", t.cta) })}
+        >
           Join the waitlist
         </Link>
 

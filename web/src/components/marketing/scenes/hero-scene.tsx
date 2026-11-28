@@ -24,35 +24,44 @@ const facts = [
  */
 export function HeroScene() {
   return (
-    <Scene id="hero" labelledBy="hero-title" className="bg-background" innerClassName="pt-24 lg:pt-24">
+    <Scene id="hero" labelledBy="hero-title" className="mk-bg-hero" innerClassName="pt-24 lg:pt-24">
       <div className="grid lg:grid-cols-[1.05fr_1fr] lg:grid-rows-[1fr_auto_auto_1fr] lg:gap-x-12">
         <div className="flex flex-col items-start lg:col-start-1 lg:row-start-2">
-          <p className="mk-enter caption-1 inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-muted-foreground" style={enter(0)}>
+          <p
+            className="mk-enter caption-1 inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/75 px-3 py-1 text-(--foreground-2) backdrop-blur-sm"
+            style={enter(0)}
+          >
             <span className="size-2 rounded-full bg-accent" aria-hidden />
             AI sales agent for Indian FMCG manufacturers
-            <span className="hidden text-border sm:inline" aria-hidden>
+            {/* Hidden from 1024 to 1279px, where the two column text is too narrow for one line. */}
+            <span className="hidden text-border sm:inline lg:hidden xl:inline" aria-hidden>
               |
             </span>
-            <span className="hidden text-foreground sm:inline">Early access</span>
+            <span className="hidden text-foreground sm:inline lg:hidden xl:inline">Early access</span>
           </p>
 
           {/* Breaks where the thought breaks: the start of the journey, then its end. */}
           <h1
             id="hero-title"
-            className="mk-enter hero-heading-gradient heading-3 mt-6 max-w-[680px] pb-2 text-balance sm:heading-2 xl:heading-1"
+            className="mk-enter heading-3 mt-6 max-w-[680px] pb-2 text-balance text-foreground sm:heading-2 xl:heading-1"
             style={enter(60)}
           >
             From finding dealers <br className="hidden sm:block" />
-            to closing orders.
+            <span className="mk-grad-text">to closing orders.</span>
           </h1>
         </div>
 
-        <div className="mk-enter -mx-4 mt-4 flex justify-center sm:mx-0 sm:mt-8 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:mt-0 lg:items-center" style={enter(200)}>
-          <HeroVisual className="max-w-[min(100%,640px,72svh)]" />
+        {/* On laptops the visual reaches into the column gap, and from 1440px into the
+            right margin as well (clear of the section dots), so the model can run wider. */}
+        <div
+          className="mk-enter -mx-4 mt-4 flex justify-center sm:mx-0 sm:mt-8 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:mt-0 lg:-ml-6 lg:items-center min-[90rem]:-mr-8"
+          style={enter(200)}
+        >
+          <HeroVisual className="max-w-[min(100%,640px,72svh)] lg:max-w-[min(100%,720px,86svh)]" />
         </div>
 
         <div className="flex flex-col items-start lg:col-start-1 lg:row-start-3">
-          <p className="mk-enter body-3 mt-4 max-w-[560px] text-pretty text-muted-foreground sm:body-7" style={enter(120)}>
+          <p className="mk-enter body-3 mt-4 max-w-[560px] text-pretty text-(--foreground-2) sm:body-7" style={enter(120)}>
             Opening a new city usually means hiring reps and making cold calls. Distrik finds the distributors there, sells
             to them on WhatsApp inside your price rules, and brings back only the decisions that need your team.
           </p>
@@ -70,7 +79,7 @@ export function HeroScene() {
             </div>
           </div>
 
-          <ul className="mk-enter caption-1 mt-6 flex flex-wrap gap-x-6 gap-y-2 text-muted-foreground sm:mt-8" style={enter(240)}>
+          <ul className="mk-enter caption-1 mt-6 flex flex-wrap gap-x-6 gap-y-2 text-(--foreground-2) sm:mt-8" style={enter(240)}>
             {facts.map((f) => (
               <li key={f.label} className="inline-flex items-center gap-2">
                 <f.icon className="size-4 text-accent" aria-hidden />

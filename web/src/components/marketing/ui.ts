@@ -12,7 +12,9 @@ const base =
   "disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
 
 const variants = {
-  primary: "bg-primary text-primary-foreground hover:bg-black",
+  primary: "bg-primary text-primary-foreground hover:bg-[#1C1F27]",
+  // The main call to action: orange gradient with a warm glow (globals.css).
+  brand: "mk-brand-button",
   secondary: "border border-border bg-surface text-foreground hover:border-foreground/20 hover:bg-surface-muted",
   ghost: "text-muted-foreground hover:bg-surface-muted hover:text-foreground",
 } as const;

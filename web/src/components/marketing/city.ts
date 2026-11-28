@@ -1,15 +1,16 @@
 import {
   BoxGeometry,
   Color,
+  CylinderGeometry,
   DynamicDrawUsage,
+  ExtrudeGeometry,
   Group,
   IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshPhysicalMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
+  Path,
   Quaternion,
   Shape,
   ShapeGeometry,
@@ -19,16 +20,17 @@ import {
 } from "three";
 
 /*
- * The market as a miniature city, built on the hero tile around the
- * distribution network: a block grid with roads between raised plots, a
- * river with two bridges along the far edge, parks, low rise blocks, a glass
- * downtown behind your company, rooftop plant, trees and slow traffic.
+ * The market as a small, friendly town on the hero platform, built around the
+ * distribution network: light paving, a ring road around your company and a
+ * second ring near the edge joined by four avenues, all lit by orange light
+ * lines; green lawns full of round trees; a few small white buildings; and a
+ * pale skyline rising behind the platform.
  *
  * Everything comes from a fixed seed, so the live scene and the poster match.
  * One instanced mesh per kind keeps draw calls low. Heights are capped so no
  * building cuts an outreach arc or hides a distributor or the hub from the
- * camera. Buildings rise in a wave out from the hub when the scene starts,
- * then the city holds still apart from the traffic.
+ * camera. Buildings and trees rise in a wave out from the hub when the scene
+ * starts, then the town holds still apart from the traffic.
  */
 
 export type CityNode = { x: number; z: number; h: number; labelled: boolean };
@@ -44,25 +46,30 @@ export type CityOptions = {
   quality: "high" | "low";
 };
 
-const STEP = 0.68; // block pitch
-const ROAD = 0.1; // road width
-const LINES = Array.from({ length: 9 }, (_, i) => (i - 4) * STEP);
-const EDGE = 2.96; // flat top of the tile
-const PLOT_H = 0.014; // plots sit a kerb above the road
-const bank = (x: number) => -2.3 + 0.08 * Math.sin(x * 1.3 + 0.7);
+/** Half size of the town's ground, inside the platform's white rim. */
+export const GROUND = 3.08;
+/** Ring roads (centre lines) and the road width; distributors stand clear of them. */
+export const ROADS = { inner: 1.0, outer: 2.86, width: 0.15 };
+const ROAD_W = ROADS.width;
+const INNER = ROADS.inner;
+const INNER_R = 0.3;
+const OUTER = ROADS.outer;
+const OUTER_R = 0.5;
+const LAWN_H = 0.014; // lawns sit a kerb above the paving
+const GAP = 0.045; // paving between a road and a lawn
 
 const PALETTE = {
-  road: "#D2CABE",
-  plot: "#F6F3EE",
-  plaza: "#EAE3D8",
-  park: "#CAD7B8",
-  promenade: "#D5DEC5",
-  water: "#A7C1D2",
-  bridge: "#EEEAE4",
-  low: ["#FBF9F6", "#F3EFE9", "#ECE7E0", "#F7F4EF", "#E6E1DA"],
-  glass: ["#B3CDE4", "#A7C4DE", "#C1D7EA", "#9EBDD9", "#BCD3E8"],
-  tree: ["#9FB38C", "#8CA47A", "#A9BC93"],
-  car: ["#FFFFFF", "#F1ECE4", "#C9D7E3", "#FFFFFF", "#BF532C", "#E8E2D9"],
+  paving: "#F3EFEA",
+  road: "#E2DCD4",
+  lawn: "#CFE5B5",
+  pad: "#FBF9F6",
+  glow: "#FF6A1F",
+  house: ["#FFFFFF", "#F8F5F1", "#F1EDE8", "#FFFFFF"],
+  roof: "#E6E1DA",
+  ghost: "#FFFFFF",
+  tree: ["#6CBB4E", "#5AAA44", "#7DC55D", "#4F9F3F", "#88CB68"],
+  trunk: "#9A7A5B",
+  car: ["#FFFFFF", "#F1ECE4", "#FF6A1F", "#FFFFFF", "#E8E2D9"],
 };
 
 /** Small seeded generator (mulberry32). */
@@ -106,10 +113,64 @@ function withFloors<T extends Material>(m: T, spacing: number, strength: number)
 
 const easeOut = (x: number) => 1 - (1 - x) ** 4;
 
+/*
+ * Flat shapes are drawn in the XY plane and laid down with a -90° turn about X,
+ * which maps shape (x, y) to world (x, -y). These helpers take world (x, z).
+ */
+type Pt = [x: number, z: number];
+
+/** A closed outline through `pts`, each corner rounded by its own radius. */
+function outline<T extends Path>(p: T, pts: Pt[], radii: number[]): T {
+  const n = pts.length;
+  const at = (i: number) => pts[(i + n) % n];
+  const toward = (from: Pt, to: Pt, d: number): Pt => {
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    return [from[0] + ((to[0] - from[0]) / len) * d, from[1] + ((to[1] - from[1]) / len) * d];
+  };
+  for (let i = 0; i < n; i++) {
+    const v = at(i);
+    const start = toward(v, at(i - 1), radii[i]);
+    const end = toward(v, at(i + 1), radii[i]);
+    if (i === 0) p.moveTo(start[0], -start[1]);
+    else p.lineTo(start[0], -start[1]);
+    p.quadraticCurveTo(v[0], -v[1], end[0], -end[1]);
+  }
+  p.closePath();
+  return p;
+}
+const rect = (x0: number, z0: number, x1: number, z1: number): Pt[] => [
+  [x0, z0],
+  [x1, z0],
+  [x1, z1],
+  [x0, z1],
+];
+const roundRect = (x0: number, z0: number, x1: number, z1: number, r: number) => outline(new Shape(), rect(x0, z0, x1, z1), [r, r, r, r]);
+/** A rounded square ring (a ring road), centred on the hub. */
+function ringShape(half: number, radius: number, width: number) {
+  const o = half + width / 2;
+  const i = half - width / 2;
+  const s = roundRect(-o, -o, o, o, radius + width / 2);
+  const r = Math.max(0.01, radius - width / 2);
+  s.holes.push(outline(new Path(), rect(-i, -i, i, i), [r, r, r, r]));
+  return s;
+}
+
 type Box = { x: number; z: number; w: number; d: number; h: number; delay: number };
-type Detail = { parent: number; x: number; z: number; w: number; d: number; h: number };
 type Tree = { x: number; z: number; s: number; delay: number };
 type Car = { axis: "x" | "z"; line: number; from: number; to: number; dir: 1 | -1; speed: number; phase: number };
+
+const AXES: Pt[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+const QUARTERS: Pt[] = [
+  [1, 1],
+  [-1, 1],
+  [1, -1],
+  [-1, -1],
+];
 
 export function createCity({ nodes, arcs, sourceY, hub, view, quality }: CityOptions) {
   const rand = seeded(20261127);
@@ -121,23 +182,38 @@ export function createCity({ nodes, arcs, sourceY, hub, view, quality }: CityOpt
     else geos.push(x as BufferGeometry);
     return x;
   };
+  const surface = (c: string) => keep(new MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  const pavingMat = surface(PALETTE.paving);
+  const roadMat = surface(PALETTE.road);
+  const lawnMat = surface(PALETTE.lawn);
+  const padMat = surface(PALETTE.pad);
+  /** Lays a flat shape on the ground; with `depth` it becomes a slab that tall. */
+  const flat = (shape: Shape, mat: Material, y: number, depth = 0) => {
+    const geo = depth ? new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 10 }) : new ShapeGeometry(shape, 10);
+    const mesh = new Mesh(keep(geo), mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = y;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
 
   // Unit box standing on its base, scaled per instance.
   const unitBox = keep(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0));
 
   /* ------------------------------------------------------------ height caps */
   const objects = [
-    ...nodes.map((n) => ({ x: n.x, z: n.z, half: 0.2, top: n.h + 0.06, strict: n.labelled })),
+    ...nodes.map((n) => ({ x: n.x, z: n.z, half: 0.3, top: n.h + 0.06, strict: n.labelled })),
     { x: 0, z: 0, half: hub.half, top: hub.top, strict: false },
   ];
   const capHeight = (x: number, z: number, half: number, h: number) => {
     let out = h;
     // Stay under every outreach arc that passes overhead.
-    for (const a of arcs) {
-      const len2 = a.x * a.x + a.z * a.z;
-      const t = Math.min(1, Math.max(0, (x * a.x + z * a.z) / len2));
-      if (Math.hypot(x - t * a.x, z - t * a.z) < half + 0.12) {
-        const y = (1 - t) ** 2 * sourceY + 2 * t * (1 - t) * a.midY + t * t * a.topY;
+    for (const arc of arcs) {
+      const len2 = arc.x * arc.x + arc.z * arc.z;
+      const t = Math.min(1, Math.max(0, (x * arc.x + z * arc.z) / len2));
+      if (Math.hypot(x - t * arc.x, z - t * arc.z) < half + 0.12) {
+        const y = (1 - t) ** 2 * sourceY + 2 * t * (1 - t) * arc.midY + t * t * arc.topY;
         out = Math.min(out, y - 0.22);
       }
     }
@@ -153,132 +229,144 @@ export function createCity({ nodes, arcs, sourceY, hub, view, quality }: CityOpt
     }
     return Math.max(0.05, out);
   };
-  const clearOfNodes = (x: number, z: number, half: number) => nodes.every((n) => Math.hypot(x - n.x, z - n.z) > half + 0.3);
-
-  /* ------------------------------------------------------------ the layout */
-  const plots: { x: number; z: number; w: number; d: number; color: string }[] = [];
-  const low: Box[] = [];
-  const glass: Box[] = [];
-  const details: Detail[] = [];
-  const trees: Tree[] = [];
   const hubDelay = (x: number, z: number) => 0.15 + Math.hypot(x, z) * 0.22 + rand() * 0.12;
 
-  // Three park blocks, picked from blocks with no distributor on them.
-  const occupied = (x0: number, x1: number, z0: number, z1: number) =>
-    nodes.some((n) => n.x > x0 - 0.22 && n.x < x1 + 0.22 && n.z > z0 - 0.22 && n.z < z1 + 0.22);
-  const parks = new Set<number>();
-  const parkCandidates: number[] = [];
-  for (let i = 0; i < 8; i++)
-    for (let j = 1; j < 8; j++) {
-      const x0 = LINES[i] + ROAD / 2;
-      const z0 = LINES[j] + ROAD / 2;
-      const cx = x0 + (STEP - ROAD) / 2;
-      const cz = z0 + (STEP - ROAD) / 2;
-      if (Math.abs(cx) < 0.7 && Math.abs(cz) < 0.7) continue;
-      if (!occupied(x0, x0 + STEP - ROAD, z0, z0 + STEP - ROAD)) parkCandidates.push(i * 8 + j);
+  /* ----------------------------------------------------------------- ground */
+  // Paving across the town, then the two ring roads and the four avenues.
+  flat(roundRect(-GROUND, -GROUND, GROUND, GROUND, 0.42), pavingMat, 0.001);
+  flat(ringShape(INNER, INNER_R, ROAD_W), roadMat, 0.002);
+  flat(ringShape(OUTER, OUTER_R, ROAD_W), roadMat, 0.002);
+  const spokeFrom = INNER + ROAD_W / 2 - 0.01;
+  const spokeTo = OUTER - ROAD_W / 2 + 0.01;
+  const spokeLen = spokeTo - spokeFrom;
+  const spokeMid = (spokeTo + spokeFrom) / 2;
+  for (const [sx, sz] of AXES) {
+    const avenue = new Mesh(unitBox, roadMat);
+    avenue.scale.set(sx ? spokeLen : ROAD_W, 0.0005, sz ? spokeLen : ROAD_W);
+    avenue.position.set(sx * spokeMid, 0.0018, sz * spokeMid);
+    avenue.receiveShadow = true;
+    group.add(avenue);
+  }
+
+  // Orange light lines down the middle of every road, each with a soft halo.
+  const glowMat = keep(new MeshStandardMaterial({ color: PALETTE.glow, emissive: new Color(PALETTE.glow), emissiveIntensity: 1.3, toneMapped: false }));
+  const haloMat = keep(
+    new MeshStandardMaterial({
+      color: PALETTE.glow,
+      emissive: new Color(PALETTE.glow),
+      emissiveIntensity: 0.6,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  const lightLines = (width: number, mat: Material, y: number) => {
+    for (const [half, r] of [
+      [INNER, INNER_R],
+      [OUTER, OUTER_R],
+    ]) {
+      const ring = new Mesh(keep(new ShapeGeometry(ringShape(half, r, width), 16)), mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = y;
+      group.add(ring);
     }
-  while (parks.size < 3 && parkCandidates.length) parks.add(parkCandidates.splice(Math.floor(rand() * parkCandidates.length), 1)[0]);
-
-  const plant = (x: number, z: number) => trees.push({ x, z, s: 0.8 + rand() * 0.5, delay: 0.5 + Math.hypot(x, z) * 0.2 + rand() * 0.2 });
-
-  for (let i = 0; i < 8; i++) {
-    for (let j = 0; j < 8; j++) {
-      const x0 = LINES[i] + ROAD / 2;
-      const x1 = LINES[i + 1] - ROAD / 2;
-      const z0 = LINES[j] + ROAD / 2;
-      const z1 = LINES[j + 1] - ROAD / 2;
-      const cx = (x0 + x1) / 2;
-      const cz = (z0 + z1) / 2;
-
-      // Riverside: a planted promenade between the water and the first road.
-      if (j === 0) {
-        const pz0 = -2.2;
-        plots.push({ x: cx, z: (pz0 + z1) / 2, w: x1 - x0, d: z1 - pz0, color: PALETTE.promenade });
-        for (let k = 0; k < 3; k++) plant(x0 + 0.1 + k * 0.19 + rand() * 0.03, (pz0 + z1) / 2);
-        continue;
-      }
-      // The plaza your company stands on.
-      if (Math.abs(cx) < 0.7 && Math.abs(cz) < 0.7) {
-        plots.push({ x: cx, z: cz, w: x1 - x0, d: z1 - z0, color: PALETTE.plaza });
-        continue;
-      }
-      if (parks.has(i * 8 + j)) {
-        plots.push({ x: cx, z: cz, w: x1 - x0, d: z1 - z0, color: PALETTE.park });
-        for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) if (rand() > 0.2) plant(x0 + 0.1 + a * 0.19 + (rand() - 0.5) * 0.06, z0 + 0.1 + b * 0.19 + (rand() - 0.5) * 0.06);
-        continue;
-      }
-      plots.push({ x: cx, z: cz, w: x1 - x0, d: z1 - z0, color: PALETTE.plot });
-
-      // Split the plot into one, two or four buildings.
-      const w = x1 - x0;
-      const d = z1 - z0;
-      const gap = 0.045;
-      const pattern = rand();
-      const parts: { x: number; z: number; w: number; d: number }[] = [];
-      const outer = Math.hypot(cx, cz) > 1.9;
-      if (outer && pattern < 0.4) {
-        // Older districts at the edge: a finer grain of small buildings.
-        const cw = (w - 0.06 - gap * 2) / 3;
-        const cd = (d - 0.06 - gap) / 2;
-        for (let a = 0; a < 3; a++)
-          for (let b = 0; b < 2; b++)
-            if (rand() > 0.1) parts.push({ x: x0 + 0.03 + cw / 2 + a * (cw + gap), z: z0 + 0.03 + cd / 2 + b * (cd + gap), w: cw, d: cd });
-      } else if (pattern < 0.22) parts.push({ x: cx, z: cz, w: w - 0.08, d: d - 0.08 });
-      else if (pattern < 0.58) {
-        const r = 0.38 + rand() * 0.24;
-        if (rand() < 0.5) {
-          const wa = (w - 0.06 - gap) * r;
-          const wb = w - 0.06 - gap - wa;
-          parts.push({ x: x0 + 0.03 + wa / 2, z: cz, w: wa, d: d - 0.08 });
-          parts.push({ x: x1 - 0.03 - wb / 2, z: cz, w: wb, d: d - 0.08 });
-        } else {
-          const da = (d - 0.06 - gap) * r;
-          const db = d - 0.06 - gap - da;
-          parts.push({ x: cx, z: z0 + 0.03 + da / 2, w: w - 0.08, d: da });
-          parts.push({ x: cx, z: z1 - 0.03 - db / 2, w: w - 0.08, d: db });
-        }
-      } else {
-        const qw = (w - 0.06 - gap) / 2;
-        const qd = (d - 0.06 - gap) / 2;
-        for (let a = 0; a < 2; a++)
-          for (let b = 0; b < 2; b++)
-            if (rand() > 0.12) parts.push({ x: x0 + 0.03 + qw / 2 + a * (qw + gap), z: z0 + 0.03 + qd / 2 + b * (qd + gap), w: qw, d: qd });
-      }
-
-      for (const p of parts) {
-        const half = Math.max(p.w, p.d) / 2;
-        if (!clearOfNodes(p.x, p.z, half)) continue;
-        // Downtown sits behind your company, away from the camera.
-        const dd = Math.hypot(p.x + 0.45, p.z + 1.25);
-        const towerChance = Math.max(0, 1 - dd / 2.3) * 0.9 + 0.05;
-        let h: number;
-        let isTower = false;
-        if (rand() < towerChance && p.w > 0.16 && p.d > 0.16) {
-          h = 0.5 + Math.max(0, 1 - dd / 2.6) * 0.95 + rand() * 0.35;
-          isTower = true;
-        } else {
-          h = rand() < 0.24 ? 0.26 + rand() * 0.2 : 0.07 + rand() * 0.18;
-        }
-        h = capHeight(p.x, p.z, half, h);
-        if (isTower && h < 0.45) isTower = false;
-        const delay = hubDelay(p.x, p.z);
-        if (isTower) {
-          // A white podium with a slimmer glass tower on top of it.
-          if (rand() < 0.55) {
-            low.push({ x: p.x, z: p.z, w: p.w, d: p.d, h: 0.09, delay });
-            glass.push({ x: p.x, z: p.z, w: p.w * 0.72, d: p.d * 0.72, h, delay: delay + 0.08 });
-          } else {
-            glass.push({ x: p.x, z: p.z, w: p.w, d: p.d, h, delay });
-          }
-        } else {
-          low.push({ x: p.x, z: p.z, w: p.w, d: p.d, h, delay });
-          // Rooftop plant on some of the larger low blocks.
-          if (p.w * p.d > 0.035 && rand() < (quality === "high" ? 0.45 : 0.2)) {
-            details.push({ parent: low.length - 1, x: p.x + (rand() - 0.5) * p.w * 0.4, z: p.z + (rand() - 0.5) * p.d * 0.4, w: 0.06, d: 0.05, h: 0.03 });
-          }
-        }
-      }
+    for (const [sx, sz] of AXES) {
+      const line = new Mesh(unitBox, mat);
+      line.scale.set(sx ? spokeLen + 0.04 : width, 0.0005, sz ? spokeLen + 0.04 : width);
+      line.position.set(sx * spokeMid, y, sz * spokeMid);
+      group.add(line);
     }
+  };
+  lightLines(0.1, haloMat, 0.0035);
+  lightLines(0.024, glowMat, 0.004);
+
+  // Lawns: an L shaped block in each quarter, between the rings and the avenues,
+  // and a strip around the outer ring.
+  const a = ROAD_W / 2 + GAP;
+  const c = INNER + ROAD_W / 2 + GAP;
+  const e = OUTER - ROAD_W / 2 - GAP;
+  const lawnCorner = OUTER_R - ROAD_W / 2 - GAP;
+  const lawnPts: Pt[] = [
+    [c, a],
+    [e, a],
+    [e, e],
+    [a, e],
+    [a, c],
+    [c, c],
+  ];
+  const lawnRadii = [0.06, 0.06, lawnCorner, 0.06, 0.06, 0.14];
+  for (const [sx, sz] of QUARTERS) flat(outline(new Shape(), lawnPts.map(([x, z]) => [x * sx, z * sz] as Pt), lawnRadii), lawnMat, 0, LAWN_H);
+  const stripOut = GROUND - 0.06;
+  const stripIn = OUTER + ROAD_W / 2 + GAP;
+  {
+    const strip = roundRect(-stripOut, -stripOut, stripOut, stripOut, 0.36);
+    const r = OUTER_R + ROAD_W / 2 + GAP;
+    strip.holes.push(outline(new Path(), rect(-stripIn, -stripIn, stripIn, stripIn), [r, r, r, r]));
+    flat(strip, lawnMat, 0, LAWN_H);
+  }
+  const inLawn = (x: number, z: number, margin: number) => {
+    const ax = Math.abs(x);
+    const az = Math.abs(z);
+    if (ax < a + margin || az < a + margin || ax > e - margin || az > e - margin) return false;
+    if (ax < c + margin && az < c + margin) return false;
+    // Keep off the rounded outer corner.
+    const k = OUTER - OUTER_R;
+    return !(ax > k && az > k && Math.hypot(ax - k, az - k) > lawnCorner - margin);
+  };
+
+  /* ------------------------------------------------------------- the layout */
+  // White paved pads under every distributor's shop.
+  for (const n of nodes) flat(roundRect(n.x - 0.37, n.z - 0.37, n.x + 0.37, n.z + 0.37, 0.1), padMat, LAWN_H + 0.001);
+
+  // A few small white buildings on the lawns, clear of the shops.
+  const low: Box[] = [];
+  const houseTarget = quality === "high" ? 8 : 6;
+  for (let tries = 0; tries < 400 && low.length < houseTarget; tries++) {
+    const x = (rand() * 2 - 1) * e;
+    const z = (rand() * 2 - 1) * e;
+    const w = 0.34 + rand() * 0.16;
+    const d = 0.3 + rand() * 0.16;
+    const half = Math.max(w, d) / 2;
+    if (!inLawn(x, z, half + 0.05)) continue;
+    if (nodes.some((n) => Math.hypot(x - n.x, z - n.z) < 0.7 + half)) continue;
+    if (low.some((b) => Math.hypot(x - b.x, z - b.z) < 0.75)) continue;
+    low.push({ x, z, w, d, h: capHeight(x, z, half, 0.22 + rand() * 0.24), delay: hubDelay(x, z) });
+    flat(roundRect(x - w / 2 - 0.06, z - d / 2 - 0.06, x + w / 2 + 0.06, z + d / 2 + 0.06, 0.05), padMat, LAWN_H + 0.001);
+  }
+
+  // Round trees across the lawns and along the outer strip.
+  const trees: Tree[] = [];
+  const plant = (x: number, z: number) => trees.push({ x, z, s: 0.85 + rand() * 0.4, delay: 0.5 + Math.hypot(x, z) * 0.2 + rand() * 0.2 });
+  const treeFree = (x: number, z: number) =>
+    !nodes.some((n) => Math.hypot(x - n.x, z - n.z) < 0.56) &&
+    !low.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.14 && Math.abs(z - b.z) < b.d / 2 + 0.14) &&
+    !trees.some((t) => Math.hypot(x - t.x, z - t.z) < 0.24);
+  const treeTarget = quality === "high" ? 70 : 46;
+  for (let tries = 0; tries < 3000 && trees.length < treeTarget; tries++) {
+    const x = (rand() * 2 - 1) * e;
+    const z = (rand() * 2 - 1) * e;
+    if (inLawn(x, z, 0.11) && treeFree(x, z)) plant(x, z);
+  }
+  const stripMid = (stripIn + stripOut) / 2;
+  for (let k = -2.3; k <= 2.31; k += 0.5) {
+    for (const [x, z] of [
+      [k, stripMid],
+      [k, -stripMid],
+      [stripMid, k],
+      [-stripMid, k],
+    ] as Pt[]) {
+      if (rand() < 0.75 && treeFree(x, z)) plant(x, z);
+    }
+  }
+
+  // A pale skyline behind the platform, on the far sides from the camera.
+  const ghosts: Box[] = [];
+  for (let k = 0; k < 10; k++) {
+    const along = -3.2 + k * 0.68 + rand() * 0.2;
+    const out = 3.9 + rand() * 0.5;
+    const [x, z] = k % 2 ? [-out, along] : [along, -out];
+    ghosts.push({ x, z, w: 0.5 + rand() * 0.35, d: 0.5 + rand() * 0.35, h: 0.8 + rand() * 1.3, delay: hubDelay(x, z) });
   }
 
   /* ---------------------------------------------------------------- meshes */
@@ -288,175 +376,122 @@ export function createCity({ nodes, arcs, sourceY, hub, view, quality }: CityOpt
   const scl = new Vector3();
   const color = new Color();
 
-  // Road surface across the whole tile; plots, water and bridges sit on it.
-  const road = new Mesh(keep(new PlaneGeometry(EDGE * 2, EDGE * 2)), keep(new MeshStandardMaterial({ color: PALETTE.road, roughness: 0.95 })));
-  road.rotation.x = -Math.PI / 2;
-  road.position.y = 0.0008;
-  road.receiveShadow = true;
-  group.add(road);
-
-  // Plots: static, flat, a kerb above the road.
-  const plotMat = keep(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.9 }));
-  const plotMesh = new InstancedMesh(unitBox, plotMat, plots.length);
-  plots.forEach((p, i) => {
-    plotMesh.setMatrixAt(i, m4.compose(pos.set(p.x, 0, p.z), q.identity(), scl.set(p.w, PLOT_H, p.d)));
-    plotMesh.setColorAt(i, color.set(p.color));
-  });
-  plotMesh.receiveShadow = true;
-  group.add(plotMesh);
-
-  // River and bridges.
-  const river = new Shape();
-  river.moveTo(-EDGE, EDGE);
-  river.lineTo(EDGE, EDGE);
-  for (let x = EDGE; x >= -EDGE - 0.001; x -= 0.2) river.lineTo(x, -bank(x));
-  river.lineTo(-EDGE, -bank(-EDGE));
-  const water = new Mesh(
-    keep(new ShapeGeometry(river, 8)),
-    keep(new MeshPhysicalMaterial({ color: PALETTE.water, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 })),
-  );
-  water.rotation.x = -Math.PI / 2;
-  water.position.y = 0.004;
-  water.receiveShadow = true;
-  group.add(water);
-  const bridgeMat = keep(new MeshStandardMaterial({ color: PALETTE.bridge, roughness: 0.7 }));
-  for (const bx of [LINES[2], LINES[6]]) {
-    const bridge = new Mesh(unitBox, bridgeMat);
-    bridge.scale.set(ROAD * 1.1, 0.02, EDGE - 2.1);
-    bridge.position.set(bx, 0.012, -(EDGE + 2.1) / 2);
-    bridge.castShadow = true;
-    bridge.receiveShadow = true;
-    group.add(bridge);
-  }
-
-  // Buildings.
-  const lowMat = keep(withFloors(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.72 }), 0.055, 0.06));
-  const glassMat = keep(
-    withFloors(new MeshPhysicalMaterial({ color: "#FFFFFF", roughness: 0.12, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 }), 0.07, 0.06),
-  );
-  const makeInstanced = (boxes: Box[], mat: Material, colors: string[]) => {
-    const mesh = new InstancedMesh(unitBox, mat, Math.max(1, boxes.length));
-    mesh.count = boxes.length;
+  const instanced = (geo: BufferGeometry, mat: Material, count: number, shadows = true) => {
+    const mesh = new InstancedMesh(geo, mat, Math.max(1, count));
+    mesh.count = count;
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    boxes.forEach((_, i) => mesh.setColorAt(i, color.set(colors[Math.floor(rand() * colors.length)])));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = shadows;
     mesh.frustumCulled = false;
     group.add(mesh);
     return mesh;
   };
-  const lowMesh = makeInstanced(low, lowMat, PALETTE.low);
-  const glassMesh = makeInstanced(glass, glassMat, PALETTE.glass);
-  const detailMesh = new InstancedMesh(unitBox, lowMat, Math.max(1, details.length));
-  detailMesh.count = details.length;
-  detailMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-  details.forEach((_, i) => detailMesh.setColorAt(i, color.set("#E4DED6")));
-  detailMesh.castShadow = true;
-  detailMesh.frustumCulled = false;
-  group.add(detailMesh);
+  const lowMesh = instanced(unitBox, keep(withFloors(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.6 }), 0.06, 0.07)), low.length);
+  low.forEach((_, i) => lowMesh.setColorAt(i, color.set(PALETTE.house[Math.floor(rand() * PALETTE.house.length)])));
+  const roofMesh = instanced(unitBox, keep(new MeshStandardMaterial({ color: PALETTE.roof, roughness: 0.7 })), low.length);
+  const ghostMesh = instanced(
+    unitBox,
+    keep(new MeshStandardMaterial({ color: PALETTE.ghost, roughness: 0.4, transparent: true, opacity: 0.3 })),
+    ghosts.length,
+    false,
+  );
 
-  // Trees: low faceted crowns.
-  const treeGeo = keep(new IcosahedronGeometry(0.05, 0));
-  const treeMat = keep(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.85, flatShading: true }));
-  const treeMesh = new InstancedMesh(treeGeo, treeMat, Math.max(1, trees.length));
-  treeMesh.count = trees.length;
-  treeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  // Trees: round faceted crowns on short trunks.
+  const TRUNK = 0.075;
+  const treeMesh = instanced(keep(new IcosahedronGeometry(0.1, 1)), keep(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.75, flatShading: true })), trees.length);
   trees.forEach((_, i) => treeMesh.setColorAt(i, color.set(PALETTE.tree[i % PALETTE.tree.length])));
-  treeMesh.castShadow = true;
-  treeMesh.frustumCulled = false;
-  group.add(treeMesh);
+  const trunkMesh = instanced(
+    keep(new CylinderGeometry(0.012, 0.016, 1, 6).translate(0, 0.5, 0)),
+    keep(new MeshStandardMaterial({ color: PALETTE.trunk, roughness: 0.9 })),
+    trees.length,
+  );
 
   /* ---------------------------------------------------------------- traffic */
-  // Cars loop along free stretches of road: not through the hub, a distributor or the river.
-  const cars: Car[] = [];
-  const freeStretches = (axis: "x" | "z", line: number) => {
-    const lo = axis === "x" ? bank(line) + 0.12 : -EDGE + 0.06;
-    const blocks: [number, number][] = [];
-    if (Math.abs(line) < hub.half + 0.1) blocks.push([-hub.half - 0.1, hub.half + 0.1]);
-    for (const n of nodes) {
-      const across = axis === "x" ? n.x : n.z;
-      const along = axis === "x" ? n.z : n.x;
-      if (Math.abs(across - line) < 0.26) blocks.push([along - 0.27, along + 0.27]);
+  // Cars loop along the straight runs of the ring roads and the avenues, clear of
+  // the rounded corners and every distributor.
+  const runs: { axis: "x" | "z"; line: number; from: number; to: number }[] = [];
+  for (const [half, r] of [
+    [INNER, INNER_R],
+    [OUTER, OUTER_R],
+  ]) {
+    for (const s of [1, -1]) {
+      runs.push({ axis: "x", line: s * half, from: -(half - r), to: half - r });
+      runs.push({ axis: "z", line: s * half, from: -(half - r), to: half - r });
     }
-    blocks.sort((a, b) => a[0] - b[0]);
-    const out: [number, number][] = [];
-    let cursor = lo;
-    for (const [b0, b1] of blocks) {
-      if (b0 > cursor) out.push([cursor, b0]);
-      cursor = Math.max(cursor, b1);
-    }
-    if (EDGE - 0.06 > cursor) out.push([cursor, EDGE - 0.06]);
-    return out.filter(([a, b]) => b - a > 0.6);
-  };
-  const roads: { axis: "x" | "z"; line: number; from: number; to: number }[] = [];
-  for (let k = 0; k < 9; k++) {
-    if (k === 4) continue; // the avenues under the hub
-    for (const [a, b] of freeStretches("x", LINES[k])) roads.push({ axis: "x", line: LINES[k], from: a, to: b });
-    if (k === 0) continue; // under the river
-    for (const [a, b] of freeStretches("z", LINES[k])) roads.push({ axis: "z", line: LINES[k], from: a, to: b });
   }
-  const carCount = quality === "high" ? 44 : 24;
+  for (const s of [1, -1]) {
+    const [lo, hi] = s > 0 ? [spokeFrom + 0.06, spokeTo - 0.06] : [-(spokeTo - 0.06), -(spokeFrom + 0.06)];
+    runs.push({ axis: "x", line: 0, from: lo, to: hi });
+    runs.push({ axis: "z", line: 0, from: lo, to: hi });
+  }
+  const roads = runs.filter(
+    (r) =>
+      r.to - r.from > 0.6 &&
+      !nodes.some((n) => {
+        const across = r.axis === "x" ? n.x : n.z;
+        const along = r.axis === "x" ? n.z : n.x;
+        return Math.abs(across - r.line) < 0.22 && along > r.from - 0.2 && along < r.to + 0.2;
+      }),
+  );
+  const cars: Car[] = [];
+  const carCount = quality === "high" ? 18 : 10;
   for (let i = 0; i < carCount && roads.length; i++) {
     const r = roads[Math.floor(rand() * roads.length)];
     cars.push({ ...r, dir: rand() < 0.5 ? 1 : -1, speed: 0.16 + rand() * 0.16, phase: rand() });
   }
-  const carMat = keep(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.4, metalness: 0.2 }));
-  const carMesh = new InstancedMesh(unitBox, carMat, Math.max(1, cars.length));
-  carMesh.count = cars.length;
-  carMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  const carMesh = instanced(unitBox, keep(new MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.4, metalness: 0.2 })), cars.length);
+  carMesh.receiveShadow = false;
   cars.forEach((_, i) => carMesh.setColorAt(i, color.set(PALETTE.car[Math.floor(rand() * PALETTE.car.length)])));
-  carMesh.castShadow = true;
-  carMesh.frustumCulled = false;
-  group.add(carMesh);
   const alongX = new Quaternion();
   const alongZ = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
 
   /* ------------------------------------------------------------- animation */
   const DUR = 0.9;
-  const introEnd = Math.max(0, ...low.map((b) => b.delay), ...glass.map((b) => b.delay), ...trees.map((t) => t.delay)) + DUR;
+  const introEnd = Math.max(0, ...low.map((b) => b.delay), ...ghosts.map((b) => b.delay), ...trees.map((t) => t.delay)) + DUR;
   let built = false;
   const grow = (t: number, delay: number) => easeOut(Math.min(1, Math.max(0, (t - delay) / DUR)));
 
-  const placeBoxes = (mesh: InstancedMesh, boxes: Box[], t: number, out?: number[]) => {
-    boxes.forEach((b, i) => {
-      const g = grow(t, b.delay);
-      out?.push(b.h * g);
-      mesh.setMatrixAt(i, m4.compose(pos.set(b.x, PLOT_H, b.z), q.identity(), scl.set(b.w, Math.max(0.0001, b.h * g), b.d)));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-  };
-
   const update = (t: number) => {
     if (!built) {
-      const lowHeights: number[] = [];
-      placeBoxes(lowMesh, low, t, lowHeights);
-      placeBoxes(glassMesh, glass, t);
-      details.forEach((dt, i) => {
-        const ph = lowHeights[dt.parent];
-        const g = grow(t, low[dt.parent].delay + 0.2);
-        detailMesh.setMatrixAt(i, m4.compose(pos.set(dt.x, PLOT_H + ph, dt.z), q.identity(), scl.set(dt.w, Math.max(0.0001, dt.h * g), dt.d)));
+      low.forEach((b, i) => {
+        const g = grow(t, b.delay);
+        const h = Math.max(0.0001, b.h * g);
+        lowMesh.setMatrixAt(i, m4.compose(pos.set(b.x, LAWN_H, b.z), q.identity(), scl.set(b.w, h, b.d)));
+        // A pale roof slab rides on top as the building rises.
+        roofMesh.setMatrixAt(i, m4.compose(pos.set(b.x, LAWN_H + h, b.z), q.identity(), scl.set(b.w - 0.06, Math.max(0.0001, 0.018 * grow(t, b.delay + 0.15)), b.d - 0.06)));
       });
-      detailMesh.instanceMatrix.needsUpdate = true;
+      lowMesh.instanceMatrix.needsUpdate = true;
+      roofMesh.instanceMatrix.needsUpdate = true;
+      ghosts.forEach((b, i) => {
+        const g = grow(t, b.delay);
+        ghostMesh.setMatrixAt(i, m4.compose(pos.set(b.x, -0.46, b.z), q.identity(), scl.set(b.w, Math.max(0.0001, b.h * g), b.d)));
+      });
+      ghostMesh.instanceMatrix.needsUpdate = true;
       trees.forEach((tr, i) => {
         const g = grow(t, tr.delay);
         const s = Math.max(0.0001, tr.s * g);
-        treeMesh.setMatrixAt(i, m4.compose(pos.set(tr.x, PLOT_H + 0.04 * tr.s * g, tr.z), q.identity(), scl.set(s, s * 0.9, s)));
+        treeMesh.setMatrixAt(i, m4.compose(pos.set(tr.x, LAWN_H + (TRUNK + 0.075) * tr.s * g, tr.z), q.identity(), scl.set(s, s, s)));
+        trunkMesh.setMatrixAt(
+          i,
+          m4.compose(pos.set(tr.x, LAWN_H, tr.z), q.identity(), scl.set(Math.max(0.0001, tr.s), Math.max(0.0001, (TRUNK + 0.02) * tr.s * g), Math.max(0.0001, tr.s))),
+        );
       });
       treeMesh.instanceMatrix.needsUpdate = true;
+      trunkMesh.instanceMatrix.needsUpdate = true;
       if (t >= introEnd) built = true;
     }
 
-    // Traffic joins once most of the city stands, and fades in and out at the ends of a stretch.
+    // Traffic joins once most of the town stands, and fades in and out at the ends of a run.
     const arrive = Math.min(1, Math.max(0, (t - introEnd * 0.6) / 0.8));
-    cars.forEach((c, i) => {
-      const len = c.to - c.from;
-      const s = (((c.phase * len + t * c.speed) % len) + len) % len;
-      const along = c.dir === 1 ? c.from + s : c.to - s;
-      const lane = c.dir * 0.024;
+    cars.forEach((cr, i) => {
+      const len = cr.to - cr.from;
+      const s = (((cr.phase * len + t * cr.speed) % len) + len) % len;
+      const along = cr.dir === 1 ? cr.from + s : cr.to - s;
+      const lane = cr.dir * 0.04;
       const ends = Math.min(1, s / 0.08, (len - s) / 0.08);
       const k = Math.max(0.0001, ends * arrive);
-      if (c.axis === "x") m4.compose(pos.set(c.line + lane, 0.002, along), alongZ, scl.set(0.07 * k, 0.026 * k, 0.034 * k));
-      else m4.compose(pos.set(along, 0.002, c.line - lane), alongX, scl.set(0.07 * k, 0.026 * k, 0.034 * k));
+      if (cr.axis === "x") m4.compose(pos.set(cr.line + lane, 0.003, along), alongZ, scl.set(0.09 * k, 0.034 * k, 0.044 * k));
+      else m4.compose(pos.set(along, 0.003, cr.line - lane), alongX, scl.set(0.09 * k, 0.034 * k, 0.044 * k));
       carMesh.setMatrixAt(i, m4);
     });
     carMesh.instanceMatrix.needsUpdate = true;
@@ -470,7 +505,7 @@ export function createCity({ nodes, arcs, sourceY, hub, view, quality }: CityOpt
     dispose() {
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
-      for (const o of [plotMesh, lowMesh, glassMesh, detailMesh, treeMesh, carMesh]) o.dispose();
+      for (const o of [lowMesh, roofMesh, ghostMesh, treeMesh, trunkMesh, carMesh]) o.dispose();
     },
   };
 }
