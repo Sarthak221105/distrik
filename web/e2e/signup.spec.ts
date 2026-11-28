@@ -36,12 +36,13 @@ let statusUrl = "";
 
 test("a visitor picks a plan, applies and joins the waitlist", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: /AI sales employee/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /From finding dealers/i })).toBeVisible();
   await expect(page.getByText(/manufacturers? on the waitlist/).first()).toBeVisible();
   const before = await waitlistCount(page);
 
   await page.goto("/#pricing");
-  await page.locator("#pricing").getByText("Yearly", { exact: true }).click();
+  // The billing toggle's Yearly option also carries the "Save 20%" badge.
+  await page.locator("#pricing label").filter({ hasText: /^Yearly/ }).click();
   await page.locator('a[href="/signup?plan=growth&cycle=yearly"]').first().click();
   await expect(page).toHaveURL(/\/signup\?plan=growth&cycle=yearly/);
   await expect(page.getByRole("radio", { name: /Growth/ })).toHaveAttribute("aria-checked", "true");

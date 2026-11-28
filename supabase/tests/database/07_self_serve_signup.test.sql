@@ -19,7 +19,7 @@ begin
   perform set_config('request.jwt.claims', '', true);
 end $$;
 
-select plan(31);
+select plan(32);
 
 create temp table ids (k text primary key, v uuid);
 grant select on ids to anon, authenticated;
@@ -31,8 +31,8 @@ grant select on vals to anon, authenticated;
 -- 1. Anonymous visitors: plans and the counter only
 -- ---------------------------------------------------------------------------
 select pg_temp.as_anon();
-select is((select count(*) from plans)::int, 3, 'anyone can read the three active plans');
-select is((select monthly_price_paise from plans where code = 'basic'), 500000::bigint, 'Basic costs Rs 5,000 a month');
+select is((select string_agg(code, ',') from plans), 'growth', 'anyone can read the one plan on offer');
+select is((select monthly_price_paise from plans where code = 'growth'), 999900::bigint, 'Growth costs Rs 9,999 a month');
 select ok((public_stats() ->> 'waitlist_count')::int >= 4, 'the public counter includes the seeded waitlist');
 select throws_ok($$ select count(*) from waitlist_entries $$, '42501', null, 'anonymous visitors cannot read waitlist rows');
 select throws_ok($$ select count(*) from tenant_applications $$, '42501', null, 'anonymous visitors cannot read applications');
@@ -55,8 +55,8 @@ insert into ids select 'app', (v ->> 'application_id')::uuid from vals where k =
 
 select is((select status from tenant_applications where id = (select v from ids where k = 'app')), 'pending_payment',
   'a new application waits for payment');
-select is((select amount_paise from tenant_applications where id = (select v from ids where k = 'app')), 8640000::bigint,
-  'the yearly Growth price is frozen on the application');
+select is((select amount_paise from tenant_applications where id = (select v from ids where k = 'app')), 9598800::bigint,
+  'the yearly Growth price (Rs 95,988) is frozen on the application');
 select is((select owner_email from tenant_applications where id = (select v from ids where k = 'app')), 'kiran@narmadaagro.test',
   'the owner email is stored in lower case');
 select is((select status from subscription_payments where application_id = (select v from ids where k = 'app')), 'pending',
@@ -69,7 +69,7 @@ select ok(exists (select 1 from notifications n join profiles p on p.user_id = n
 
 -- The same email again updates the open application instead of duplicating it
 select is((submit_tenant_application('{
-  "plan_code": "scale", "billing_cycle": "monthly", "company_name": "Narmada Agro Foods Pvt Ltd",
+  "plan_code": "growth", "billing_cycle": "monthly", "company_name": "Narmada Agro Foods Pvt Ltd",
   "state": "Madhya Pradesh", "owner_name": "Kiran Rao", "owner_email": "kiran@narmadaagro.test",
   "owner_phone": "9826055501", "terms_version": "2026-10-20"
 }'::jsonb, 'hash-narmada-2', 'ip-1', 'pgtap') ->> 'updated')::boolean, true, 'a second submit by the same email updates the open application');
@@ -77,17 +77,19 @@ select is((select count(*) from tenant_applications where lower(owner_email) = '
   'there is still one application for that email');
 select is((public_stats() ->> 'waitlist_count')::int, (select v::int from vals where k = 'count_before') + 1,
   'resubmitting does not count the same person twice');
-select is((select amount_paise from tenant_applications where id = (select v from ids where k = 'app')), 2000000::bigint,
-  'the price follows the newly chosen plan');
+select is((select amount_paise from tenant_applications where id = (select v from ids where k = 'app')), 999900::bigint,
+  'the price follows the newly chosen billing cycle');
 
 -- Validation lives in the database
 select throws_ok($$ select submit_tenant_application('{"plan_code":"gold","billing_cycle":"monthly","company_name":"X Co","state":"Goa","owner_name":"Al B","owner_email":"a@b.test","owner_phone":"9800000123","terms_version":"v"}'::jsonb, 'h-a') $$,
   'P0001', 'invalid_plan', 'an unknown plan is rejected');
-select throws_ok($$ select submit_tenant_application('{"plan_code":"basic","billing_cycle":"monthly","company_name":"X Co","state":"Goa","gstin":"27AAJCN1111K1Z1","owner_name":"Al B","owner_email":"a@b.test","owner_phone":"9800000123","terms_version":"v"}'::jsonb, 'h-b') $$,
+select throws_ok($$ select submit_tenant_application('{"plan_code":"basic","billing_cycle":"monthly","company_name":"X Co","state":"Goa","owner_name":"Al B","owner_email":"a@b.test","owner_phone":"9800000123","terms_version":"v"}'::jsonb, 'h-e') $$,
+  'P0001', 'invalid_plan', 'a plan no longer offered cannot be chosen');
+select throws_ok($$ select submit_tenant_application('{"plan_code":"growth","billing_cycle":"monthly","company_name":"X Co","state":"Goa","gstin":"27AAJCN1111K1Z1","owner_name":"Al B","owner_email":"a@b.test","owner_phone":"9800000123","terms_version":"v"}'::jsonb, 'h-b') $$,
   'P0001', 'gstin_state_mismatch', 'a GSTIN from another state is rejected');
-select throws_ok($$ select submit_tenant_application('{"plan_code":"basic","billing_cycle":"monthly","company_name":"X Co","state":"Goa","owner_name":"Al B","owner_email":"a@b.test","owner_phone":"9800000123"}'::jsonb, 'h-c') $$,
+select throws_ok($$ select submit_tenant_application('{"plan_code":"growth","billing_cycle":"monthly","company_name":"X Co","state":"Goa","owner_name":"Al B","owner_email":"a@b.test","owner_phone":"9800000123"}'::jsonb, 'h-c') $$,
   'P0001', 'terms_required', 'the Terms must be accepted');
-select throws_ok($$ select submit_tenant_application('{"plan_code":"basic","billing_cycle":"monthly","company_name":"X Co","state":"Madhya Pradesh","owner_name":"Al B","owner_email":"owner@shakti.test","owner_phone":"9800000123","terms_version":"v"}'::jsonb, 'h-d') $$,
+select throws_ok($$ select submit_tenant_application('{"plan_code":"growth","billing_cycle":"monthly","company_name":"X Co","state":"Madhya Pradesh","owner_name":"Al B","owner_email":"owner@shakti.test","owner_phone":"9800000123","terms_version":"v"}'::jsonb, 'h-d') $$,
   'P0001', 'account_exists', 'an email that already has a workspace is told to sign in');
 
 select is((application_status('hash-narmada-2') ->> 'status'), 'pending_payment', 'the private status link shows the application');
@@ -104,9 +106,9 @@ select is((select name from manufacturers where id = (select v from ids where k 
 select ok((select count(*) from autonomy_policies where manufacturer_id = (select v from ids where k = 'mid')) > 0,
   'the new tenant starts with the default autonomy policies');
 select ok(exists (select 1 from subscriptions where manufacturer_id = (select v from ids where k = 'mid')
-                  and plan_code = 'scale' and billing_cycle = 'monthly' and status = 'active'
+                  and plan_code = 'growth' and billing_cycle = 'monthly' and status = 'active'
                   and current_period_end = (current_date + interval '1 month')::date),
-  'a monthly Scale subscription starts today');
+  'a monthly Growth subscription starts today');
 select is((select status || ':' || provider_ref from subscription_payments where application_id = (select v from ids where k = 'app')),
   'paid:UTR 1234', 'the payment is recorded as paid with its reference');
 

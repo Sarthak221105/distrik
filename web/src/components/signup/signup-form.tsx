@@ -9,7 +9,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ArrowLeft, ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
-import { publicApi, amountFor, monthlyEquivalent, yearlySavingPct, limitLabel, type BillingCycle, type PublicPlan } from "@/lib/plans";
+import { publicApi, amountFor, monthlyEquivalent, yearlySavingPct, limitLines, type BillingCycle, type PublicPlan } from "@/lib/plans";
+import { CONTACT_EMAIL } from "@/components/marketing/links";
 import { RpcError } from "@/lib/errors";
 import { usePublicStats } from "@/components/marketing/use-public-stats";
 import { formatINR } from "@/lib/format";
@@ -174,16 +175,26 @@ export function SignupForm({ initialPlan, initialCycle }: { initialPlan?: string
                 </div>
               </div>
               {stats.isLoading ? (
-                <div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-40" />)}</div>
+                <div className="grid gap-3 sm:grid-cols-2">{[0, 1].map((i) => <Skeleton key={i} className="h-56" />)}</div>
               ) : stats.error ? (
                 <ErrorState title="Could not load plans" error={stats.error} onRetry={() => stats.refetch()} />
               ) : (
-                <div role="radiogroup" aria-label="Plan" className="grid gap-3 sm:grid-cols-3">
-                  {plans.map((p) => (
-                    <PlanOption key={p.code} plan={p} cycle={cycle} selected={plan?.code === p.code} onSelect={() => setPlanCode(p.code)} />
-                  ))}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div role="radiogroup" aria-label="Plan" className="grid gap-3">
+                    {plans.map((p) => (
+                      <PlanOption key={p.code} plan={p} cycle={cycle} selected={plan?.code === p.code} onSelect={() => setPlanCode(p.code)} />
+                    ))}
+                  </div>
+                  <CustomPlanCard />
                 </div>
               )}
+              <p className="text-xs text-muted-foreground">
+                Prices are in INR. To be billed in USD, write to{" "}
+                <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+                  {CONTACT_EMAIL}
+                </a>
+                .
+              </p>
             </section>
           )}
 
@@ -306,10 +317,14 @@ export function SignupForm({ initialPlan, initialCycle }: { initialPlan?: string
             <p className="text-xs text-muted-foreground">
               {cycle === "yearly" ? `Billed ${formatINR(plan.yearly_price_paise, { whole: true })} yearly` : "Billed monthly"}
             </p>
+            {/* The plan's limits where it sets any, otherwise what it includes. */}
             <ul className="mt-4 grid gap-1.5 text-sm">
-              <li>{limitLabel(plan.limits.seats, "team seats")}</li>
-              <li>{limitLabel(plan.limits.active_campaigns, "active campaigns")}</li>
-              <li>{limitLabel(plan.limits.prospects_per_month, "prospects a month")}</li>
+              {(limitLines(plan.limits).length ? limitLines(plan.limits) : plan.features).map((line) => (
+                <li key={line} className="flex items-start gap-2">
+                  <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+                  {line}
+                </li>
+              ))}
             </ul>
           </>
         ) : (
@@ -345,10 +360,44 @@ function PlanOption({ plan, cycle, selected, onSelect }: { plan: PublicPlan; cyc
         <span className="text-xs font-normal text-muted-foreground"> /mo</span>
       </span>
       {plan.tagline && <span className="text-xs text-muted-foreground">{plan.tagline}</span>}
-      <span className="mt-auto inline-flex items-center gap-1 text-xs font-medium text-primary">
+      {plan.features.length > 0 && (
+        <span className="mt-1 grid gap-1 text-xs text-muted-foreground">
+          {plan.features.map((f) => (
+            <span key={f} className="flex items-start gap-1.5">
+              <Check className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden />
+              {f}
+            </span>
+          ))}
+        </span>
+      )}
+      <span className="mt-auto inline-flex items-center gap-1 pt-2 text-xs font-medium text-primary">
         {selected ? (<><Check className="size-3" aria-hidden /> Selected</>) : "Select"}
       </span>
     </button>
+  );
+}
+
+/** Custom plans are priced with the team, so this card leads to an email rather than the form. */
+function CustomPlanCard() {
+  const mailto = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Distrik Custom plan")}`;
+  return (
+    <div className="flex h-full flex-col gap-2 rounded-2xl border border-dashed border-border bg-surface p-5">
+      <span className="font-display text-lg font-medium">Custom</span>
+      <span className="text-sm text-muted-foreground">
+        For manufacturers running distribution across many cities, product lines and categories. Monthly or yearly, in INR or USD.
+      </span>
+      <span className="mt-1 grid gap-1 text-xs text-muted-foreground">
+        {["Multiple cities and categories", "Distributor and retailer tiers", "Custom pricing logic and approvals", "Volume pricing", "Dedicated success manager"].map((f) => (
+          <span key={f} className="flex items-start gap-1.5">
+            <Check className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden />
+            {f}
+          </span>
+        ))}
+      </span>
+      <a href={mailto} className="mt-auto inline-flex items-center gap-1 pt-2 text-xs font-medium text-primary underline-offset-4 hover:underline">
+        Talk to us <ArrowRight className="size-3" aria-hidden />
+      </a>
+    </div>
   );
 }
 

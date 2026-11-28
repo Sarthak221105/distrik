@@ -21,55 +21,28 @@ export type PublicPlan = {
 
 export type PublicStats = { waitlist_count: number; plans: PublicPlan[] };
 
+// Shown when the plans table cannot be read. Matches the published pricing
+// (migration 20261128000100): Growth at Rs 9,999 a month, or Rs 7,999 a month
+// billed yearly. Multi city Custom plans are priced with the team.
 export const DEFAULT_PLANS: PublicPlan[] = [
-  {
-    code: "basic",
-    name: "Basic",
-    tagline: "For a first new market",
-    monthly_price_paise: 500000,
-    yearly_price_paise: 4800000,
-    features: [
-      "AI WhatsApp sales agent (English, Hindi, Hinglish)",
-      "Buyer discovery and Lead Review",
-      "Price floors and approval guardrails",
-      "GST quotations and PO matching",
-      "Rep app with offline mode",
-      "Email support",
-    ],
-    limits: { seats: 3, active_campaigns: 1, prospects_per_month: 100 },
-    is_featured: false,
-  },
   {
     code: "growth",
     name: "Growth",
-    tagline: "For manufacturers expanding city by city",
-    monthly_price_paise: 900000,
-    yearly_price_paise: 8640000,
+    tagline: null,
+    monthly_price_paise: 999900,
+    yearly_price_paise: 9598800,
     features: [
-      "Everything in Basic",
-      "Reorder predictions and follow ups",
-      "Analytics and AI health",
-      "Catalogue extraction to Product Brain",
-      "Priority support",
+      "One city, one category",
+      "Verified, scored dealer graph",
+      "AI WhatsApp agents",
+      "Hindi, Hinglish and English",
+      "GST-correct quotes",
+      "Price-floor guardrails",
+      "Approval queue and dashboard",
+      "Weekly reports, founder support",
     ],
-    limits: { seats: 10, active_campaigns: 3, prospects_per_month: 400 },
+    limits: {},
     is_featured: true,
-  },
-  {
-    code: "scale",
-    name: "Scale",
-    tagline: "For multi-state sales teams",
-    monthly_price_paise: 2000000,
-    yearly_price_paise: 19200000,
-    features: [
-      "Everything in Growth",
-      "Unlimited campaigns",
-      "Delegated permissions for sales heads",
-      "Guided onboarding",
-      "Dedicated success manager",
-    ],
-    limits: { seats: 25, active_campaigns: null, prospects_per_month: 1500 },
-    is_featured: false,
   },
 ];
 
@@ -143,6 +116,18 @@ export function yearlySavingPct(plans: PublicPlan[]): number {
   const p = plans.find((x) => x.monthly_price_paise > 0);
   if (!p) return 0;
   return Math.round((1 - p.yearly_price_paise / (p.monthly_price_paise * 12)) * 100);
+}
+
+/**
+ * A plan's limits as readable lines, only for the limits it sets. A limit set to
+ * null reads "Unlimited"; one the plan leaves out is not shown at all.
+ */
+export function limitLines(limits: PublicPlan["limits"] | null | undefined): string[] {
+  const out: string[] = [];
+  if (limits?.seats !== undefined) out.push(limitLabel(limits.seats, "team seats"));
+  if (limits?.active_campaigns !== undefined) out.push(limitLabel(limits.active_campaigns, "active campaigns"));
+  if (limits?.prospects_per_month !== undefined) out.push(limitLabel(limits.prospects_per_month, "prospects a month"));
+  return out;
 }
 
 export function limitLabel(value: number | null | undefined, unit: string): string {

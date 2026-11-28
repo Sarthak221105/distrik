@@ -6,7 +6,7 @@ import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
 import { formatDate, formatINR } from "@/lib/format";
-import { limitLabel, type PublicPlan } from "@/lib/plans";
+import { limitLines, type PublicPlan } from "@/lib/plans";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -59,7 +59,8 @@ export function BillingSettings() {
     );
   }
 
-  const limits = sub.plans?.limits;
+  // The plan's limits where it sets any, otherwise what it includes.
+  const included = limitLines(sub.plans?.limits).length ? limitLines(sub.plans?.limits) : (sub.plans?.features ?? []);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
@@ -81,13 +82,13 @@ export function BillingSettings() {
             <dt className="text-muted-foreground">Renews on</dt>
             <dd>{formatDate(sub.current_period_end)}</dd>
           </dl>
-          {limits && (
+          {included.length > 0 && (
             <div>
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Included</p>
               <ul className="mt-1 grid gap-1">
-                <li>{limitLabel(limits.seats, "team seats")}</li>
-                <li>{limitLabel(limits.active_campaigns, "active campaigns")}</li>
-                <li>{limitLabel(limits.prospects_per_month, "prospects a month")}</li>
+                {included.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
               </ul>
             </div>
           )}
