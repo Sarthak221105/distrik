@@ -11,6 +11,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/domain/states";
+import { CONTACT_EMAIL } from "@/components/marketing/links";
 
 type Subscription = {
   plan_code: string;
@@ -48,7 +49,12 @@ export function BillingSettings() {
       <EmptyState
         icon={<CreditCard aria-hidden />}
         title="No plan on record"
-        description="This workspace was set up before self-serve plans. Write to hello@distrik.test to choose one."
+        description={`This workspace was set up before self-serve plans. Write to ${CONTACT_EMAIL} to choose one.`}
+        action={
+          <a href={`mailto:${CONTACT_EMAIL}`} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+            Email {CONTACT_EMAIL}
+          </a>
+        }
       />
     );
   }
@@ -85,7 +91,13 @@ export function BillingSettings() {
               </ul>
             </div>
           )}
-          <p className="text-xs text-muted-foreground">To change plan or billing cycle, write to hello@distrik.test.</p>
+          <p className="text-xs text-muted-foreground">
+            To change plan or billing cycle, write to{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+              {CONTACT_EMAIL}
+            </a>
+            .
+          </p>
         </CardContent>
       </Card>
 

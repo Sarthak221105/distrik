@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState, Skeleton } from "@/components/domain/states";
+import { CONTACT_EMAIL } from "@/components/marketing/links";
 
 /**
  * Public status page for an application, reached by the private link shown
@@ -70,7 +71,13 @@ export function ApplicationStatusView({ token }: { token: string }) {
       ) : rejected ? (
         <Card className="flex gap-3 border-danger/30 bg-danger-soft p-5">
           <XCircle className="mt-0.5 size-5 text-danger" aria-hidden />
-          <p className="text-sm">Please write to hello@distrik.test and we will help.</p>
+          <p className="text-sm">
+            Please write to{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className="font-medium underline underline-offset-4">
+              {CONTACT_EMAIL}
+            </a>{" "}
+            and we will help.
+          </p>
         </Card>
       ) : (
         <Card className="grid gap-1 p-5 text-center">

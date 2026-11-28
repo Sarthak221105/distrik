@@ -12,5 +12,6 @@ export const policyLinks = [
   { href: "/policies/refunds", label: "Cancellation & refunds" },
 ] as const;
 
-export const CONTACT_EMAIL = "hello@distrik.test";
+// Support and contact address shown across the site (FAQ, footer, policies, pricing).
+export const CONTACT_EMAIL = "distrik.support@gmail.com";
 export const POLICY_VERSION = "2026-10-20";
