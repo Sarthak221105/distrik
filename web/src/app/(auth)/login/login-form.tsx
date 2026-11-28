@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound, Mail, Phone } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
@@ -35,21 +35,50 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
   // Password form state
   const [password, setPassword] = useState("");
 
+  // One request at a time. The ref blocks a second submit in the same instant (before
+  // the button re-renders as disabled); `redirecting` keeps the form locked after a
+  // successful sign in until the dashboard replaces this page.
+  const inFlight = useRef(false);
+  const redirectStarted = useRef(false);
+  const [redirecting, setRedirecting] = useState(false);
+  const locked = busy || redirecting;
+
+  // If the dashboard has not opened after a while (a stalled navigation), unlock the
+  // form so the person is never stuck on a spinner.
+  useEffect(() => {
+    if (!redirecting) return;
+    const t = window.setTimeout(() => {
+      inFlight.current = false;
+      setRedirecting(false);
+      setError("Signing you in is taking longer than usual. Please try again.");
+    }, 15000);
+    return () => window.clearTimeout(t);
+  }, [redirecting]);
+
   const done = () => {
+    redirectStarted.current = true;
+    setRedirecting(true);
     router.replace(next && next.startsWith("/") && next !== "/" ? next : "/dashboard");
     router.refresh();
   };
 
   async function run(fn: () => Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(undefined);
     setInfo(undefined);
+    let signedIn = false;
     try {
       await fn();
+      signedIn = redirectStarted.current;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Sign in failed");
     } finally {
       setBusy(false);
+      // After a successful sign in the lock stays on until the page changes.
+      if (!signedIn) inFlight.current = false;
+      redirectStarted.current = false;
     }
   }
 
@@ -145,14 +174,15 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
                   placeholder="123456"
                   value={emailOtp}
                   onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, ""))}
+                  readOnly={locked}
                   autoFocus
                   required
                 />
               </Field>
             )}
 
-            <Button type="submit" loading={busy} size="lg">
-              {emailOtpSent ? "Verify and sign in" : "Send sign-in code"}
+            <Button type="submit" loading={locked} size="lg">
+              {redirecting ? "Opening your dashboard" : emailOtpSent ? "Verify and sign in" : "Send sign-in code"}
             </Button>
 
             <div className="flex items-center justify-between text-xs">
@@ -161,6 +191,7 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
                   type="button"
                   variant="link"
                   className="p-0 text-xs text-muted-foreground hover:text-foreground"
+                  disabled={locked}
                   onClick={() => {
                     setEmailOtpSent(false);
                     setEmailOtp("");
@@ -173,6 +204,7 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
                   type="button"
                   variant="link"
                   className="p-0 text-xs text-muted-foreground hover:text-foreground"
+                  disabled={locked}
                   onClick={() => setEmailOtpSent(true)}
                 >
                   Have an invite / activation code?
@@ -228,15 +260,16 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
                   placeholder="123456"
                   value={phoneOtp}
                   onChange={(e) => setPhoneOtp(e.target.value.replace(/\D/g, ""))}
+                  readOnly={locked}
                   autoFocus
                 />
               </Field>
             )}
-            <Button type="submit" loading={busy} size="lg">
-              {phoneOtpSent ? "Verify and sign in" : "Send code"}
+            <Button type="submit" loading={locked} size="lg">
+              {redirecting ? "Opening your dashboard" : phoneOtpSent ? "Verify and sign in" : "Send code"}
             </Button>
             {phoneOtpSent && (
-              <Button type="button" variant="link" onClick={() => { setPhoneOtpSent(false); setPhoneOtp(""); }}>
+              <Button type="button" variant="link" disabled={locked} onClick={() => { setPhoneOtpSent(false); setPhoneOtp(""); }}>
                 Use a different number
               </Button>
             )}
@@ -277,8 +310,8 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
                 required
               />
             </Field>
-            <Button type="submit" loading={busy} size="lg">
-              Sign in
+            <Button type="submit" loading={locked} size="lg">
+              {redirecting ? "Opening your dashboard" : "Sign in"}
             </Button>
           </form>
         </TabsContent>
