@@ -279,27 +279,42 @@ html:has(.font-marketing) body {
     radial-gradient(900px 600px at 0% 100%, rgba(255, 200, 160, 0.5), transparent 60%),
     linear-gradient(160deg, #FFFAF6 0%, #FFEEE2 55%, #FFD9C2 100%);
 }
+/* The other light scenes: the same warm orange as the hero, at about two thirds
+   of its strength, so the hero stays the brightest. Dark scenes keep their ink.
+   Their grey text (and the hero's) is a step darker so it stays readable on the
+   warmer ground. */
+.mk-bg-hero,
+.mk-bg-glow,
+.mk-bg-stage,
+.mk-bg-soft,
+.mk-bg-pricing {
+  --muted-foreground: #585D6B;
+}
 .mk-bg-glow {
   background:
-    radial-gradient(800px 500px at 100% 0%, rgba(255, 140, 70, 0.16), transparent 60%),
-    radial-gradient(700px 500px at 0% 100%, rgba(255, 200, 160, 0.28), transparent 60%),
-    #FFFAF6;
+    radial-gradient(1000px 640px at 100% 0%, rgba(255, 120, 50, 0.3), transparent 60%),
+    radial-gradient(800px 560px at 0% 100%, rgba(255, 190, 140, 0.38), transparent 60%),
+    linear-gradient(160deg, #FFFAF6 0%, #FFF1E7 55%, #FFE6D5 100%);
 }
 .mk-bg-stage {
   background:
-    radial-gradient(800px 420px at 85% 15%, rgba(255, 140, 70, 0.28), transparent 60%),
-    radial-gradient(700px 420px at 100% 100%, rgba(255, 80, 20, 0.14), transparent 60%),
-    linear-gradient(180deg, #FFFAF6 0%, #FFF3EA 100%);
+    radial-gradient(1000px 560px at 85% 10%, rgba(255, 120, 50, 0.34), transparent 60%),
+    radial-gradient(700px 460px at 100% 100%, rgba(255, 110, 40, 0.24), transparent 60%),
+    radial-gradient(800px 520px at 0% 100%, rgba(255, 195, 150, 0.36), transparent 60%),
+    linear-gradient(170deg, #FFF8F2 0%, #FFEDE1 60%, #FFE3D0 100%);
 }
 .mk-bg-soft {
   background:
-    radial-gradient(900px 500px at 0% 0%, rgba(255, 255, 255, 0.7), transparent 60%),
-    #FFF3EA;
+    radial-gradient(900px 560px at 0% 0%, rgba(255, 150, 90, 0.26), transparent 60%),
+    radial-gradient(900px 560px at 100% 100%, rgba(255, 140, 70, 0.3), transparent 60%),
+    linear-gradient(160deg, #FFF6EF 0%, #FFEEE3 55%, #FFE4D2 100%);
 }
 .mk-bg-pricing {
   background:
-    radial-gradient(1200px 560px at 50% -10%, rgba(255, 90, 25, 0.16), transparent 62%),
-    #FFFAF6;
+    radial-gradient(1200px 620px at 50% -10%, rgba(255, 100, 35, 0.3), transparent 62%),
+    radial-gradient(800px 520px at 0% 100%, rgba(255, 190, 140, 0.34), transparent 60%),
+    radial-gradient(700px 480px at 100% 100%, rgba(255, 150, 80, 0.24), transparent 60%),
+    linear-gradient(180deg, #FFF8F2 0%, #FFEEE2 100%);
 }
 
 /* Entrance on load: rise 32px and fade in on the base curve. */
