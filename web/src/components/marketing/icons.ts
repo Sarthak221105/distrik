@@ -11,6 +11,7 @@ export { DatabaseIcon } from "@phosphor-icons/react/dist/ssr/Database";
 export { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 export { FilePdfIcon } from "@phosphor-icons/react/dist/ssr/FilePdf";
 export { HandshakeIcon } from "@phosphor-icons/react/dist/ssr/Handshake";
+export { LinkedinLogoIcon } from "@phosphor-icons/react/dist/ssr/LinkedinLogo";
 export { ListChecksIcon } from "@phosphor-icons/react/dist/ssr/ListChecks";
 export { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
 export { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";

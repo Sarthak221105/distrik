@@ -219,6 +219,43 @@ html:has(.font-marketing) body {
   color: transparent;
 }
 
+/* Footer wordmark: "Distrik" in the brand gradient, sized to the page and cut
+   off by the footer card's bottom edge. It rises into place as the footer
+   scrolls in, where the browser supports scroll driven animation. */
+.mk-wordmark {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin-top: 30px;
+  margin-bottom: -0.06em;
+  font-size: clamp(72px, 23vw, 360px);
+  font-weight: 800;
+  letter-spacing: -0.065em;
+  line-height: 0.8;
+  user-select: none;
+}
+.mk-wordmark-mark {
+  flex: none;
+  width: 0.16em;
+  height: 0.16em;
+  margin-top: -0.04em;
+}
+@keyframes mk-wordmark-rise {
+  from { transform: translateY(30%); opacity: 0.35; }
+  to { transform: none; opacity: 1; }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .mk-wordmark {
+      animation: mk-wordmark-rise linear both;
+      animation-timeline: view();
+      /* Done once most of it is on screen: the card's edge hides the rest, so the
+         word never enters the view completely. */
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+
 /* Main call to action: the orange gradient pill with a warm glow. */
 .mk-brand-button {
   background-image: var(--brand-gradient);

@@ -14,4 +14,6 @@ export const policyLinks = [
 
 // Support and contact address shown across the site (FAQ, footer, policies, pricing).
 export const CONTACT_EMAIL = "distrik.support@gmail.com";
+// The company page on LinkedIn (footer contact).
+export const LINKEDIN_URL = "https://www.linkedin.com/company/distrik1/home/";
 export const POLICY_VERSION = "2026-10-20";

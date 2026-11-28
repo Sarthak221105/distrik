@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { EnvelopeSimpleIcon, MapPinIcon } from "./icons";
+import { EnvelopeSimpleIcon, LinkedinLogoIcon, MapPinIcon } from "./icons";
 import { Logo } from "./logo";
 import { CONTAINER } from "./section-heading";
-import { CONTACT_EMAIL, policyLinks, productLinks } from "./links";
+import { CONTACT_EMAIL, LINKEDIN_URL, policyLinks, productLinks } from "./links";
 
 const footLink =
   "body-6 rounded-sm text-muted-foreground transition-colors duration-300 ease-base hover:text-foreground";
@@ -11,9 +11,10 @@ const footLink =
 export function SiteFooter() {
   return (
     // scene-snap-end: on the landing page the footer is the last snap point after the scenes.
-    // The brand site's footer: a cream card framed by the orange gradient.
+    // The brand site's footer: a cream card framed by the orange gradient, closing
+    // on a giant wordmark that the card's bottom edge cuts off.
     <footer className="scene-snap-end relative bg-(image:--brand-gradient) px-2 pt-2">
-      <div className="rounded-t-[30px] bg-(--cream)">
+      <div className="overflow-hidden rounded-t-[30px] bg-(--cream)">
         <div
           className={cn(
             CONTAINER,
@@ -92,6 +93,18 @@ export function SiteFooter() {
                 </a>
               </li>
               <li>
+                <a
+                  href={LINKEDIN_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${footLink} inline-flex items-center gap-2`}
+                >
+                  <LinkedinLogoIcon className="size-4" weight="fill" aria-hidden />
+                  LinkedIn
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </li>
+              <li>
                 <Link href="/login" className={footLink}>
                   Sign in
                 </Link>
@@ -109,6 +122,20 @@ export function SiteFooter() {
             <p>© {new Date().getFullYear()} Distrik. All rights reserved.</p>
             <p>Built for B2B selling in India.</p>
           </div>
+        </div>
+        {/* "Distrik" across the card in the brand gradient, with the corner mark. Decorative:
+            the logo above already names the company. */}
+        <div className="mk-wordmark" aria-hidden>
+          <span className="mk-grad-text">Distrik</span>
+          <svg viewBox="0 0 100 100" className="mk-wordmark-mark">
+            <defs>
+              <linearGradient id="footer-wordmark-mark" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0" stopColor="#FF3A0A" />
+                <stop offset="1" stopColor="#FF9A3C" />
+              </linearGradient>
+            </defs>
+            <path d="M8 4h80a8 8 0 0 1 8 8v80c0 6-6 9-10 5L70 81V30H19L3 14c-4-4-1-10 5-10z" fill="url(#footer-wordmark-mark)" />
+          </svg>
         </div>
       </div>
     </footer>
