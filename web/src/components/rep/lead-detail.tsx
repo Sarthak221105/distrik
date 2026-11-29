@@ -20,6 +20,7 @@ import { ContactsCard, TalkingPoints, consentOf } from "@/components/rep/lead-pr
 import { LeadThread } from "@/components/rep/lead-thread";
 import { PoUpload } from "@/components/rep/po-upload";
 import { SyncStatusList } from "@/components/rep/sync-status-list";
+import { CallTaskBanner } from "@/components/rep/call-task";
 import { clickToChatInvite, telLink, waLink } from "@/components/rep/helpers";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { RpcError, toAppError } from "@/lib/errors";
@@ -229,6 +230,13 @@ export function LeadDetail({ id }: { id: string }) {
           )}
         </div>
       </Card>
+
+      {!query.data?.offline && (
+        <CallTaskBanner
+          prospectId={id}
+          enquiry={(lead.research as { enquiry?: Record<string, unknown> } | null)?.enquiry ?? null}
+        />
+      )}
 
       <SyncStatusList userId={viewer.userId} prospectId={id} hideWhenEmpty />
 

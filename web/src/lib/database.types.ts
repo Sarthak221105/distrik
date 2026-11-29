@@ -1563,6 +1563,152 @@ export type Database = {
         }
         Relationships: []
       }
+      indiamart_connections: {
+        Row: {
+          campaign_id: string | null
+          connected_at: string
+          connected_by: string | null
+          consecutive_errors: number
+          key_hint: string | null
+          key_ref: string | null
+          last_attempt_at: string | null
+          last_error: string | null
+          last_error_at: string | null
+          last_lead_at: string | null
+          last_pulled_at: string | null
+          last_success_at: string | null
+          lead_source_id: string | null
+          leads_total: number
+          manufacturer_id: string
+          mode: string
+          push_token_hash: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          campaign_id?: string | null
+          connected_at?: string
+          connected_by?: string | null
+          consecutive_errors?: number
+          key_hint?: string | null
+          key_ref?: string | null
+          last_attempt_at?: string | null
+          last_error?: string | null
+          last_error_at?: string | null
+          last_lead_at?: string | null
+          last_pulled_at?: string | null
+          last_success_at?: string | null
+          lead_source_id?: string | null
+          leads_total?: number
+          manufacturer_id: string
+          mode: string
+          push_token_hash?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          campaign_id?: string | null
+          connected_at?: string
+          connected_by?: string | null
+          consecutive_errors?: number
+          key_hint?: string | null
+          key_ref?: string | null
+          last_attempt_at?: string | null
+          last_error?: string | null
+          last_error_at?: string | null
+          last_lead_at?: string | null
+          last_pulled_at?: string | null
+          last_success_at?: string | null
+          lead_source_id?: string | null
+          leads_total?: number
+          manufacturer_id?: string
+          mode?: string
+          push_token_hash?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "indiamart_connections_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "indiamart_connections_lead_source_id_fkey"
+            columns: ["lead_source_id"]
+            isOneToOne: false
+            referencedRelation: "lead_sources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "indiamart_connections_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "indiamart_connections_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      integration_events: {
+        Row: {
+          created_at: string
+          error: string | null
+          external_id: string | null
+          id: number
+          manufacturer_id: string | null
+          payload: Json
+          provider: string
+          status: string
+          via: string
+        }
+        Insert: {
+          created_at?: string
+          error?: string | null
+          external_id?: string | null
+          id?: never
+          manufacturer_id?: string | null
+          payload?: Json
+          provider: string
+          status: string
+          via: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          external_id?: string | null
+          id?: never
+          manufacturer_id?: string | null
+          payload?: Json
+          provider?: string
+          status?: string
+          via?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "integration_events_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "integration_events_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
       knowledge_chunks: {
         Row: {
           content: string
@@ -2096,6 +2242,89 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "v_ai_health"
             referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      meta_conversion_events: {
+        Row: {
+          attempts: number
+          created_at: string
+          ctwa_clid: string
+          error: string | null
+          event_key: string
+          event_name: string
+          event_time: string
+          id: string
+          manufacturer_id: string
+          order_id: string | null
+          prospect_id: string
+          response: Json | null
+          sent_at: string | null
+          status: string
+          value_paise: number | null
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          ctwa_clid: string
+          error?: string | null
+          event_key: string
+          event_name: string
+          event_time?: string
+          id?: string
+          manufacturer_id: string
+          order_id?: string | null
+          prospect_id: string
+          response?: Json | null
+          sent_at?: string | null
+          status?: string
+          value_paise?: number | null
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          ctwa_clid?: string
+          error?: string | null
+          event_key?: string
+          event_name?: string
+          event_time?: string
+          id?: string
+          manufacturer_id?: string
+          order_id?: string | null
+          prospect_id?: string
+          response?: Json | null
+          sent_at?: string | null
+          status?: string
+          value_paise?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meta_conversion_events_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meta_conversion_events_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "meta_conversion_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meta_conversion_events_prospect_id_fkey"
+            columns: ["prospect_id"]
+            isOneToOne: false
+            referencedRelation: "prospects"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -3567,6 +3796,82 @@ export type Database = {
           },
         ]
       }
+      rep_tasks: {
+        Row: {
+          assigned_to: string | null
+          closed_at: string | null
+          closed_by: string | null
+          closed_reason: string | null
+          created_at: string
+          detail: string | null
+          due_at: string
+          escalated_at: string | null
+          id: string
+          kind: string
+          manufacturer_id: string
+          prospect_id: string
+          source: string
+          status: string
+          title: string
+        }
+        Insert: {
+          assigned_to?: string | null
+          closed_at?: string | null
+          closed_by?: string | null
+          closed_reason?: string | null
+          created_at?: string
+          detail?: string | null
+          due_at: string
+          escalated_at?: string | null
+          id?: string
+          kind?: string
+          manufacturer_id: string
+          prospect_id: string
+          source?: string
+          status?: string
+          title: string
+        }
+        Update: {
+          assigned_to?: string | null
+          closed_at?: string | null
+          closed_by?: string | null
+          closed_reason?: string | null
+          created_at?: string
+          detail?: string | null
+          due_at?: string
+          escalated_at?: string | null
+          id?: string
+          kind?: string
+          manufacturer_id?: string
+          prospect_id?: string
+          source?: string
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rep_tasks_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rep_tasks_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "rep_tasks_prospect_id_fkey"
+            columns: ["prospect_id"]
+            isOneToOne: false
+            referencedRelation: "prospects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shipments: {
         Row: {
           carrier: string | null
@@ -4379,6 +4684,7 @@ export type Database = {
         }
       }
       claim_outbound_message: { Args: { p_message: string }; Returns: Json }
+      complete_rep_task: { Args: { p_task: string }; Returns: undefined }
       complete_tenant_activation: {
         Args: { p_actor?: string; p_application: string; p_owner_user: string }
         Returns: Json
@@ -4398,6 +4704,16 @@ export type Database = {
           p_contact: string
         }
         Returns: Database["public"]["Enums"]["consent_status"]
+      }
+      conversion_event_load: { Args: { p_id: string }; Returns: Json }
+      conversion_event_result: {
+        Args: {
+          p_error?: string
+          p_id: string
+          p_response?: Json
+          p_status: string
+        }
+        Returns: undefined
       }
       create_campaign: {
         Args: {
@@ -4481,6 +4797,7 @@ export type Database = {
         }
         Returns: string
       }
+      enqueue_indiamart_pulls: { Args: never; Returns: number }
       enqueue_outbound_message: {
         Args: {
           p_actor?: Database["public"]["Enums"]["message_actor"]
@@ -4501,6 +4818,7 @@ export type Database = {
         Args: { p_contact: string; p_reason: string }
         Returns: Json
       }
+      escalate_overdue_rep_tasks: { Args: never; Returns: number }
       escalate_to_human: {
         Args: { p_conversation: string; p_reason: string }
         Returns: string
@@ -4530,6 +4848,57 @@ export type Database = {
         Args: { p_campaign: string; p_origin_note?: string; p_rows: Json }
         Returns: number
       }
+      indiamart_connect_pull: { Args: { p_key: string }; Returns: Json }
+      indiamart_connect_push: { Args: never; Returns: Json }
+      indiamart_disconnect: { Args: never; Returns: undefined }
+      indiamart_ensure_source: {
+        Args: { p_manufacturer: string }
+        Returns: {
+          campaign_id: string | null
+          connected_at: string
+          connected_by: string | null
+          consecutive_errors: number
+          key_hint: string | null
+          key_ref: string | null
+          last_attempt_at: string | null
+          last_error: string | null
+          last_error_at: string | null
+          last_lead_at: string | null
+          last_pulled_at: string | null
+          last_success_at: string | null
+          lead_source_id: string | null
+          leads_total: number
+          manufacturer_id: string
+          mode: string
+          push_token_hash: string | null
+          status: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "indiamart_connections"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      indiamart_pull_load: { Args: { p_manufacturer: string }; Returns: Json }
+      indiamart_record_pull: {
+        Args: {
+          p_error?: string
+          p_manufacturer: string
+          p_outcome: string
+          p_window_end?: string
+        }
+        Returns: string
+      }
+      indiamart_resolve_push: {
+        Args: { p_token_hash: string }
+        Returns: string
+      }
+      indiamart_vault_name: {
+        Args: { p_manufacturer: string }
+        Returns: string
+      }
       ingest_inbound_message: {
         Args: {
           p_body: string
@@ -4544,6 +4913,15 @@ export type Database = {
           p_provider_message_id: string
           p_referral?: Json
           p_sent_at?: string
+        }
+        Returns: Json
+      }
+      ingest_indiamart_enquiry: {
+        Args: {
+          p_lead: Json
+          p_manufacturer: string
+          p_raw?: Json
+          p_via?: string
         }
         Returns: Json
       }
@@ -4569,6 +4947,20 @@ export type Database = {
       launch_campaign: {
         Args: { p_campaign: string; p_min_fit?: number }
         Returns: Json
+      }
+      lead_source_performance: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          channel: string
+          conversations: number
+          cost_paise: number
+          customers: number
+          leads: number
+          median_first_response_minutes: number
+          orders: number
+          qualified: number
+          revenue_paise: number
+        }[]
       }
       log_prospect_event: {
         Args: {
@@ -4702,6 +5094,7 @@ export type Database = {
         Returns: Json
       }
       public_stats: { Args: never; Returns: Json }
+      purge_integration_events: { Args: never; Returns: number }
       queue_delete: {
         Args: { p_msg_id: number; p_queue: string }
         Returns: boolean
@@ -4740,6 +5133,15 @@ export type Database = {
           p_spend_paise: number
         }
         Returns: Json
+      }
+      record_conversion_event: {
+        Args: {
+          p_event: string
+          p_order?: string
+          p_prospect: string
+          p_value_paise?: number
+        }
+        Returns: string
       }
       refresh_review_status: {
         Args: { p_prospect: string }
@@ -4795,6 +5197,7 @@ export type Database = {
         Args: { p_amount_paise: number; p_note?: string }
         Returns: Json
       }
+      require_owner: { Args: never; Returns: string }
       require_system_admin: { Args: never; Returns: undefined }
       resolve_duplicate: {
         Args: { p_candidate: string; p_merge: boolean; p_note?: string }
@@ -4983,6 +5386,20 @@ export type Database = {
         }
         Returns: Json
       }
+      sysadmin_conversion_stats: {
+        Args: never
+        Returns: {
+          dataset_id: string
+          failed: number
+          last_error: string
+          last_sent_at: string
+          manufacturer_id: string
+          manufacturer_name: string
+          pending: number
+          sent_30d: number
+          skipped_30d: number
+        }[]
+      }
       sysadmin_dead_letters: {
         Args: { p_limit?: number }
         Returns: {
@@ -4992,6 +5409,26 @@ export type Database = {
           msg_id: number
           queue_name: string
           read_ct: number
+        }[]
+      }
+      sysadmin_integrations: {
+        Args: never
+        Returns: {
+          calls_30d: number
+          calls_on_time_30d: number
+          connected_at: string
+          consecutive_errors: number
+          events_failed_7d: number
+          last_error: string
+          last_error_at: string
+          last_lead_at: string
+          last_success_at: string
+          leads_7d: number
+          leads_total: number
+          manufacturer_id: string
+          manufacturer_name: string
+          mode: string
+          status: string
         }[]
       }
       sysadmin_launch_ad_campaign: { Args: { p_id: string }; Returns: Json }

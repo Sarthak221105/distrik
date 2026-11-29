@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, PageHeader, Skeleton } from "@/components/domai
 import { CityChart, FUNNEL_STEPS, FunnelChart, RevenueChart, sumFunnel, type RevenuePoint } from "@/components/manufacturer/charts";
 import { unwrapList, useTrackScreen } from "@/components/manufacturer/hooks";
 import { LeadReviewSection } from "@/components/manufacturer/lead-review-analytics";
+import { LeadSourceSection } from "@/components/manufacturer/lead-source-analytics";
 
 function fmtPct(v: number | null | undefined) {
   return v === null || v === undefined ? "–" : `${Number(v).toFixed(1)}%`;
@@ -114,6 +115,8 @@ export function AnalyticsClient() {
           </div>
         }
       />
+
+      <LeadSourceSection />
 
       <LeadReviewSection campaignId={campaign || undefined} />
 

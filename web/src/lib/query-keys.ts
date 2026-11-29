@@ -33,5 +33,6 @@ export const qk = {
   duplicates: (prospectId: string) => ["duplicates", prospectId] as const,
   reviewStats: (campaignId?: string) => ["review-stats", campaignId ?? "all"] as const,
   ads: (name: string) => ["ads", name] as const,
+  integrations: (name: string) => ["integrations", name] as const,
   system: (name: string, extra: Record<string, unknown> = {}) => ["system", name, extra] as const,
 };

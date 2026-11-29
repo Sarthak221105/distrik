@@ -69,6 +69,16 @@ export interface HealthReport {
   checks: { key: string; ok: boolean; detail: string }[];
 }
 
+/** One Conversions API event for a buyer who came from a Click to WhatsApp ad. */
+export interface ConversionEvent {
+  eventName: "LeadSubmitted" | "QualifiedLead" | "Purchase";
+  /** Unique per event (our event_key); Meta does not deduplicate business messaging events. */
+  eventId: string;
+  eventTime: Date;
+  ctwaClid: string;
+  valuePaise: number | null;
+}
+
 export interface AdsProvider {
   readonly name: string;
   uploadImage(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string>;
@@ -80,6 +90,7 @@ export interface AdsProvider {
   account(adAccountId: string): Promise<AccountState>;
   setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void>;
   health(adAccountId: string, pageId: string | null): Promise<HealthReport>;
+  sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }>;
 }
 
 export class AdsProviderError extends Error {
@@ -177,6 +188,11 @@ export class SandboxAds implements AdsProvider {
     this.caps.set(adAccountId, spendCapPaise);
     return Promise.resolve();
   }
+  sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
+    this.calls.push({ op: "sendConversion", args: [datasetId, wabaId, event] });
+    return Promise.resolve({ eventsReceived: 1, fbtraceId: `sbx-${event.eventId}` });
+  }
+
   health(_adAccountId: string, pageId: string | null): Promise<HealthReport> {
     const checks = [
       { key: "account", ok: true, detail: "Sandbox ad account" },

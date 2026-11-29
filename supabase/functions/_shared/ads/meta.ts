@@ -21,6 +21,7 @@
 // Everything is created PAUSED and switched on as the last step, and a
 // partial create is deleted, so a retry never leaves a second campaign.
 
+import { env } from "../env.ts";
 import { paiseToRupeeString, rupeeStringToPaise } from "./money.ts";
 import {
   type AccountState,
@@ -30,6 +31,7 @@ import {
   AdsProviderError,
   type CampaignDayInsight,
   type CampaignRef,
+  type ConversionEvent,
   type CreatedCampaign,
   type HealthReport,
   type ReviewStatus,
@@ -151,6 +153,28 @@ export function reviewOf(ads: { effective_status?: string; ad_review_feedback?: 
   }
   if (statuses.some((s) => s === "WITH_ISSUES")) return { status: "with_issues", reason };
   return { status: "in_review", reason };
+}
+
+/**
+ * The Conversions API body for a business messaging (WhatsApp) event. The
+ * ctwa_clid identifies the ad click; it is sent as is, not hashed. Value is
+ * in rupees, as Meta expects.
+ */
+export function conversionPayload(wabaId: string, e: ConversionEvent, testEventCode?: string | null): Json {
+  const event: Json = {
+    event_name: e.eventName,
+    event_time: Math.floor(e.eventTime.getTime() / 1000),
+    event_id: e.eventId,
+    action_source: "business_messaging",
+    messaging_channel: "whatsapp",
+    user_data: { whatsapp_business_account_id: wabaId, ctwa_clid: e.ctwaClid },
+  };
+  if (e.valuePaise !== null && e.valuePaise !== undefined) {
+    event.custom_data = { currency: "INR", value: Number(paiseToRupeeString(e.valuePaise)) };
+  }
+  const body: Json = { data: [event] };
+  if (testEventCode) body.test_event_code = testEventCode;
+  return body;
 }
 
 export class MetaMarketingApi implements AdsProvider {
@@ -336,6 +360,15 @@ export class MetaMarketingApi implements AdsProvider {
       throw new AdsProviderError("spend_cap_mismatch",
         `Wrote a spend cap of ₹${paiseToRupeeString(paise)} but Meta reports ${back.spendCapPaise ?? "none"}; check the units`);
     }
+  }
+
+  async sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
+    if (!/^\d+$/.test(datasetId)) throw new AdsProviderError("invalid_dataset", `Bad dataset id ${datasetId}`);
+    if (!/^\d+$/.test(wabaId)) throw new AdsProviderError("invalid_waba", `Bad WhatsApp Business Account id ${wabaId}`);
+    const res = await this.call("POST", `${datasetId}/events`, conversionPayload(wabaId, event, env("META_CAPI_TEST_EVENT_CODE") || null));
+    const received = Number(res.events_received ?? 0);
+    if (received < 1) throw new AdsProviderError("event_not_received", `Meta received no event: ${JSON.stringify(res).slice(0, 300)}`);
+    return { eventsReceived: received, fbtraceId: typeof res.fbtrace_id === "string" ? res.fbtrace_id : null };
   }
 
   async health(adAccountId: string, pageId: string | null): Promise<HealthReport> {

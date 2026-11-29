@@ -14,6 +14,7 @@ import { DataExport } from "./data-export";
 import { PrivacySettings } from "./privacy-settings";
 import { BillingSettings } from "./billing-settings";
 import { WalletSettings } from "./wallet-settings";
+import { IntegrationsSettings } from "./integrations-settings";
 
 const ALL_TABS = [
   { value: "team", label: "Team & permissions" },
@@ -22,6 +23,7 @@ const ALL_TABS = [
   { value: "weights", label: "Fit weights" },
   { value: "billing", label: "Plan & billing" },
   { value: "wallet", label: "Ad wallet" },
+  { value: "integrations", label: "Integrations" },
   { value: "export", label: "Data export" },
   { value: "privacy", label: "Privacy", ownerOnly: true },
   { value: "whatsapp-test", label: "WhatsApp test" },
@@ -49,6 +51,7 @@ export function SettingsClient({ initialTab }: { initialTab: string }) {
         <TabsContent value="weights"><FitWeightSettings /></TabsContent>
         <TabsContent value="billing"><BillingSettings /></TabsContent>
         <TabsContent value="wallet"><WalletSettings /></TabsContent>
+        <TabsContent value="integrations"><IntegrationsSettings /></TabsContent>
         <TabsContent value="export"><DataExport /></TabsContent>
         {viewer.role === "owner" && <TabsContent value="privacy"><PrivacySettings /></TabsContent>}
         <TabsContent value="whatsapp-test"><WhatsAppTestPanel /></TabsContent>

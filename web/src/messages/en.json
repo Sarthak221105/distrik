@@ -27,7 +27,8 @@
     "health": "Platform health",
     "ads": "Ads",
     "meta": "Meta assets",
-    "wallets": "Ad wallets"
+    "wallets": "Ad wallets",
+    "integrations": "Integrations"
   },
   "stage": {
     "new": "New",
@@ -110,5 +111,19 @@
     "approved": "Approved",
     "rejected": "Rejected",
     "cancelled": "Cancelled"
+  },
+  "indiamartStatus": {
+    "pending": "Connecting",
+    "active": "Connected",
+    "expired_key": "Key expired",
+    "error": "Failing",
+    "disabled": "Disconnected"
+  },
+  "indiamartQueryType": {
+    "W": "Direct enquiry",
+    "B": "Buy lead",
+    "P": "Phone call",
+    "BIZ": "Catalogue view",
+    "WA": "WhatsApp enquiry"
   }
 }

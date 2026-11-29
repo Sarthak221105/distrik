@@ -279,6 +279,11 @@ Browsers read and write through PostgREST and RPC with row level security. Only 
 | po-parse | Queue | Extract and match a purchase order |
 | notify | Queue | Web push and email delivery |
 | erase-contact | Authenticated, ops only | Delete or anonymise a contact across all tables |
+| meta-ads-manage | pg_cron on ad_ops | Create, pause, resume and update Click to WhatsApp campaigns on Meta (section 18) |
+| meta-insights-sync | pg_cron on ad_sync | Pull Meta spend into the ad wallet, read ad review, keep the spend cap at the wallet |
+| meta-conversions | pg_cron on meta_conversions | Send LeadSubmitted, QualifiedLead and Purchase for ad buyers to the Conversions API |
+| indiamart-pull | pg_cron on indiamart_pull | Fetch IndiaMART enquiries with the manufacturer's CRM key (pull mode) |
+| indiamart-webhook | Public HTTPS, secret in the URL | Receive IndiaMART pushed enquiries (push mode) |
 
 ### Client facing RPCs
 | RPC | Used by | Effect |
@@ -292,7 +297,7 @@ Browsers read and write through PostgREST and RPC with row level security. Only 
 
 Also exposed with RLS: tables and views for campaigns, prospects, conversations, messages, negotiations, quotations, orders, analytics and notifications; Realtime channels for human_approvals, messages, notifications and prospects; and private Storage buckets for catalogues, quotations and POs, read through signed URLs.
 ### Queues and workers
-pgmq queues: ingest, classify, research, score, outbound_messages, ai_turns, quotation_jobs, po_parse, notifications, embeddings. Each worker claims a small batch with a visibility timeout, does one bounded unit of work, and deletes or retries the message. Messages past the retry limit are archived and appear in a dead letter view in the ops console. Conversational queues are polled every few seconds; batch queues every minute.
+pgmq queues: ingest, classify, research, score, outbound_messages, ai_turns, quotation_jobs, po_parse, notifications, embeddings, ad_ops, ad_sync, meta_conversions, indiamart_pull. Each worker claims a small batch with a visibility timeout, does one bounded unit of work, and deletes or retries the message. Messages past the retry limit are archived and appear in a dead letter view in the ops console. Conversational queues are polled every few seconds; batch queues every minute.
 ### Conventions
 - Mutations that can be retried take an idempotency key.
 - Errors use one shape: code, message, field.
@@ -441,3 +446,46 @@ Local development uses the Supabase CLI. A staging project and a production proj
 - AI agent, evaluate_offer, approvals and the approval queue.
 - Quotations, PO parsing, orders, pipeline and dashboard.
 - Rep PWA with offline queue and push, then hardening and a pilot manufacturer.
+
+## 18. Lead Acquisition: Meta Ads and IndiaMART
+Discovery finds buyers; these channels bring buyers who write first, which is what the consent gate needs. Nothing here weakens the gate: no message goes to anyone who has not written to the manufacturer on WhatsApp.
+
+### Lead sources and attribution
+- Every arriving buyer gets an attribution row: the channel (Meta ad, boosted post, IndiaMART, QR code, referral, expo, direct WhatsApp), the ad or enquiry id, the click id and the headline. The first one is the prospect's first source and shows as a badge everywhere the prospect appears.
+- Short codes (for example QR-BPL-01) in a wa.me link's prefilled text tie QR codes, referral links and expo stands to a lead source.
+- A repeat arrival adds an attribution to the existing prospect; it never creates a duplicate.
+
+### Click to WhatsApp ads (agency model)
+- Distrik runs each manufacturer's ads from an ad account in Distrik's Business Portfolio, on the manufacturer's own Facebook Page and WhatsApp number. The system admin builds campaigns from a template library; the owner (or a sales head with the approve_ads permission) approves each campaign and each budget change; the admin launches.
+- Templates carry a consent line in the prefilled message. A buyer whose first message still contains it is opted in to offers; an edited message counts as engagement only.
+- The ad_lead_reply rule decides what happens next: the AI answers at once, the lead waits in Lead Review, or a rep takes it.
+- Campaigns are created paused and switched on last; a failed create is cleaned up so a retry cannot leave a second campaign spending.
+
+### Prepaid ad wallet
+- Manufacturers fund a wallet by bank transfer; each top-up gets a receipt ("advance against services"). Meta spend per campaign and day is charged with a 12% management fee and GST on the fee. Meta revises spend for 28 days, so each day is charged by revision and the total always equals Meta's latest figure.
+- The ledger is append-only. The balance never goes negative; a shortfall becomes arrears, paid first from the next top-up. Refunds go only to the account a top-up came from; there are no transfers between manufacturers and no cash-out.
+- Ads pause by themselves when the balance reaches the low-balance mark, and resume after a top-up. Meta's account spend cap is kept at what was spent plus the wallet above the mark, so Meta cannot spend money the wallet does not hold. New budgets must fit 1.75 times the daily budget, because Meta may overspend a day's budget.
+
+### IndiaMART Lead Manager
+- The owner connects with a CRM key (pull: Distrik checks about every 6 minutes, within IndiaMART's one call per 5 minutes; regular use also keeps the key from expiring) or a webhook URL (push: enquiries arrive in seconds). The key is kept in Vault; only a hash of the webhook secret is stored.
+- Each enquiry becomes a prospect with consent none: IndiaMART has no reply API and the buyer has not written on WhatsApp. The assigned rep gets a call task due in 10 minutes, with the enquiry and a click to chat link; overdue calls go to the owner and sales heads. When the buyer writes on WhatsApp, the task closes and the normal flow takes over.
+- A rejected key stops the pulls and tells the owner; repeated failures alert the system admin.
+
+### Feedback to Meta
+- For buyers who came from an ad, LeadSubmitted, QualifiedLead and one Purchase per order (with its value) go to the manufacturer's Conversions API dataset with the click id, so Meta optimises toward buyers who order. Meta accepts only its standard event names and events from the last 7 days, and does not deduplicate them, so each event is recorded once by key and expired ones are not retried.
+
+### Reporting
+- Ads page: spend, conversations, qualified leads, quotations, orders and cost per order per campaign, best cities and products, and a plain language summary.
+- Analytics, Lead sources: for leads that arrived in a period, by first source: how many talked, qualified and bought, revenue, ad cost (the wallet charge), cost per customer and median time to first response.
+- System console: ads and wallets across manufacturers, IndiaMART connection health and Conversions API delivery, all as counts; the admin never reads buyers or conversations.
+
+### Acceptance criteria
+- An IndiaMART buyer cannot be messaged by the AI or a person until they write on WhatsApp.
+- The same enquiry from push and pull, or a replayed webhook, creates one prospect and one attribution.
+- The total charged for a campaign and day always equals Meta's latest spend plus fee and GST, through any sequence of revisions.
+- No tenant can read another tenant's connections, tasks, wallet or conversion events; the system admin reads none of them directly.
+
+### Going live
+- Edge Function secrets: META_ADS_PROVIDER=meta, META_SYSTEM_USER_TOKEN (permissions for ads management, whatsapp_business_management and whatsapp_business_manage_events), INDIAMART_PROVIDER=live, and optionally META_CAPI_TEST_EVENT_CODE while testing events.
+- Per manufacturer on Meta assets: Page, ad account (INR, Asia/Kolkata), WhatsApp Business Account id, the WhatsApp number linked to the Page, and the dataset id (GET /{waba_id}/dataset returns it).
+- Start with one small campaign, check that the spend cap and the wallet charges match Meta's figures, and send a test conversion with a test event code.

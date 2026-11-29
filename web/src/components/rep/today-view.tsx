@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { BadgeCheck, CalendarClock, Hand, MessageCircle, Moon, Scale, Sparkles } from "lucide-react";
+import { BadgeCheck, CalendarClock, Hand, MessageCircle, Moon, PhoneCall, Scale, Sparkles } from "lucide-react";
 import { useViewer } from "@/components/providers";
 import { ApprovalCard, APPROVAL_SELECT, type ApprovalWithJoins } from "@/components/domain/approval-card";
 import { EmptyState } from "@/components/domain/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LeadRow, RepSection, SectionEmpty } from "@/components/rep/rep-ui";
+import { REP_TASKS, SlaBadge, useNow } from "@/components/rep/call-task";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
 import { formatDate, formatINR, timeAgo } from "@/lib/format";
@@ -26,6 +27,20 @@ export function TodayView() {
   const supabase = getSupabaseBrowser();
   const viewer = useViewer();
   const isManager = viewer.role === "owner" || viewer.role === "sales_head";
+
+  const now = useNow();
+  const calls = useQuery({
+    queryKey: [...TODAY, ...REP_TASKS],
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("rep_tasks")
+          .select("id, title, detail, due_at, source, prospect:prospects(id, name, city, stage)")
+          .eq("status", "open")
+          .order("due_at", { ascending: true })
+          .limit(25),
+      ),
+  });
 
   const escalated = useQuery({
     queryKey: [...TODAY, "escalated"],
@@ -106,21 +121,24 @@ export function TodayView() {
   });
 
   useRealtime({ table: "conversations", invalidate: [TODAY] });
+  useRealtime({ table: "rep_tasks", invalidate: [TODAY] });
   useRealtime({ table: "human_approvals", invalidate: [TODAY], enabled: isManager });
   useRealtime({ table: "notifications", filter: `user_id=eq.${viewer.userId}`, event: "INSERT", invalidate: [TODAY] });
 
+  const callRows = (calls.data ?? []).filter((c) => c.prospect);
   const escalatedRows = (escalated.data ?? []).filter((c) => c.prospect);
   const replyRows = (replies.data ?? []).filter((c) => c.prospect && !c.ai_paused);
   const approvalRows = approvals.data ?? [];
   const reorderRows = (reorders.data ?? []).filter((r) => r.prospect);
 
   const loading =
-    escalated.isLoading || replies.isLoading || qualified.isLoading || stale.isLoading || reorders.isLoading || (isManager && approvals.isLoading);
-  const anyError = escalated.error || replies.error || qualified.error || stale.error || reorders.error || approvals.error;
+    calls.isLoading || escalated.isLoading || replies.isLoading || qualified.isLoading || stale.isLoading || reorders.isLoading || (isManager && approvals.isLoading);
+  const anyError = calls.error || escalated.error || replies.error || qualified.error || stale.error || reorders.error || approvals.error;
   const total =
-    escalatedRows.length + replyRows.length + (qualified.data?.length ?? 0) + (stale.data?.length ?? 0) + approvalRows.length + reorderRows.length;
+    callRows.length + escalatedRows.length + replyRows.length + (qualified.data?.length ?? 0) + (stale.data?.length ?? 0) + approvalRows.length + reorderRows.length;
 
   const chips = [
+    { id: "calls", label: "Call now", n: callRows.length },
     { id: "escalated", label: "Escalated", n: escalatedRows.length },
     ...(isManager ? [{ id: "approvals", label: "Approvals", n: approvalRows.length }] : []),
     { id: "replies", label: "New replies", n: replyRows.length },
@@ -155,7 +173,7 @@ export function TodayView() {
         <EmptyState
           icon={<BadgeCheck aria-hidden />}
           title="You are all caught up"
-          description="No escalations, replies, approvals or reorders need you right now. New ones appear here instantly."
+          description="No calls, escalations, replies, approvals or reorders need you right now. New ones appear here instantly."
           action={
             <Button asChild variant="outline">
               <Link href="/rep/leads">Browse my leads</Link>
@@ -163,6 +181,39 @@ export function TodayView() {
           }
         />
       )}
+
+      <RepSection
+        id="calls"
+        title="Call now"
+        icon={<PhoneCall />}
+        tone="urgent"
+        count={callRows.length}
+        description="New IndiaMART enquiries. Call within 10 minutes."
+        isLoading={calls.isLoading}
+        error={calls.error}
+        onRetry={() => calls.refetch()}
+      >
+        {callRows.length === 0 ? (
+          <SectionEmpty>No calls waiting.</SectionEmpty>
+        ) : (
+          <ul className="grid gap-2">
+            {callRows.map((c) => {
+              const p = c.prospect as ProspectLite;
+              return (
+                <LeadRow
+                  key={c.id}
+                  href={`/rep/leads/${p!.id}`}
+                  name={p!.name}
+                  city={p!.city}
+                  stage={p!.stage}
+                  badge={<SlaBadge dueAt={c.due_at} now={now} />}
+                  detail={c.detail}
+                />
+              );
+            })}
+          </ul>
+        )}
+      </RepSection>
 
       <RepSection
         id="escalated"

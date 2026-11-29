@@ -1,8 +1,8 @@
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { aggregateInsights, graphError, linkDataFor, MetaMarketingApi, reviewOf, targetingFor } from "../_shared/ads/meta.ts";
+import { aggregateInsights, conversionPayload, graphError, linkDataFor, MetaMarketingApi, reviewOf, targetingFor } from "../_shared/ads/meta.ts";
 import { paiseToRupeeString, rupeeStringToPaise, shouldUpdateSpendCap, SPEND_CAP_MIN_INTERVAL_MS } from "../_shared/ads/money.ts";
 import { lastDaysIst, locate, UnknownCityError } from "../_shared/ads/location.ts";
-import { AdsProviderError } from "../_shared/ads/provider.ts";
+import { AdsProviderError, SandboxAds } from "../_shared/ads/provider.ts";
 
 // A fake Graph API: answers by "METHOD path" and records every call.
 type Route = (body: Record<string, unknown> | null, url: URL) => { status?: number; json: unknown };
@@ -257,4 +257,59 @@ Deno.test("location: the campaign's own point, else the city's centre, else a cl
 Deno.test("the sync's days are Indian dates, oldest first", () => {
   // 20:00 UTC is already the next day in India.
   assertEquals(lastDaysIst(3, new Date("2026-11-29T20:00:00Z")), ["2026-11-28", "2026-11-29", "2026-11-30"]);
+});
+
+// ---------------------------------------------------------------------------
+// Conversions API for business messaging
+// ---------------------------------------------------------------------------
+const PURCHASE = {
+  eventName: "Purchase" as const,
+  eventId: "order:7d1f",
+  eventTime: new Date("2026-11-30T06:30:00Z"),
+  ctwaClid: "ARAkLkA8rmlFeiCktEJQ-QTwRiyYHAFDLMNDBH0CD3qpjd0HR4irJ6LEkR7JwFF4XvnO2E4Nx0-eM-GABDLOPaOdRMv-_zfUQ2a",
+  valuePaise: 1_234_550,
+};
+
+Deno.test("a WhatsApp conversion carries the click id, the WABA and the value in rupees", () => {
+  const body = conversionPayload("1029384756", PURCHASE) as { data: Record<string, unknown>[]; test_event_code?: string };
+  assertEquals(body.data.length, 1);
+  const e = body.data[0];
+  assertEquals(e.event_name, "Purchase");
+  assertEquals(e.event_time, 1796020200);
+  assertEquals(e.event_id, "order:7d1f");
+  assertEquals(e.action_source, "business_messaging");
+  assertEquals(e.messaging_channel, "whatsapp");
+  assertEquals(e.user_data, { whatsapp_business_account_id: "1029384756", ctwa_clid: PURCHASE.ctwaClid }, "the click id is not hashed");
+  assertEquals(e.custom_data, { currency: "INR", value: 12345.5 });
+  assertEquals(body.test_event_code, undefined);
+  const lead = conversionPayload("1029384756", { ...PURCHASE, eventName: "LeadSubmitted", valuePaise: null }, "TEST123") as {
+    data: Record<string, unknown>[];
+    test_event_code?: string;
+  };
+  assertEquals(lead.data[0].custom_data, undefined, "no value on a lead event");
+  assertEquals(lead.test_event_code, "TEST123");
+});
+
+Deno.test("sendConversion posts to the dataset and fails loudly when Meta receives nothing", async () => {
+  const g = fakeGraph({
+    "POST 987654/events": () => ({ json: { events_received: 1, messages: [], fbtrace_id: "AbC" } }),
+    "POST 111111/events": () => ({ json: { events_received: 0, messages: ["?"] } }),
+    "POST 222222/events": () => ({
+      status: 400,
+      json: { error: { message: "Invalid event type for messaging event", type: "OAuthException", code: 100, error_subcode: 2804066 } },
+    }),
+  });
+  const api = new MetaMarketingApi("TOKEN", g.fetchFn);
+  assertEquals(await api.sendConversion("987654", "1029384756", PURCHASE), { eventsReceived: 1, fbtraceId: "AbC" });
+  assertEquals(g.calls[0].body?.data && (g.calls[0].body.data as Record<string, unknown>[])[0].event_id, "order:7d1f");
+  await assertRejects(() => api.sendConversion("111111", "1029384756", PURCHASE), AdsProviderError, "Meta received no event");
+  const err = await assertRejects(() => api.sendConversion("222222", "1029384756", PURCHASE), AdsProviderError);
+  assertEquals(err.retryable, false, "a rejected event is not retried");
+  await assertRejects(() => api.sendConversion("act_1", "1029384756", PURCHASE), AdsProviderError, "Bad dataset id");
+});
+
+Deno.test("the sandbox accepts conversions without a network", async () => {
+  const s = new SandboxAds();
+  assertEquals((await s.sendConversion("1", "2", PURCHASE)).eventsReceived, 1);
+  assertEquals(s.calls.at(-1)?.op, "sendConversion");
 });
