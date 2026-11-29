@@ -1,25 +1,27 @@
-// Ads providers. Phase 1 ships the sandbox (deterministic, no network) so the
-// wallet, console and reports work locally. The Meta Marketing API provider
-// arrives with meta-ads-manage and meta-insights-sync in phase 2.
+// Ads providers, selected by META_ADS_PROVIDER: sandbox (default: no network,
+// deterministic numbers) or meta (the Marketing API, ./meta.ts).
 //
-// Selected by META_ADS_PROVIDER: sandbox (default) | meta.
+// Money crosses this interface in integer paise only.
 
-import { config } from "../env.ts";
+import { config, env } from "../env.ts";
 
 export interface AdCampaignSpec {
   adCampaignId: string;
   adAccountId: string;
   pageId: string;
-  whatsappPhoneNumberId: string;
+  whatsappDisplayNumber: string | null;
   name: string;
   city: string;
+  latitude: number;
+  longitude: number;
   radiusKm: number;
   dailyBudgetPaise: number;
-  startsOn: string;
+  startsOn: string; // YYYY-MM-DD, Asia/Kolkata
   endsOn: string | null;
   headline: string;
   body: string;
-  imagePaths: string[];
+  /** Hashes from uploadImage; one ad is created per image. */
+  imageHashes: string[];
   prefilledText: string;
 }
 
@@ -29,8 +31,14 @@ export interface CreatedCampaign {
   ads: { metaAdId: string; label: string }[];
 }
 
-export interface DayInsight {
-  day: string; // YYYY-MM-DD, Asia/Kolkata
+export interface CampaignRef {
+  metaCampaignId: string;
+  dailyBudgetPaise: number;
+}
+
+export interface CampaignDayInsight {
+  metaCampaignId: string;
+  day: string; // YYYY-MM-DD in the ad account's time zone (Asia/Kolkata)
   spendPaise: number;
   impressions: number;
   clicks: number;
@@ -38,20 +46,46 @@ export interface DayInsight {
   perAd: Record<string, { spend_paise: number; conversations: number }>;
 }
 
+export interface AccountState {
+  amountSpentPaise: number;
+  spendCapPaise: number | null; // null: no cap
+  currency: string;
+  timezone: string;
+  accountStatus: number; // 1 = active
+}
+
+export interface AdsetChanges {
+  dailyBudgetPaise: number;
+  endsOn: string | null;
+  radiusKm: number;
+  latitude: number;
+  longitude: number;
+}
+
+export type ReviewStatus = "in_review" | "approved" | "rejected" | "with_issues";
+
+export interface HealthReport {
+  ok: boolean;
+  checks: { key: string; ok: boolean; detail: string }[];
+}
+
 export interface AdsProvider {
   readonly name: string;
+  uploadImage(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string>;
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign>;
-  updateBudget(metaCampaignId: string, dailyBudgetPaise: number): Promise<void>;
-  pause(metaCampaignId: string): Promise<void>;
-  resume(metaCampaignId: string): Promise<void>;
-  campaignInsights(metaCampaignId: string, dailyBudgetPaise: number, days: string[]): Promise<DayInsight[]>;
-  getAccountSpent(adAccountId: string): Promise<number>;
+  setCampaignActive(metaCampaignId: string, active: boolean): Promise<void>;
+  updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void>;
+  insights(adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]>;
+  review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }>;
+  account(adAccountId: string): Promise<AccountState>;
   setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void>;
+  health(adAccountId: string, pageId: string | null): Promise<HealthReport>;
 }
 
 export class AdsProviderError extends Error {
   constructor(readonly code: string, message: string, readonly retryable = false) {
     super(message);
+    this.name = "AdsProviderError";
   }
 }
 
@@ -72,57 +106,83 @@ export class SandboxAds implements AdsProvider {
   private spent = new Map<string, number>();
   private caps = new Map<string, number>();
 
+  /** The sandbox has no account; the worker tells it what has been spent so far. */
+  setAmountSpent(adAccountId: string, paise: number) {
+    this.spent.set(adAccountId, paise);
+  }
+
+  uploadImage(adAccountId: string, _bytes: Uint8Array, filename: string): Promise<string> {
+    this.calls.push({ op: "uploadImage", args: [adAccountId, filename] });
+    return Promise.resolve(`sbx-img-${unit(filename).toString(36).slice(2, 10)}`);
+  }
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
     this.calls.push({ op: "createCampaign", args: [spec.adCampaignId] });
     const short = spec.adCampaignId.replace(/-/g, "").slice(0, 10);
+    // One ad per image, like Meta; two when the template has none (an A/B pair).
+    const labels = (spec.imageHashes.length ? spec.imageHashes : ["", ""]).map((_, i) => `Creative ${String.fromCharCode(65 + i)}`);
     return Promise.resolve({
       metaCampaignId: `sbx-cmp-${short}`,
       metaAdsetId: `sbx-set-${short}`,
-      ads: [
-        { metaAdId: `sbx-ad-${short}-a`, label: "Creative A" },
-        { metaAdId: `sbx-ad-${short}-b`, label: "Creative B" },
-      ],
+      ads: labels.map((label, i) => ({
+        metaAdId: `sbx-ad-${short}-${String.fromCharCode(97 + i)}`,
+        label,
+      })),
     });
   }
-  updateBudget(metaCampaignId: string, dailyBudgetPaise: number): Promise<void> {
-    this.calls.push({ op: "updateBudget", args: [metaCampaignId, dailyBudgetPaise] });
+  setCampaignActive(metaCampaignId: string, active: boolean): Promise<void> {
+    this.calls.push({ op: active ? "resume" : "pause", args: [metaCampaignId] });
     return Promise.resolve();
   }
-  pause(metaCampaignId: string): Promise<void> {
-    this.calls.push({ op: "pause", args: [metaCampaignId] });
+  updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void> {
+    this.calls.push({ op: "updateAdset", args: [metaAdsetId, changes.dailyBudgetPaise] });
     return Promise.resolve();
   }
-  resume(metaCampaignId: string): Promise<void> {
-    this.calls.push({ op: "resume", args: [metaCampaignId] });
-    return Promise.resolve();
-  }
-  campaignInsights(metaCampaignId: string, dailyBudgetPaise: number, days: string[]): Promise<DayInsight[]> {
-    return Promise.resolve(days.map((day) => {
-      const r = unit(`${metaCampaignId}:${day}`);
-      const spendPaise = Math.round(dailyBudgetPaise * (0.6 + 0.6 * r));
+  insights(_adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]> {
+    return Promise.resolve(campaigns.flatMap((c) => days.map((day) => {
+      const id = c.metaCampaignId;
+      const r = unit(`${id}:${day}`);
+      const spendPaise = Math.round(c.dailyBudgetPaise * (0.6 + 0.6 * r));
       const conversationsStarted = Math.max(0, Math.round(spendPaise / 4500 * (0.7 + 0.6 * unit(`c:${day}`))));
-      const splitA = Math.round(spendPaise * (0.4 + 0.2 * unit(`a:${metaCampaignId}`)));
+      const splitA = Math.round(spendPaise * (0.4 + 0.2 * unit(`a:${id}`)));
       const convA = Math.round(conversationsStarted * (splitA / Math.max(1, spendPaise)));
+      const short = id.replace(/^sbx-cmp-/, "");
       return {
+        metaCampaignId: id,
         day,
         spendPaise,
         impressions: Math.round(spendPaise / 100 * (55 + 30 * r)),
         clicks: Math.round(conversationsStarted * 1.6),
         conversationsStarted,
         perAd: {
-          [`${metaCampaignId}-a`]: { spend_paise: splitA, conversations: convA },
-          [`${metaCampaignId}-b`]: { spend_paise: spendPaise - splitA, conversations: conversationsStarted - convA },
+          [`sbx-ad-${short}-a`]: { spend_paise: splitA, conversations: convA },
+          [`sbx-ad-${short}-b`]: { spend_paise: spendPaise - splitA, conversations: conversationsStarted - convA },
         },
       };
-    }));
+    })));
   }
-  getAccountSpent(adAccountId: string): Promise<number> {
-    return Promise.resolve(this.spent.get(adAccountId) ?? 0);
+  review(_metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
+    return Promise.resolve({ status: "approved", reason: null });
+  }
+  account(adAccountId: string): Promise<AccountState> {
+    return Promise.resolve({
+      amountSpentPaise: this.spent.get(adAccountId) ?? 0,
+      spendCapPaise: this.caps.get(adAccountId) ?? null,
+      currency: "INR",
+      timezone: "Asia/Kolkata",
+      accountStatus: 1,
+    });
   }
   setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void> {
     this.calls.push({ op: "setSpendCap", args: [adAccountId, spendCapPaise] });
     this.caps.set(adAccountId, spendCapPaise);
     return Promise.resolve();
+  }
+  health(_adAccountId: string, pageId: string | null): Promise<HealthReport> {
+    const checks = [
+      { key: "account", ok: true, detail: "Sandbox ad account" },
+      { key: "page", ok: Boolean(pageId), detail: pageId ? "Sandbox page" : "No Page id" },
+    ];
+    return Promise.resolve({ ok: checks.every((c) => c.ok), checks });
   }
   /** Test helper. */
   spendCapOf(adAccountId: string): number | undefined {
@@ -130,9 +190,27 @@ export class SandboxAds implements AdsProvider {
   }
 }
 
-export function getAdsProvider(): AdsProvider {
+/**
+ * meta_assets.token_ref names the secret that holds the token. Only META_*
+ * names are accepted, so a stored reference can never point at another
+ * secret (the service role key, the worker secret).
+ */
+export function tokenFromRef(ref: string | null | undefined): string {
+  const name = (ref || "META_SYSTEM_USER_TOKEN").trim();
+  if (!/^META_[A-Z0-9_]{1,60}$/.test(name)) {
+    throw new AdsProviderError("invalid_token_ref", `Token reference ${name} is not allowed; use a META_* secret`);
+  }
+  const token = env(name);
+  if (!token) throw new AdsProviderError("token_missing", `The secret ${name} is not set`);
+  return token;
+}
+
+export async function getAdsProvider(tokenRef?: string | null): Promise<AdsProvider> {
   const name = config.metaAdsProvider();
   if (name === "sandbox") return new SandboxAds();
-  throw new AdsProviderError("provider_not_available",
-    `META_ADS_PROVIDER=${name} is not available yet; the Marketing API provider ships in phase 2`);
+  if (name === "meta") {
+    const { MetaMarketingApi } = await import("./meta.ts");
+    return new MetaMarketingApi(tokenFromRef(tokenRef));
+  }
+  throw new AdsProviderError("provider_not_available", `Unknown META_ADS_PROVIDER ${name}`);
 }

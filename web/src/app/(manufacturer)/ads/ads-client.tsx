@@ -8,7 +8,7 @@ import { CheckCircle2, Megaphone, PauseCircle, PlayCircle, Wallet, XCircle } fro
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
-import { AdStatusBadge, ChangeStatusBadge, costPer, parseRupees } from "@/components/domain/ads";
+import { AdPreview, AdStatusBadge, ChangeStatusBadge, costPer, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
 import { AdSpendChart, type AdSpendPoint } from "@/components/manufacturer/charts";
 import { useTrackScreen } from "@/components/manufacturer/hooks";
 import { useViewer } from "@/components/providers";
@@ -58,6 +58,7 @@ export type AdRow = {
   quoted: number;
   orders: number;
   revenue_paise: number;
+  image_paths: string[] | null;
 };
 
 type ChangeRow = {
@@ -317,27 +318,16 @@ function WalletKpi({ projection }: { projection?: Projection }) {
   );
 }
 
-/** How the ad looks in the feed and the message WhatsApp fills in for the buyer. */
-function AdPreview({ row }: { row: AdRow }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="rounded-lg border border-border bg-surface p-3">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Ad · Facebook and Instagram</p>
-        <p className="mt-2 font-semibold">{row.headline}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{row.body}</p>
-        <div className="mt-3 inline-flex rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white">Send WhatsApp message</div>
-      </div>
-      <div className="rounded-lg border border-border bg-[#e7ddd3] p-3 dark:bg-[#1f2c33]">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-[#54656f] dark:text-[#aebac1]">Message the buyer sends</p>
-        <div className="mt-2 ml-auto max-w-[90%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-3 py-2 text-sm text-[#111b21] shadow-sm dark:bg-[#005c4b] dark:text-[#e9edef]">
-          {row.prefilled_text}
-        </div>
-        <p className="mt-2 text-[11px] text-[#54656f] dark:text-[#aebac1]">
-          Buyers who keep the request for rates and offers are opted in to offers. Your agent replies to everyone.
-        </p>
-      </div>
-    </div>
-  );
+/** The campaign's ad with its first creative (signed URL; managers can read their templates' images). */
+function CampaignAdPreview({ row }: { row: AdRow }) {
+  const path = row.image_paths?.[0];
+  const image = useQuery({
+    queryKey: ["ad-creative", path],
+    enabled: Boolean(path),
+    staleTime: 4 * 60_000,
+    queryFn: async () => (await getSupabaseBrowser().storage.from("ad-creatives").createSignedUrl(path!, 300)).data?.signedUrl ?? null,
+  });
+  return <AdPreview headline={row.headline} body={row.body} prefilledText={row.prefilled_text} imageUrl={image.data} />;
 }
 
 function Schedule({ row }: { row: AdRow }) {
@@ -380,7 +370,7 @@ function ProposalCard({ row, canDecide, projection, focused }: { row: AdRow; can
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <AdPreview row={row} />
+        <CampaignAdPreview row={row} />
         {projection && short > 0 && (
           <p className="rounded-md bg-warning-soft p-3 text-sm text-warning" role="status">
             Top up at least {formatINR(short, { whole: true })} before approving: the wallet must cover 1.75 days of all running budgets above
@@ -499,7 +489,10 @@ function CampaignCard({ row, canManage, focused }: { row: AdRow; canManage: bool
           </span>
           <span className="text-xs text-muted-foreground">“{row.headline}”</span>
         </div>
-        <AdStatusBadge status={row.status} />
+        <div className="flex flex-wrap justify-end gap-1">
+          <AdStatusBadge status={row.status} />
+          {row.status !== "rejected_by_meta" && <MetaReviewBadge status={row.meta_review_status} />}
+        </div>
       </div>
       {row.status === "paused_low_balance" && (
         <p className="rounded-md bg-danger-soft p-2 text-xs text-danger">

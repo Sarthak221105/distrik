@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Megaphone, PauseCircle } from "lucide-react";
+import Link from "next/link";
+import { LayoutTemplate, Megaphone, PauseCircle, Plus, Rocket } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
-import { AdStatusBadge, costPer } from "@/components/domain/ads";
+import { AdStatusBadge, costPer, MetaReviewBadge } from "@/components/domain/ads";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -20,6 +21,18 @@ import { formatDate, formatINR, formatINRCompact, formatNumber } from "@/lib/for
 import { useRpc } from "@/hooks/use-rpc";
 
 const KEY = qk.system("ads-overview");
+const OPS = qk.system("ad-ops");
+
+type Ops = {
+  ad_campaign_id: string;
+  meta_campaign_id: string | null;
+  meta_review_status: string | null;
+  launch_requested_at: string | null;
+  meta_sync_pending: boolean;
+  meta_synced_at: string | null;
+  meta_sync_error: string | null;
+  ads: number;
+};
 
 type OverviewRow = {
   ad_campaign_id: string;
@@ -57,8 +70,20 @@ export function AdsView() {
 
   const list = useQuery({
     queryKey: KEY,
+    refetchInterval: 30_000,
     // Configuration, money and counts only: no buyer is visible here.
     queryFn: async () => (unwrap(await supabase.rpc("sysadmin_ads_overview")) ?? []) as OverviewRow[],
+  });
+
+  const ops = useQuery({
+    queryKey: OPS,
+    refetchInterval: 15_000,
+    queryFn: async () => (unwrap(await supabase.rpc("sysadmin_ad_campaign_ops")) ?? []) as Ops[],
+  });
+  const opsById = useMemo(() => new Map((ops.data ?? []).map((o) => [o.ad_campaign_id, o])), [ops.data]);
+  const launch = useRpc(async (id: string) => unwrap(await supabase.rpc("sysadmin_launch_ad_campaign", { p_id: id })), {
+    invalidate: [KEY, OPS],
+    success: "Launching on Meta. It goes into Meta's ad review in a minute.",
   });
 
   const rows = useMemo(() => {
@@ -95,7 +120,18 @@ export function AdsView() {
         title="Ads"
         description="Click to WhatsApp campaigns across manufacturers: spend, conversations and results. Counts only; buyers stay with each manufacturer."
         actions={
-          tenant ? (
+          <>
+            <Button asChild variant="outline">
+              <Link href="/system/ads/templates">
+                <LayoutTemplate aria-hidden /> Templates
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link href="/system/ads/new">
+                <Plus aria-hidden /> New campaign
+              </Link>
+            </Button>
+          {tenant ? (
             <ConfirmDialog
               trigger={
                 <Button variant="outline">
@@ -108,7 +144,8 @@ export function AdsView() {
               variant="danger"
               onConfirm={() => pauseAll.mutateAsync(tenant)}
             />
-          ) : null
+          ) : null}
+          </>
         }
       />
 
@@ -150,6 +187,7 @@ export function AdsView() {
               <TR>
                 <TH>Campaign</TH>
                 <TH>Status</TH>
+                <TH>Meta</TH>
                 <TH className="text-right">Daily budget</TH>
                 <TH className="text-right">Today</TH>
                 <TH className="text-right">7 days</TH>
@@ -173,6 +211,9 @@ export function AdsView() {
                     </div>
                   </TD>
                   <TD><AdStatusBadge status={r.status} /></TD>
+                  <TD className="text-xs">
+                    <MetaCell op={opsById.get(r.ad_campaign_id)} status={r.status} />
+                  </TD>
                   <TD className="text-right tabular">{formatINR(r.daily_budget_paise, { whole: true })}</TD>
                   <TD className="text-right tabular">{formatINR(r.spend_today_paise, { whole: true })}</TD>
                   <TD className="text-right tabular">{formatINR(r.spend_7d_paise, { whole: true })}</TD>
@@ -183,9 +224,24 @@ export function AdsView() {
                   <TD className="text-right tabular">{formatNumber(r.orders)}</TD>
                   <TD className="text-right tabular">{formatINRCompact(r.revenue_paise)}</TD>
                   <TD className="text-right">
-                    <Button size="sm" variant="outline" onClick={() => setMapping(r)}>
-                      Map ad
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      {r.status === "approved" && !opsById.get(r.ad_campaign_id)?.meta_campaign_id && (
+                        <ConfirmDialog
+                          trigger={
+                            <Button size="sm" loading={launch.isPending && launch.variables === r.ad_campaign_id}>
+                              <Rocket aria-hidden /> Launch
+                            </Button>
+                          }
+                          title={`Launch ${r.name}?`}
+                          description={`Creates the campaign on ${r.manufacturer_name}'s ad account at ${formatINR(r.daily_budget_paise, { whole: true })} a day. Spend starts once Meta approves the ads.`}
+                          confirmLabel="Launch"
+                          onConfirm={() => launch.mutateAsync(r.ad_campaign_id)}
+                        />
+                      )}
+                      <Button size="sm" variant="outline" onClick={() => setMapping(r)}>
+                        Map ad
+                      </Button>
+                    </div>
                   </TD>
                 </TR>
               ))}
@@ -280,5 +336,23 @@ function MapAdDialog({ row, onClose }: { row: OverviewRow | null; onClose: () =>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Where the campaign stands on Meta: not launched, launching, in review, or a sync error. */
+function MetaCell({ op, status }: { op?: Ops; status: string }) {
+  if (!op) return <span className="text-muted-foreground">–</span>;
+  return (
+    <div className="grid gap-1">
+      {op.meta_campaign_id ? (
+        <MetaReviewBadge status={op.meta_review_status} />
+      ) : op.launch_requested_at ? (
+        <span className="text-muted-foreground">Launching…</span>
+      ) : (
+        <span className="text-muted-foreground">{status === "approved" ? "Ready to launch" : "Not on Meta"}</span>
+      )}
+      {op.meta_campaign_id && <span className="text-muted-foreground">{op.ads} ad{op.ads === 1 ? "" : "s"}{op.meta_sync_pending ? " · syncing" : ""}</span>}
+      {op.meta_sync_error && <span className="max-w-48 text-danger" title={op.meta_sync_error}>{op.meta_sync_error.slice(0, 80)}</span>}
+    </div>
   );
 }

@@ -13,7 +13,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
-import { formatDateTime, titleCase } from "@/lib/format";
+import { formatDateTime, formatINR, timeAgo, titleCase } from "@/lib/format";
 import { useRpc } from "@/hooks/use-rpc";
 
 const KEY = qk.system("meta-assets");
@@ -30,6 +30,12 @@ type AssetRow = {
   business_verification: string;
   status: string;
   last_checked_at: string | null;
+  health: { ok?: boolean; checks?: { key: string; ok: boolean; detail: string }[] } | null;
+  amount_spent_paise: number | null;
+  spend_cap_paise: number | null;
+  spend_cap_synced_at: string | null;
+  insights_synced_at: string | null;
+  sync_error: string | null;
 };
 
 const STATUS_TONE: Record<string, BadgeTone> = { connected: "success", pending: "warning", error: "danger" };
@@ -50,7 +56,12 @@ export function MetaView() {
   const [editing, setEditing] = useState<AssetRow | null>(null);
   const list = useQuery({
     queryKey: KEY,
-    queryFn: async () => (unwrap(await supabase.rpc("sysadmin_meta_assets")) ?? []) as AssetRow[],
+    refetchInterval: 15_000,
+    queryFn: async () => (unwrap(await supabase.rpc("sysadmin_meta_assets")) ?? []) as unknown as AssetRow[],
+  });
+  const check = useRpc(async (mid: string) => unwrap(await supabase.rpc("sysadmin_check_meta_assets", { p_manufacturer: mid })), {
+    invalidate: [KEY],
+    success: "Checking with Meta. The result appears here in a few seconds.",
   });
 
   return (
@@ -77,6 +88,7 @@ export function MetaView() {
                 <TH>Dataset</TH>
                 <TH>Business verification</TH>
                 <TH>Status</TH>
+                <TH>Spend sync</TH>
                 <TH><span className="sr-only">Actions</span></TH>
               </TR>
             </THead>
@@ -110,11 +122,38 @@ export function MetaView() {
                     <TD>
                       <Badge tone={STATUS_TONE[a.status] ?? "neutral"}>{titleCase(a.status)}</Badge>
                       {a.last_checked_at && <div className="mt-1 text-[11px] text-muted-foreground">Checked {formatDateTime(a.last_checked_at)}</div>}
+                      {(a.health?.checks ?? []).filter((c) => !c.ok).map((c) => (
+                        <div key={c.key} className="mt-1 max-w-56 text-[11px] text-danger">{c.detail}</div>
+                      ))}
+                    </TD>
+                    <TD className="text-xs">
+                      {a.insights_synced_at ? (
+                        <>
+                          <div>Synced {timeAgo(a.insights_synced_at)}</div>
+                          <div className="text-muted-foreground">
+                            Spent {formatINR(a.amount_spent_paise ?? 0, { whole: true })} · cap {a.spend_cap_paise ? formatINR(a.spend_cap_paise, { whole: true }) : "none"}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">Not synced yet</span>
+                      )}
+                      {a.sync_error && <div className="mt-1 max-w-56 text-[11px] text-danger" title={a.sync_error}>{a.sync_error.slice(0, 90)}</div>}
                     </TD>
                     <TD className="text-right">
-                      <Button size="sm" variant="outline" onClick={() => setEditing(a)}>
-                        Edit
-                      </Button>
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!a.ad_account_id}
+                          loading={check.isPending && check.variables === a.manufacturer_id}
+                          onClick={() => check.mutate(a.manufacturer_id)}
+                        >
+                          Check
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditing(a)}>
+                          Edit
+                        </Button>
+                      </div>
                     </TD>
                   </TR>
                 );
@@ -124,8 +163,8 @@ export function MetaView() {
         </Card>
       )}
       <p className="text-xs text-muted-foreground">
-        The WhatsApp number is connected from Tenants. Business verification and status are set by hand until the health check runs against
-        the Marketing API.
+        The WhatsApp number is connected from Tenants. Check asks Meta whether the ad account is active, in INR and on Indian time, and
+        whether the Page is reachable. The spend cap is reset by the spend sync so Meta never spends more than the wallet holds.
       </p>
       <AssetsDialog row={editing} onClose={() => setEditing(null)} />
     </div>

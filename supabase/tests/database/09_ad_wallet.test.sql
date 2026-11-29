@@ -138,7 +138,8 @@ select is((wallet_top_up('11111111-1111-4111-8111-111111111111', 5000000, 'UTR2'
            ->> 'arrears_settled_paise')::bigint, 1317448::bigint, 'a top up pays the arrears first');
 select is((select balance_paise || '/' || arrears_paise from ad_wallets
            where manufacturer_id = '11111111-1111-4111-8111-111111111111'), '3682552/0', 'and the rest is balance');
-select is((select status from ad_campaigns where id = (select v from k where key = 'c1')), 'active',
+-- Not launched on Meta yet, so it resumes as approved (it would be active once on Meta).
+select is((select status from ad_campaigns where id = (select v from k where key = 'c1')), 'approved',
   'the paused campaign resumes');
 
 -- ---------------------------------------------------------------------------

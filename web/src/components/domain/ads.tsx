@@ -166,3 +166,68 @@ export function parseRupees(v: string, { allowNegative = false } = {}): number {
 export function costPer(spendPaise: number, count: number): string {
   return count > 0 ? formatINR(Math.round(spendPaise / count), { whole: true }) : "–";
 }
+
+/** How the ad looks in the feed and the message WhatsApp fills in for the buyer. */
+export function AdPreview({
+  headline,
+  body,
+  prefilledText,
+  imageUrl,
+  consentPhrase,
+}: {
+  headline: string;
+  body: string;
+  prefilledText: string;
+  imageUrl?: string | null;
+  /** Highlighted in the message, so reviewers see the line that opts buyers in. */
+  consentPhrase?: string | null;
+}) {
+  const at = consentPhrase ? prefilledText.toLowerCase().indexOf(consentPhrase.toLowerCase()) : -1;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="overflow-hidden rounded-lg border border-border bg-surface">
+        <p className="px-3 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Ad · Facebook and Instagram</p>
+        <p className="px-3 pt-2 text-sm">{body}</p>
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- short lived signed URL
+          <img src={imageUrl} alt="Ad creative" className="mt-2 aspect-square w-full object-cover" />
+        ) : (
+          <div className="mt-2 grid aspect-[2/1] place-items-center bg-surface-muted text-xs text-muted-foreground">No image yet</div>
+        )}
+        <div className="flex items-center justify-between gap-2 p-3">
+          <p className="font-semibold leading-snug">{headline}</p>
+          <span className="shrink-0 rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white">Send WhatsApp message</span>
+        </div>
+      </div>
+      <div className="rounded-lg border border-border bg-[#e7ddd3] p-3 dark:bg-[#1f2c33]">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-[#54656f] dark:text-[#aebac1]">Message the buyer sends</p>
+        <div className="mt-2 ml-auto max-w-[90%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-3 py-2 text-sm text-[#111b21] shadow-sm dark:bg-[#005c4b] dark:text-[#e9edef]">
+          {at >= 0 && consentPhrase ? (
+            <>
+              {prefilledText.slice(0, at)}
+              <mark className="rounded bg-[#ffe08a] px-0.5 text-inherit dark:bg-[#8a6d00]">{prefilledText.slice(at, at + consentPhrase.length)}</mark>
+              {prefilledText.slice(at + consentPhrase.length)}
+            </>
+          ) : (
+            prefilledText
+          )}
+        </div>
+        <p className="mt-2 text-[11px] text-[#54656f] dark:text-[#aebac1]">
+          Buyers who keep the request for rates and offers are opted in to offers. The agent replies to everyone.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const REVIEW: Record<string, { tone: BadgeTone; label: string }> = {
+  in_review: { tone: "warning", label: "In Meta review" },
+  approved: { tone: "success", label: "Approved by Meta" },
+  with_issues: { tone: "warning", label: "Some ads rejected" },
+  rejected: { tone: "danger", label: "Rejected by Meta" },
+};
+
+export function MetaReviewBadge({ status }: { status: string | null | undefined }) {
+  if (!status || !REVIEW[status]) return null;
+  return <Badge tone={REVIEW[status].tone}>{REVIEW[status].label}</Badge>;
+}

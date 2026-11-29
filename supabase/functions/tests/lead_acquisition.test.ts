@@ -1,7 +1,7 @@
-import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
+import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
 import { buildMetaInboundPayload, parseMetaInbound, parseReferral } from "../_shared/channel/meta_format.ts";
 import { budgetShortfall, chargesFor, revisionDelta, spendCapFor } from "../_shared/ads/money.ts";
-import { AdsProviderError, getAdsProvider, SandboxAds } from "../_shared/ads/provider.ts";
+import { AdsProviderError, getAdsProvider, SandboxAds, tokenFromRef } from "../_shared/ads/provider.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (f: string) => Deno.readTextFileSync(new URL(f, dir)).replace(/\r\n/g, "\n");
@@ -87,12 +87,20 @@ Deno.test("budget guard needs 1.75 days of budgets above the threshold", () => {
 // ---------------------------------------------------------------------------
 // Sandbox ads provider
 // ---------------------------------------------------------------------------
+const SPEC = {
+  adCampaignId: "6f1c2a8e-0000-4000-8000-000000000001", adAccountId: "act_1", pageId: "P", whatsappDisplayNumber: null,
+  name: "Bhopal", city: "Bhopal", latitude: 23.2599, longitude: 77.4126, radiusKm: 15, dailyBudgetPaise: 100_000,
+  startsOn: "2026-12-01", endsOn: null, headline: "h", body: "b", imageHashes: [], prefilledText: "Hi, send me rates and offers",
+};
+
 Deno.test("sandbox insights are deterministic and within 60-120% of budget", async () => {
   const ads = new SandboxAds();
   const days = ["2026-11-20", "2026-11-21", "2026-11-22"];
-  const a = await ads.campaignInsights("sbx-cmp-1", 100_000, days);
-  const b = await ads.campaignInsights("sbx-cmp-1", 100_000, days);
+  const refs = [{ metaCampaignId: "sbx-cmp-1", dailyBudgetPaise: 100_000 }];
+  const a = await ads.insights("act_1", refs, days);
+  const b = await ads.insights("act_1", refs, days);
   assertEquals(a, b);
+  assertEquals(a.length, 3);
   for (const d of a) {
     assert(d.spendPaise >= 60_000 && d.spendPaise <= 120_000, `spend ${d.spendPaise}`);
     const perAd = Object.values(d.perAd);
@@ -101,28 +109,35 @@ Deno.test("sandbox insights are deterministic and within 60-120% of budget", asy
   }
 });
 
-Deno.test("sandbox creates a campaign with two ads and records calls", async () => {
+Deno.test("sandbox creates a campaign whose ad ids match its insights", async () => {
   const ads = new SandboxAds();
-  const created = await ads.createCampaign({
-    adCampaignId: "6f1c2a8e-0000-4000-8000-000000000001", adAccountId: "act_1", pageId: "P", whatsappPhoneNumberId: "W",
-    name: "Bhopal", city: "Bhopal", radiusKm: 15, dailyBudgetPaise: 100_000, startsOn: "2026-12-01", endsOn: null,
-    headline: "h", body: "b", imagePaths: [], prefilledText: "Hi",
-  });
+  const created = await ads.createCampaign(SPEC);
   assertEquals(created.ads.length, 2);
+  const [day] = await ads.insights("act_1", [{ metaCampaignId: created.metaCampaignId, dailyBudgetPaise: 100_000 }], ["2026-12-02"]);
+  assertEquals(Object.keys(day.perAd).sort(), created.ads.map((x) => x.metaAdId).sort());
   await ads.setSpendCap("act_1", 900_000);
   assertEquals(ads.spendCapOf("act_1"), 900_000);
+  assertEquals((await ads.account("act_1")).spendCapPaise, 900_000);
   assertEquals(ads.calls.map((c) => c.op), ["createCampaign", "setSpendCap"]);
 });
 
-Deno.test("the Marketing API provider is not available before phase 2", () => {
+Deno.test("the provider follows META_ADS_PROVIDER and only reads META_* token secrets", async () => {
   const prev = Deno.env.get("META_ADS_PROVIDER");
+  const prevToken = Deno.env.get("META_SYSTEM_USER_TOKEN");
   try {
-    Deno.env.set("META_ADS_PROVIDER", "meta");
-    assertThrows(() => getAdsProvider(), AdsProviderError);
     Deno.env.set("META_ADS_PROVIDER", "sandbox");
-    assertEquals(getAdsProvider().name, "sandbox");
+    assertEquals((await getAdsProvider()).name, "sandbox");
+    Deno.env.set("META_ADS_PROVIDER", "meta");
+    Deno.env.delete("META_SYSTEM_USER_TOKEN");
+    await assertRejects(() => getAdsProvider(), AdsProviderError, "not set");
+    Deno.env.set("META_SYSTEM_USER_TOKEN", "test-token");
+    assertEquals((await getAdsProvider()).name, "meta");
+    assertThrows(() => tokenFromRef("SUPABASE_SERVICE_ROLE_KEY"), AdsProviderError, "not allowed");
+    assertThrows(() => tokenFromRef("WORKER_SECRET"), AdsProviderError, "not allowed");
   } finally {
     if (prev === undefined) Deno.env.delete("META_ADS_PROVIDER");
     else Deno.env.set("META_ADS_PROVIDER", prev);
+    if (prevToken === undefined) Deno.env.delete("META_SYSTEM_USER_TOKEN");
+    else Deno.env.set("META_SYSTEM_USER_TOKEN", prevToken);
   }
 });

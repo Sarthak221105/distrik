@@ -21,11 +21,16 @@ export type Database = {
           ends_on: string | null
           id: string
           language: string
+          latitude: number | null
+          launch_requested_at: string | null
+          longitude: number | null
           manufacturer_id: string
           meta_adset_id: string | null
           meta_campaign_id: string | null
           meta_review_status: string | null
+          meta_sync_error: string | null
           meta_sync_pending: boolean
+          meta_synced_at: string | null
           name: string
           proposed_by: string | null
           radius_km: number
@@ -46,11 +51,16 @@ export type Database = {
           ends_on?: string | null
           id?: string
           language?: string
+          latitude?: number | null
+          launch_requested_at?: string | null
+          longitude?: number | null
           manufacturer_id: string
           meta_adset_id?: string | null
           meta_campaign_id?: string | null
           meta_review_status?: string | null
+          meta_sync_error?: string | null
           meta_sync_pending?: boolean
+          meta_synced_at?: string | null
           name: string
           proposed_by?: string | null
           radius_km?: number
@@ -71,11 +81,16 @@ export type Database = {
           ends_on?: string | null
           id?: string
           language?: string
+          latitude?: number | null
+          launch_requested_at?: string | null
+          longitude?: number | null
           manufacturer_id?: string
           meta_adset_id?: string | null
           meta_campaign_id?: string | null
           meta_review_status?: string | null
+          meta_sync_error?: string | null
           meta_sync_pending?: boolean
+          meta_synced_at?: string | null
           name?: string
           proposed_by?: string | null
           radius_km?: number
@@ -2015,39 +2030,54 @@ export type Database = {
       meta_assets: {
         Row: {
           ad_account_id: string | null
+          amount_spent_paise: number | null
           business_verification: string
           dataset_id: string | null
           health: Json
+          insights_synced_at: string | null
           last_checked_at: string | null
           manufacturer_id: string
           page_id: string | null
+          spend_cap_paise: number | null
+          spend_cap_synced_at: string | null
           status: string
+          sync_error: string | null
           token_ref: string
           updated_at: string
           waba_id: string | null
         }
         Insert: {
           ad_account_id?: string | null
+          amount_spent_paise?: number | null
           business_verification?: string
           dataset_id?: string | null
           health?: Json
+          insights_synced_at?: string | null
           last_checked_at?: string | null
           manufacturer_id: string
           page_id?: string | null
+          spend_cap_paise?: number | null
+          spend_cap_synced_at?: string | null
           status?: string
+          sync_error?: string | null
           token_ref?: string
           updated_at?: string
           waba_id?: string | null
         }
         Update: {
           ad_account_id?: string | null
+          amount_spent_paise?: number | null
           business_verification?: string
           dataset_id?: string | null
           health?: Json
+          insights_synced_at?: string | null
           last_checked_at?: string | null
           manufacturer_id?: string
           page_id?: string | null
+          spend_cap_paise?: number | null
+          spend_cap_synced_at?: string | null
           status?: string
+          sync_error?: string | null
           token_ref?: string
           updated_at?: string
           waba_id?: string | null
@@ -4218,6 +4248,47 @@ export type Database = {
         Args: { p_extra_daily_paise: number; p_manufacturer: string }
         Returns: undefined
       }
+      ad_op_created: {
+        Args: {
+          p_ad_campaign: string
+          p_ads: Json
+          p_meta_adset_id: string
+          p_meta_campaign_id: string
+        }
+        Returns: undefined
+      }
+      ad_op_done: {
+        Args: {
+          p_ad_campaign: string
+          p_applied: string
+          p_seen_updated_at: string
+        }
+        Returns: string
+      }
+      ad_op_failed: {
+        Args: { p_ad_campaign: string; p_error: string; p_final?: boolean }
+        Returns: undefined
+      }
+      ad_op_load: { Args: { p_ad_campaign: string }; Returns: Json }
+      ad_op_review: {
+        Args: { p_ad_campaign: string; p_reason?: string; p_review: string }
+        Returns: undefined
+      }
+      ad_record_account_sync: {
+        Args: {
+          p_amount_spent_paise?: number
+          p_error?: string
+          p_health?: Json
+          p_manufacturer: string
+          p_spend_cap_paise?: number
+        }
+        Returns: undefined
+      }
+      ad_spend_cap_target: {
+        Args: { p_amount_spent_paise: number; p_manufacturer: string }
+        Returns: number
+      }
+      ad_sync_targets: { Args: { p_manufacturer: string }; Returns: Json }
       ads_overview: {
         Args: never
         Returns: {
@@ -4230,6 +4301,7 @@ export type Database = {
           daily_budget_paise: number
           ends_on: string
           headline: string
+          image_paths: string[]
           language: string
           leads: number
           meta_review_status: string
@@ -4398,6 +4470,8 @@ export type Database = {
         Returns: Json
       }
       dismiss_reorder: { Args: { p_id: string }; Returns: undefined }
+      end_finished_ad_campaigns: { Args: never; Returns: number }
+      enqueue_ad_sync: { Args: { p_days?: number }; Returns: number }
       enqueue_ai_turn: {
         Args: {
           p_context?: Json
@@ -4835,6 +4909,19 @@ export type Database = {
         }
         Returns: Json
       }
+      sysadmin_ad_campaign_ops: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          ads: number
+          launch_requested_at: string
+          meta_campaign_id: string
+          meta_review_status: string
+          meta_sync_error: string
+          meta_sync_pending: boolean
+          meta_synced_at: string
+        }[]
+      }
       sysadmin_ad_templates: {
         Args: never
         Returns: {
@@ -4884,6 +4971,10 @@ export type Database = {
           status: string
         }[]
       }
+      sysadmin_check_meta_assets: {
+        Args: { p_manufacturer: string }
+        Returns: Json
+      }
       sysadmin_connect_whatsapp: {
         Args: {
           p_display_number?: string
@@ -4903,6 +4994,7 @@ export type Database = {
           read_ct: number
         }[]
       }
+      sysadmin_launch_ad_campaign: { Args: { p_id: string }; Returns: Json }
       sysadmin_map_ad: {
         Args: {
           p_ad_campaign: string
@@ -4916,14 +5008,19 @@ export type Database = {
         Args: never
         Returns: {
           ad_account_id: string
+          amount_spent_paise: number
           business_verification: string
           dataset_id: string
           health: Json
+          insights_synced_at: string
           last_checked_at: string
           manufacturer_id: string
           manufacturer_name: string
           page_id: string
+          spend_cap_paise: number
+          spend_cap_synced_at: string
           status: string
+          sync_error: string
           waba_id: string
           whatsapp_display_number: string
           whatsapp_phone_number_id: string
@@ -4960,6 +5057,10 @@ export type Database = {
         Args: { p_msg_id: number; p_queue: string }
         Returns: number
       }
+      sysadmin_set_ad_location: {
+        Args: { p_id: string; p_latitude: number; p_longitude: number }
+        Returns: undefined
+      }
       sysadmin_set_meta_assets: {
         Args: { p_assets: Json; p_manufacturer: string }
         Returns: Json
@@ -4988,6 +5089,15 @@ export type Database = {
           records_30d: number
           terms_note: string
           yield_pct: number
+        }[]
+      }
+      sysadmin_tenant_products: {
+        Args: { p_manufacturer: string }
+        Returns: {
+          category: string
+          id: string
+          name: string
+          sku: string
         }[]
       }
       sysadmin_tenants: {
