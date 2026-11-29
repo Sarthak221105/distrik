@@ -1,0 +1,284 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Megaphone, PauseCircle } from "lucide-react";
+import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
+import { KpiCard } from "@/components/domain/kpi-card";
+import { ConfirmDialog } from "@/components/domain/confirm-dialog";
+import { AdStatusBadge, costPer } from "@/components/domain/ads";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Field, Input, NativeSelect } from "@/components/ui/input";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { ManufacturerSelect } from "@/components/system/admin-utils";
+import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { unwrap } from "@/lib/errors";
+import { qk } from "@/lib/query-keys";
+import { formatDate, formatINR, formatINRCompact, formatNumber } from "@/lib/format";
+import { useRpc } from "@/hooks/use-rpc";
+
+const KEY = qk.system("ads-overview");
+
+type OverviewRow = {
+  ad_campaign_id: string;
+  manufacturer_id: string;
+  manufacturer_name: string;
+  name: string;
+  city: string;
+  status: string;
+  daily_budget_paise: number;
+  starts_on: string;
+  ends_on: string | null;
+  spend_today_paise: number;
+  spend_7d_paise: number;
+  spend_30d_paise: number;
+  conversations_30d: number;
+  leads: number;
+  qualified: number;
+  orders: number;
+  revenue_paise: number;
+};
+
+const STATUS_FILTERS: { value: string; label: string; match: (s: string) => boolean }[] = [
+  { value: "", label: "All statuses", match: () => true },
+  { value: "running", label: "Running", match: (s) => s === "active" || s === "approved" },
+  { value: "waiting", label: "Awaiting approval", match: (s) => s === "pending_approval" },
+  { value: "paused", label: "Paused", match: (s) => s === "paused" || s === "paused_low_balance" },
+  { value: "closed", label: "Ended or rejected", match: (s) => ["ended", "rejected", "rejected_by_meta"].includes(s) },
+];
+
+export function AdsView() {
+  const supabase = getSupabaseBrowser();
+  const [tenant, setTenant] = useState("");
+  const [status, setStatus] = useState("");
+  const [mapping, setMapping] = useState<OverviewRow | null>(null);
+
+  const list = useQuery({
+    queryKey: KEY,
+    // Configuration, money and counts only: no buyer is visible here.
+    queryFn: async () => (unwrap(await supabase.rpc("sysadmin_ads_overview")) ?? []) as OverviewRow[],
+  });
+
+  const rows = useMemo(() => {
+    const f = STATUS_FILTERS.find((x) => x.value === status) ?? STATUS_FILTERS[0];
+    return (list.data ?? []).filter((r) => (!tenant || r.manufacturer_id === tenant) && f.match(r.status));
+  }, [list.data, tenant, status]);
+
+  const totals = useMemo(
+    () =>
+      rows.reduce(
+        (t, r) => ({
+          today: t.today + r.spend_today_paise,
+          d30: t.d30 + r.spend_30d_paise,
+          conversations: t.conversations + r.conversations_30d,
+          leads: t.leads + r.leads,
+          qualified: t.qualified + r.qualified,
+          orders: t.orders + r.orders,
+          revenue: t.revenue + r.revenue_paise,
+        }),
+        { today: 0, d30: 0, conversations: 0, leads: 0, qualified: 0, orders: 0, revenue: 0 },
+      ),
+    [rows],
+  );
+
+  const pauseAll = useRpc(
+    async (mid: string) => unwrap(await supabase.rpc("pause_all_ads", { p_manufacturer: mid, p_reason: "Paused from the system console" })),
+    { invalidate: [KEY], success: (n) => `${n} campaign${n === 1 ? "" : "s"} paused` },
+  );
+  const tenantName = (list.data ?? []).find((r) => r.manufacturer_id === tenant)?.manufacturer_name;
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title="Ads"
+        description="Click to WhatsApp campaigns across manufacturers: spend, conversations and results. Counts only; buyers stay with each manufacturer."
+        actions={
+          tenant ? (
+            <ConfirmDialog
+              trigger={
+                <Button variant="outline">
+                  <PauseCircle aria-hidden /> Pause all for {tenantName ?? "tenant"}
+                </Button>
+              }
+              title="Pause all ads?"
+              description={`Every running or approved campaign of ${tenantName ?? "this tenant"} is paused. The manufacturer can resume them.`}
+              confirmLabel="Pause all"
+              variant="danger"
+              onConfirm={() => pauseAll.mutateAsync(tenant)}
+            />
+          ) : null
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <KpiCard label="Spend today" value={formatINRCompact(totals.today)} />
+        <KpiCard label="Spend, 30 days" value={formatINRCompact(totals.d30)} hint={`${costPer(totals.d30, totals.conversations)} per conversation`} />
+        <KpiCard label="Conversations, 30 days" value={formatNumber(totals.conversations)} />
+        <KpiCard label="Leads · qualified" value={`${formatNumber(totals.leads)} · ${formatNumber(totals.qualified)}`} />
+        <KpiCard label="Orders" value={formatNumber(totals.orders)} hint={`${formatINRCompact(totals.revenue)} revenue`} />
+      </div>
+
+      <div className="flex flex-wrap gap-3">
+        <ManufacturerSelect id="ads-tenant" value={tenant} onChange={setTenant} className="w-56" />
+        <NativeSelect id="ads-status" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="w-48">
+          {STATUS_FILTERS.map((f) => (
+            <option key={f.value} value={f.value}>{f.label}</option>
+          ))}
+        </NativeSelect>
+      </div>
+
+      {list.isLoading ? (
+        <LoadingSkeleton variant="table" />
+      ) : list.error ? (
+        <ErrorState error={list.error} onRetry={() => list.refetch()} />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          icon={<Megaphone aria-hidden />}
+          title={(list.data ?? []).length ? "No campaigns match" : "No ad campaigns yet"}
+          description={
+            (list.data ?? []).length
+              ? "Change the filters to see more."
+              : "Set up a manufacturer's Page and ad account in Meta assets, fund the wallet, then propose a campaign."
+          }
+        />
+      ) : (
+        <Card>
+          <Table>
+            <THead>
+              <TR>
+                <TH>Campaign</TH>
+                <TH>Status</TH>
+                <TH className="text-right">Daily budget</TH>
+                <TH className="text-right">Today</TH>
+                <TH className="text-right">7 days</TH>
+                <TH className="text-right">30 days</TH>
+                <TH className="text-right">Conversations</TH>
+                <TH className="text-right">Leads</TH>
+                <TH className="text-right">Qualified</TH>
+                <TH className="text-right">Orders</TH>
+                <TH className="text-right">Revenue</TH>
+                <TH><span className="sr-only">Actions</span></TH>
+              </TR>
+            </THead>
+            <TBody>
+              {rows.map((r) => (
+                <TR key={r.ad_campaign_id}>
+                  <TD>
+                    <div className="font-medium">{r.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {r.manufacturer_name} · {r.city} · from {formatDate(r.starts_on)}
+                      {r.ends_on ? ` to ${formatDate(r.ends_on)}` : ""}
+                    </div>
+                  </TD>
+                  <TD><AdStatusBadge status={r.status} /></TD>
+                  <TD className="text-right tabular">{formatINR(r.daily_budget_paise, { whole: true })}</TD>
+                  <TD className="text-right tabular">{formatINR(r.spend_today_paise, { whole: true })}</TD>
+                  <TD className="text-right tabular">{formatINR(r.spend_7d_paise, { whole: true })}</TD>
+                  <TD className="text-right tabular">{formatINR(r.spend_30d_paise, { whole: true })}</TD>
+                  <TD className="text-right tabular">{formatNumber(r.conversations_30d)}</TD>
+                  <TD className="text-right tabular">{formatNumber(r.leads)}</TD>
+                  <TD className="text-right tabular">{formatNumber(r.qualified)}</TD>
+                  <TD className="text-right tabular">{formatNumber(r.orders)}</TD>
+                  <TD className="text-right tabular">{formatINRCompact(r.revenue_paise)}</TD>
+                  <TD className="text-right">
+                    <Button size="sm" variant="outline" onClick={() => setMapping(r)}>
+                      Map ad
+                    </Button>
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        </Card>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Spend columns are Meta&apos;s figures before the management fee and GST. Conversations are the last 30 days; leads, orders and revenue
+        count every lead the campaign brought.
+      </p>
+      <MapAdDialog row={mapping} onClose={() => setMapping(null)} />
+    </div>
+  );
+}
+
+/** Links a Meta ad id to a campaign so arriving buyers are attributed to it. */
+function MapAdDialog({ row, onClose }: { row: OverviewRow | null; onClose: () => void }) {
+  const supabase = getSupabaseBrowser();
+  const [adId, setAdId] = useState("");
+  const [adsetId, setAdsetId] = useState("");
+  const [label, setLabel] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const reset = () => {
+    setAdId("");
+    setAdsetId("");
+    setLabel("");
+    setErrors({});
+  };
+  const map = useRpc(
+    async (id: string) =>
+      unwrap(
+        await supabase.rpc("sysadmin_map_ad", {
+          p_ad_campaign: id,
+          p_meta_ad_id: adId.trim(),
+          p_meta_adset_id: adsetId.trim() || undefined,
+          p_label: label.trim() || undefined,
+        }),
+      ),
+    {
+      invalidate: [KEY],
+      success: "Ad mapped",
+      onSuccess: () => {
+        reset();
+        onClose();
+      },
+      onError: (e) => e.field && setErrors({ [e.field]: e.message }),
+    },
+  );
+  return (
+    <Dialog
+      open={!!row}
+      onOpenChange={(o) => {
+        if (!o) {
+          reset();
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        title="Map a Meta ad"
+        description={row ? `Buyers who message from this ad are attributed to ${row.name}. Use it for ads built in Ads Manager.` : undefined}
+      >
+        {row && (
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!/^\d{6,25}$/.test(adId.trim())) return setErrors({ meta_ad_id: "Enter the numeric ad id from Ads Manager" });
+              setErrors({});
+              map.mutate(row.ad_campaign_id);
+            }}
+          >
+            <Field label="Meta ad id" htmlFor="map-ad" error={errors.meta_ad_id}>
+              <Input id="map-ad" inputMode="numeric" className="font-mono" value={adId} onChange={(e) => setAdId(e.target.value)} aria-invalid={!!errors.meta_ad_id} />
+            </Field>
+            <Field label="Ad set id" htmlFor="map-adset" hint="Optional">
+              <Input id="map-adset" inputMode="numeric" className="font-mono" value={adsetId} onChange={(e) => setAdsetId(e.target.value)} />
+            </Field>
+            <Field label="Label" htmlFor="map-label" hint="Optional, for example “Hindi creative B”">
+              <Input id="map-label" value={label} onChange={(e) => setLabel(e.target.value)} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={map.isPending}>
+                Map ad
+              </Button>
+            </div>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

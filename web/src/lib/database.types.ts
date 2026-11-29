@@ -7,33 +7,489 @@ export type Json =
   | Json[]
 
 export type Database = {
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
-  }
   public: {
     Tables: {
+      ad_campaigns: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          campaign_id: string
+          city: string
+          created_at: string
+          creative_overrides: Json
+          daily_budget_paise: number
+          ends_on: string | null
+          id: string
+          language: string
+          manufacturer_id: string
+          meta_adset_id: string | null
+          meta_campaign_id: string | null
+          meta_review_status: string | null
+          meta_sync_pending: boolean
+          name: string
+          proposed_by: string | null
+          radius_km: number
+          rejection_reason: string | null
+          starts_on: string
+          status: string
+          template_id: string
+          updated_at: string
+        }
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          campaign_id: string
+          city: string
+          created_at?: string
+          creative_overrides?: Json
+          daily_budget_paise: number
+          ends_on?: string | null
+          id?: string
+          language?: string
+          manufacturer_id: string
+          meta_adset_id?: string | null
+          meta_campaign_id?: string | null
+          meta_review_status?: string | null
+          meta_sync_pending?: boolean
+          name: string
+          proposed_by?: string | null
+          radius_km?: number
+          rejection_reason?: string | null
+          starts_on?: string
+          status?: string
+          template_id: string
+          updated_at?: string
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          campaign_id?: string
+          city?: string
+          created_at?: string
+          creative_overrides?: Json
+          daily_budget_paise?: number
+          ends_on?: string | null
+          id?: string
+          language?: string
+          manufacturer_id?: string
+          meta_adset_id?: string | null
+          meta_campaign_id?: string | null
+          meta_review_status?: string | null
+          meta_sync_pending?: boolean
+          name?: string
+          proposed_by?: string | null
+          radius_km?: number
+          rejection_reason?: string | null
+          starts_on?: string
+          status?: string
+          template_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_campaigns_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_campaigns_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_campaigns_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "ad_campaigns_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "ad_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ad_change_requests: {
+        Row: {
+          ad_campaign_id: string
+          changes: Json
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          decision_note: string | null
+          id: string
+          manufacturer_id: string
+          proposed_by: string | null
+          reason: string | null
+          status: string
+        }
+        Insert: {
+          ad_campaign_id: string
+          changes: Json
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          manufacturer_id: string
+          proposed_by?: string | null
+          reason?: string | null
+          status?: string
+        }
+        Update: {
+          ad_campaign_id?: string
+          changes?: Json
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_note?: string | null
+          id?: string
+          manufacturer_id?: string
+          proposed_by?: string | null
+          reason?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_change_requests_ad_campaign_id_fkey"
+            columns: ["ad_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_change_requests_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_change_requests_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      ad_mappings: {
+        Row: {
+          ad_campaign_id: string
+          created_at: string
+          label: string | null
+          manufacturer_id: string
+          meta_ad_id: string
+          meta_adset_id: string | null
+        }
+        Insert: {
+          ad_campaign_id: string
+          created_at?: string
+          label?: string | null
+          manufacturer_id: string
+          meta_ad_id: string
+          meta_adset_id?: string | null
+        }
+        Update: {
+          ad_campaign_id?: string
+          created_at?: string
+          label?: string | null
+          manufacturer_id?: string
+          meta_ad_id?: string
+          meta_adset_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_mappings_ad_campaign_id_fkey"
+            columns: ["ad_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_mappings_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_mappings_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      ad_spend_daily: {
+        Row: {
+          ad_campaign_id: string
+          clicks: number
+          conversations_started: number
+          day: string
+          debited_paise: number
+          id: string
+          impressions: number
+          manufacturer_id: string
+          per_ad: Json
+          spend_paise: number
+          synced_at: string
+        }
+        Insert: {
+          ad_campaign_id: string
+          clicks?: number
+          conversations_started?: number
+          day: string
+          debited_paise?: number
+          id?: string
+          impressions?: number
+          manufacturer_id: string
+          per_ad?: Json
+          spend_paise?: number
+          synced_at?: string
+        }
+        Update: {
+          ad_campaign_id?: string
+          clicks?: number
+          conversations_started?: number
+          day?: string
+          debited_paise?: number
+          id?: string
+          impressions?: number
+          manufacturer_id?: string
+          per_ad?: Json
+          spend_paise?: number
+          synced_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_spend_daily_ad_campaign_id_fkey"
+            columns: ["ad_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_spend_daily_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_spend_daily_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      ad_templates: {
+        Row: {
+          body: string
+          consent_phrase: string
+          created_at: string
+          created_by: string | null
+          default_targeting: Json
+          headline: string
+          id: string
+          image_paths: string[]
+          languages: string[]
+          name: string
+          objective: string
+          placements: string[]
+          prefilled_text: string
+          quick_replies: string[]
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          body: string
+          consent_phrase: string
+          created_at?: string
+          created_by?: string | null
+          default_targeting?: Json
+          headline: string
+          id?: string
+          image_paths?: string[]
+          languages?: string[]
+          name: string
+          objective?: string
+          placements?: string[]
+          prefilled_text: string
+          quick_replies?: string[]
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          body?: string
+          consent_phrase?: string
+          created_at?: string
+          created_by?: string | null
+          default_targeting?: Json
+          headline?: string
+          id?: string
+          image_paths?: string[]
+          languages?: string[]
+          name?: string
+          objective?: string
+          placements?: string[]
+          prefilled_text?: string
+          quick_replies?: string[]
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ad_wallet_ledger: {
+        Row: {
+          ad_campaign_id: string | null
+          amount_paise: number
+          arrears_after: number
+          arrears_delta_paise: number
+          balance_after: number
+          created_at: string
+          created_by: string | null
+          day: string | null
+          id: string
+          kind: string
+          manufacturer_id: string
+          reason: string | null
+          receipt_no: string | null
+          reference: string | null
+          refund_of: string | null
+          revision: number | null
+          seq: number
+          source_account_ref: string | null
+        }
+        Insert: {
+          ad_campaign_id?: string | null
+          amount_paise: number
+          arrears_after: number
+          arrears_delta_paise?: number
+          balance_after: number
+          created_at?: string
+          created_by?: string | null
+          day?: string | null
+          id?: string
+          kind: string
+          manufacturer_id: string
+          reason?: string | null
+          receipt_no?: string | null
+          reference?: string | null
+          refund_of?: string | null
+          revision?: number | null
+          seq?: never
+          source_account_ref?: string | null
+        }
+        Update: {
+          ad_campaign_id?: string | null
+          amount_paise?: number
+          arrears_after?: number
+          arrears_delta_paise?: number
+          balance_after?: number
+          created_at?: string
+          created_by?: string | null
+          day?: string | null
+          id?: string
+          kind?: string
+          manufacturer_id?: string
+          reason?: string | null
+          receipt_no?: string | null
+          reference?: string | null
+          refund_of?: string | null
+          revision?: number | null
+          seq?: never
+          source_account_ref?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_wallet_ledger_ad_campaign_id_fkey"
+            columns: ["ad_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_wallet_ledger_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_wallet_ledger_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "ad_wallet_ledger_refund_of_fkey"
+            columns: ["refund_of"]
+            isOneToOne: false
+            referencedRelation: "ad_wallet_ledger"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ad_wallets: {
+        Row: {
+          arrears_paise: number
+          balance_paise: number
+          fee_bps: number
+          gst_on_fee_bps: number
+          low_balance_threshold_paise: number
+          manufacturer_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          arrears_paise?: number
+          balance_paise?: number
+          fee_bps?: number
+          gst_on_fee_bps?: number
+          low_balance_threshold_paise?: number
+          manufacturer_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          arrears_paise?: number
+          balance_paise?: number
+          fee_bps?: number
+          gst_on_fee_bps?: number
+          low_balance_threshold_paise?: number
+          manufacturer_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_wallets_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_wallets_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
       ai_actions: {
         Row: {
           action_type: string
@@ -413,6 +869,7 @@ export type Database = {
           created_by: string | null
           discovery_completed_at: string | null
           id: string
+          kind: string
           launched_at: string | null
           manufacturer_id: string
           name: string
@@ -434,6 +891,7 @@ export type Database = {
           created_by?: string | null
           discovery_completed_at?: string | null
           id?: string
+          kind?: string
           launched_at?: string | null
           manufacturer_id: string
           name: string
@@ -455,6 +913,7 @@ export type Database = {
           created_by?: string | null
           discovery_completed_at?: string | null
           id?: string
+          kind?: string
           launched_at?: string | null
           manufacturer_id?: string
           name?: string
@@ -1151,6 +1610,67 @@ export type Database = {
           },
         ]
       }
+      lead_sources: {
+        Row: {
+          active: boolean
+          campaign_id: string | null
+          config: Json
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          label: string
+          manufacturer_id: string
+          short_code: string | null
+        }
+        Insert: {
+          active?: boolean
+          campaign_id?: string | null
+          config?: Json
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          label: string
+          manufacturer_id: string
+          short_code?: string | null
+        }
+        Update: {
+          active?: boolean
+          campaign_id?: string | null
+          config?: Json
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          label?: string
+          manufacturer_id?: string
+          short_code?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_sources_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_sources_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_sources_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
       manufacturers: {
         Row: {
           address: string | null
@@ -1489,6 +2009,63 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "message_templates"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      meta_assets: {
+        Row: {
+          ad_account_id: string | null
+          business_verification: string
+          dataset_id: string | null
+          health: Json
+          last_checked_at: string | null
+          manufacturer_id: string
+          page_id: string | null
+          status: string
+          token_ref: string
+          updated_at: string
+          waba_id: string | null
+        }
+        Insert: {
+          ad_account_id?: string | null
+          business_verification?: string
+          dataset_id?: string | null
+          health?: Json
+          last_checked_at?: string | null
+          manufacturer_id: string
+          page_id?: string | null
+          status?: string
+          token_ref?: string
+          updated_at?: string
+          waba_id?: string | null
+        }
+        Update: {
+          ad_account_id?: string | null
+          business_verification?: string
+          dataset_id?: string | null
+          health?: Json
+          last_checked_at?: string | null
+          manufacturer_id?: string
+          page_id?: string | null
+          status?: string
+          token_ref?: string
+          updated_at?: string
+          waba_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "meta_assets_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "meta_assets_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
           },
         ]
       }
@@ -2172,6 +2749,96 @@ export type Database = {
         }
         Relationships: []
       }
+      prospect_attributions: {
+        Row: {
+          ad_id: string | null
+          adset_id: string | null
+          campaign_id: string | null
+          created_at: string
+          ctwa_clid: string | null
+          external_id: string
+          headline: string | null
+          id: string
+          is_first_touch: boolean
+          kind: string
+          lead_source_id: string | null
+          manufacturer_id: string
+          payload: Json
+          prospect_id: string
+          source_type: string | null
+        }
+        Insert: {
+          ad_id?: string | null
+          adset_id?: string | null
+          campaign_id?: string | null
+          created_at?: string
+          ctwa_clid?: string | null
+          external_id: string
+          headline?: string | null
+          id?: string
+          is_first_touch?: boolean
+          kind: string
+          lead_source_id?: string | null
+          manufacturer_id: string
+          payload?: Json
+          prospect_id: string
+          source_type?: string | null
+        }
+        Update: {
+          ad_id?: string | null
+          adset_id?: string | null
+          campaign_id?: string | null
+          created_at?: string
+          ctwa_clid?: string | null
+          external_id?: string
+          headline?: string | null
+          id?: string
+          is_first_touch?: boolean
+          kind?: string
+          lead_source_id?: string | null
+          manufacturer_id?: string
+          payload?: Json
+          prospect_id?: string
+          source_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "prospect_attributions_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prospect_attributions_lead_source_id_fkey"
+            columns: ["lead_source_id"]
+            isOneToOne: false
+            referencedRelation: "lead_sources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prospect_attributions_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prospect_attributions_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "prospect_attributions_prospect_id_fkey"
+            columns: ["prospect_id"]
+            isOneToOne: false
+            referencedRelation: "prospects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       prospect_events: {
         Row: {
           actor_id: string | null
@@ -2308,6 +2975,8 @@ export type Database = {
           city: string | null
           confidence: string
           created_at: string
+          first_lead_source_id: string | null
+          first_source: string | null
           fit_breakdown: Json
           fit_config_version: number | null
           fit_score: number | null
@@ -2355,6 +3024,8 @@ export type Database = {
           city?: string | null
           confidence?: string
           created_at?: string
+          first_lead_source_id?: string | null
+          first_source?: string | null
           fit_breakdown?: Json
           fit_config_version?: number | null
           fit_score?: number | null
@@ -2402,6 +3073,8 @@ export type Database = {
           city?: string | null
           confidence?: string
           created_at?: string
+          first_lead_source_id?: string | null
+          first_source?: string | null
           fit_breakdown?: Json
           fit_config_version?: number | null
           fit_score?: number | null
@@ -2445,6 +3118,13 @@ export type Database = {
             columns: ["campaign_id"]
             isOneToOne: false
             referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "prospects_first_lead_source_id_fkey"
+            columns: ["first_lead_source_id"]
+            isOneToOne: false
+            referencedRelation: "lead_sources"
             referencedColumns: ["id"]
           },
           {
@@ -2925,6 +3605,7 @@ export type Database = {
           created_at: string
           enabled: boolean
           id: string
+          kind: string
           last_run_at: string | null
           lawful_basis: string | null
           name: string
@@ -2936,6 +3617,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean
           id?: string
+          kind?: string
           last_run_at?: string | null
           lawful_basis?: string | null
           name: string
@@ -2947,6 +3629,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean
           id?: string
+          kind?: string
           last_run_at?: string | null
           lawful_basis?: string | null
           name?: string
@@ -3531,7 +4214,55 @@ export type Database = {
       }
     }
     Functions: {
+      ad_budget_guard: {
+        Args: { p_extra_daily_paise: number; p_manufacturer: string }
+        Returns: undefined
+      }
+      ads_overview: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          body: string
+          campaign_id: string
+          city: string
+          conversations: number
+          created_at: string
+          daily_budget_paise: number
+          ends_on: string
+          headline: string
+          language: string
+          leads: number
+          meta_review_status: string
+          name: string
+          orders: number
+          prefilled_text: string
+          qualified: number
+          quoted: number
+          radius_km: number
+          rejection_reason: string
+          revenue_paise: number
+          spend_30d_paise: number
+          spend_7d_paise: number
+          spend_today_paise: number
+          spend_total_paise: number
+          starts_on: string
+          status: string
+          template_name: string
+        }[]
+      }
+      ads_spend_by_day: {
+        Args: { p_days?: number }
+        Returns: {
+          conversations: number
+          day: string
+          spend_paise: number
+        }[]
+      }
       advance_campaign: {
+        Args: { p_campaign: string }
+        Returns: Database["public"]["Enums"]["campaign_status"]
+      }
+      advance_discovery_campaign: {
         Args: { p_campaign: string }
         Returns: Database["public"]["Enums"]["campaign_status"]
       }
@@ -3609,6 +4340,34 @@ export type Database = {
         }
         Returns: string
       }
+      create_inbound_campaign: {
+        Args: {
+          p_city?: string
+          p_name: string
+          p_product_ids: string[]
+          p_state?: string
+        }
+        Returns: string
+      }
+      create_inbound_campaign_for: {
+        Args: {
+          p_city: string
+          p_manufacturer: string
+          p_name: string
+          p_product_ids: string[]
+          p_state?: string
+        }
+        Returns: string
+      }
+      create_lead_source: {
+        Args: {
+          p_campaign?: string
+          p_kind: string
+          p_label: string
+          p_short_code?: string
+        }
+        Returns: string
+      }
       create_prospect_from_raw: { Args: { p_raw: string }; Returns: string }
       create_quotation: {
         Args: {
@@ -3621,6 +4380,14 @@ export type Database = {
         Returns: string
       }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
+      decide_ad_campaign: {
+        Args: { p_decision: string; p_id: string; p_note?: string }
+        Returns: string
+      }
+      decide_ad_change: {
+        Args: { p_decision: string; p_id: string; p_note?: string }
+        Returns: string
+      }
       decide_approval: {
         Args: {
           p_counter_paise?: number
@@ -3701,6 +4468,7 @@ export type Database = {
           p_phone_number_id: string
           p_profile_name?: string
           p_provider_message_id: string
+          p_referral?: Json
           p_sent_at?: string
         }
         Returns: Json
@@ -3840,6 +4608,10 @@ export type Database = {
         Args: { p_conversation: string; p_reason?: string }
         Returns: undefined
       }
+      pause_all_ads: {
+        Args: { p_manufacturer?: string; p_reason?: string }
+        Returns: number
+      }
       permitted_users: {
         Args: { p_manufacturer: string; p_permission: string }
         Returns: string[]
@@ -3883,6 +4655,18 @@ export type Database = {
         Args: { p_delay?: number; p_msg: Json; p_queue: string }
         Returns: number
       }
+      record_ad_spend: {
+        Args: {
+          p_ad_campaign: string
+          p_clicks?: number
+          p_conversations?: number
+          p_day: string
+          p_impressions?: number
+          p_per_ad?: Json
+          p_spend_paise: number
+        }
+        Returns: Json
+      }
       refresh_review_status: {
         Args: { p_prospect: string }
         Returns: Database["public"]["Enums"]["review_status"]
@@ -3905,6 +4689,10 @@ export type Database = {
       rep_can_see_conversation: {
         Args: { p_conversation: string }
         Returns: boolean
+      }
+      request_ad_change: {
+        Args: { p_ad_campaign: string; p_changes: Json; p_reason?: string }
+        Returns: string
       }
       request_approval: {
         Args: {
@@ -3929,6 +4717,11 @@ export type Database = {
         }
         Returns: string
       }
+      request_wallet_top_up: {
+        Args: { p_amount_paise: number; p_note?: string }
+        Returns: Json
+      }
+      require_system_admin: { Args: never; Returns: undefined }
       resolve_duplicate: {
         Args: { p_candidate: string; p_merge: boolean; p_note?: string }
         Returns: Json
@@ -3971,6 +4764,10 @@ export type Database = {
           p_idempotency_key?: string
           p_template?: string
         }
+        Returns: string
+      }
+      set_ad_campaign_paused: {
+        Args: { p_id: string; p_paused: boolean }
         Returns: string
       }
       set_consent: {
@@ -4038,6 +4835,55 @@ export type Database = {
         }
         Returns: Json
       }
+      sysadmin_ad_templates: {
+        Args: never
+        Returns: {
+          body: string
+          consent_phrase: string
+          created_at: string
+          created_by: string | null
+          default_targeting: Json
+          headline: string
+          id: string
+          image_paths: string[]
+          languages: string[]
+          name: string
+          objective: string
+          placements: string[]
+          prefilled_text: string
+          quick_replies: string[]
+          status: string
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "ad_templates"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      sysadmin_ads_overview: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          city: string
+          conversations_30d: number
+          daily_budget_paise: number
+          ends_on: string
+          leads: number
+          manufacturer_id: string
+          manufacturer_name: string
+          name: string
+          orders: number
+          qualified: number
+          revenue_paise: number
+          spend_30d_paise: number
+          spend_7d_paise: number
+          spend_today_paise: number
+          starts_on: string
+          status: string
+        }[]
+      }
       sysadmin_connect_whatsapp: {
         Args: {
           p_display_number?: string
@@ -4057,7 +4903,49 @@ export type Database = {
           read_ct: number
         }[]
       }
+      sysadmin_map_ad: {
+        Args: {
+          p_ad_campaign: string
+          p_label?: string
+          p_meta_ad_id: string
+          p_meta_adset_id?: string
+        }
+        Returns: Json
+      }
+      sysadmin_meta_assets: {
+        Args: never
+        Returns: {
+          ad_account_id: string
+          business_verification: string
+          dataset_id: string
+          health: Json
+          last_checked_at: string
+          manufacturer_id: string
+          manufacturer_name: string
+          page_id: string
+          status: string
+          waba_id: string
+          whatsapp_display_number: string
+          whatsapp_phone_number_id: string
+        }[]
+      }
       sysadmin_platform_health: { Args: never; Returns: Json }
+      sysadmin_propose_ad_campaign: {
+        Args: {
+          p_city: string
+          p_daily_budget_paise: number
+          p_ends_on?: string
+          p_language?: string
+          p_manufacturer: string
+          p_name?: string
+          p_product_ids: string[]
+          p_radius_km?: number
+          p_starts_on?: string
+          p_state?: string
+          p_template: string
+        }
+        Returns: string
+      }
       sysadmin_queue_metrics: {
         Args: never
         Returns: {
@@ -4071,6 +4959,20 @@ export type Database = {
       sysadmin_retry_dead_letter: {
         Args: { p_msg_id: number; p_queue: string }
         Returns: number
+      }
+      sysadmin_set_meta_assets: {
+        Args: { p_assets: Json; p_manufacturer: string }
+        Returns: Json
+      }
+      sysadmin_set_wallet_terms: {
+        Args: {
+          p_fee_bps?: number
+          p_gst_on_fee_bps?: number
+          p_manufacturer: string
+          p_status?: string
+          p_threshold_paise?: number
+        }
+        Returns: Json
       }
       sysadmin_source_health: {
         Args: never
@@ -4108,7 +5010,57 @@ export type Database = {
           whatsapp_phone_number_id: string
         }[]
       }
+      sysadmin_upsert_ad_template: {
+        Args: { p_id: string; p_template: Json }
+        Returns: string
+      }
       sysadmin_users: { Args: never; Returns: string[] }
+      sysadmin_wallet_ledger: {
+        Args: { p_limit?: number; p_manufacturer: string }
+        Returns: {
+          ad_campaign_id: string | null
+          amount_paise: number
+          arrears_after: number
+          arrears_delta_paise: number
+          balance_after: number
+          created_at: string
+          created_by: string | null
+          day: string | null
+          id: string
+          kind: string
+          manufacturer_id: string
+          reason: string | null
+          receipt_no: string | null
+          reference: string | null
+          refund_of: string | null
+          revision: number | null
+          seq: number
+          source_account_ref: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "ad_wallet_ledger"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      sysadmin_wallets: {
+        Args: never
+        Returns: {
+          arrears_paise: number
+          balance_paise: number
+          daily_budget_paise: number
+          fee_bps: number
+          gst_on_fee_bps: number
+          is_low: boolean
+          last_top_up_at: string
+          low_balance_threshold_paise: number
+          manufacturer_id: string
+          manufacturer_name: string
+          spend_30d_paise: number
+          status: string
+        }[]
+      }
       tenant_users: {
         Args: {
           p_manufacturer: string
@@ -4149,6 +5101,77 @@ export type Database = {
       wake_worker: {
         Args: { p_function: string; p_queue: string }
         Returns: boolean
+      }
+      wallet_adjust: {
+        Args: {
+          p_amount_paise: number
+          p_manufacturer: string
+          p_reason: string
+        }
+        Returns: Json
+      }
+      wallet_apply_charge: {
+        Args: {
+          p_ad_campaign: string
+          p_charge: number
+          p_day: string
+          p_kind: string
+          p_manufacturer: string
+          p_reason?: string
+          p_revision: number
+        }
+        Returns: undefined
+      }
+      wallet_debit_spend: {
+        Args: { p_ad_campaign: string; p_day: string }
+        Returns: Json
+      }
+      wallet_enforce_threshold: {
+        Args: { p_manufacturer: string }
+        Returns: string
+      }
+      wallet_lock: {
+        Args: { p_manufacturer: string }
+        Returns: {
+          arrears_paise: number
+          balance_paise: number
+          fee_bps: number
+          gst_on_fee_bps: number
+          low_balance_threshold_paise: number
+          manufacturer_id: string
+          status: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ad_wallets"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      wallet_projection: { Args: { p_manufacturer?: string }; Returns: Json }
+      wallet_refund: {
+        Args: {
+          p_amount_paise: number
+          p_manufacturer: string
+          p_reason: string
+          p_top_up: string
+        }
+        Returns: Json
+      }
+      wallet_settle_arrears: {
+        Args: { p_manufacturer: string }
+        Returns: number
+      }
+      wallet_top_up: {
+        Args: {
+          p_amount_paise: number
+          p_manufacturer: string
+          p_note?: string
+          p_reference: string
+          p_source_account_ref: string
+        }
+        Returns: Json
       }
       write_audit: {
         Args: {
@@ -4379,9 +5402,6 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {
       app_role: ["owner", "sales_head", "rep", "system_admin"],

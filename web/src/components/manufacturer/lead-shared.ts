@@ -64,11 +64,12 @@ export type LeadRow = {
   created_at: string;
   campaign_id: string | null;
   outreach_approved: boolean;
+  first_source: string | null;
   contacts: LeadContact[];
 };
 
 export const LEAD_ROW_SELECT =
-  "id, name, type, category, city, state, fit_score, confidence, review_status, review_flags, pipeline_step, attention_reason, assigned_rep_id, last_checked_at, created_at, campaign_id, outreach_approved, contacts(id, name, phone_e164, is_primary, consents(status, channel))";
+  "id, name, type, category, city, state, fit_score, confidence, review_status, review_flags, pipeline_step, attention_reason, assigned_rep_id, last_checked_at, created_at, campaign_id, outreach_approved, first_source, contacts(id, name, phone_e164, is_primary, consents(status, channel))";
 
 export function primaryContact(contacts: LeadContact[] | null | undefined): LeadContact | null {
   if (!contacts || contacts.length === 0) return null;

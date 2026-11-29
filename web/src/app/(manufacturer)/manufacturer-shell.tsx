@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LineChart,
   Megaphone,
+  MousePointerClick,
   Package,
   Scale,
   Settings,
@@ -42,6 +43,7 @@ export function ManufacturerShell({ children }: { children: ReactNode }) {
   const nav: NavItem[] = [
     { href: "/dashboard", label: t("nav.dashboard"), icon: LayoutDashboard },
     { href: "/campaigns", label: t("nav.campaigns"), icon: Megaphone },
+    { href: "/ads", label: t("nav.ads"), icon: MousePointerClick },
     {
       href: "/leads",
       label: t("nav.leadReview"),

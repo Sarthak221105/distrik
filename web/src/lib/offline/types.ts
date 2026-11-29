@@ -85,6 +85,7 @@ export type LeadRecord = Pick<
   | "assigned_rep_id"
   | "confidence"
   | "source_url"
+  | "first_source"
 > & { contacts: LeadContact[]; conversations: LeadConversation[] };
 
 export type LeadEvent = Pick<

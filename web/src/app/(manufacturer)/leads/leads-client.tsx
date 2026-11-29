@@ -22,6 +22,7 @@ import { Field, Input, Label, NativeSelect, Textarea } from "@/components/ui/inp
 import { Checkbox } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ConfidenceTag, ConsentTag, FitScoreBadge, ReviewFlagBadge, ReviewStatusBadge } from "@/components/domain/badges";
+import { SourceBadge } from "@/components/domain/ads";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { CsvImportDialog } from "@/components/manufacturer/csv-import";
 import { LeadDrawer } from "@/components/manufacturer/lead-drawer";
@@ -542,6 +543,7 @@ export function LeadsClient() {
                         {r.name}
                       </button>
                       <div className="text-xs text-muted-foreground">{contact?.name ?? "No contact name"}</div>
+                      {r.first_source && <SourceBadge source={r.first_source} className="mt-1" />}
                     </TD>
                     <TD className="whitespace-nowrap">{contact?.phone_e164 ? formatPhone(contact.phone_e164) : <span className="text-muted-foreground">No phone</span>}</TD>
                     <TD className="whitespace-nowrap">{r.city ?? "–"}</TD>
