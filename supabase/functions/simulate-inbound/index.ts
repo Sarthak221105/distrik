@@ -3,7 +3,9 @@
 // for the caller's own business number and runs it through the same processing
 // code as whatsapp-webhook.
 //
-// POST { manufacturer_id, from_phone, profile_name?, text?, media?: { type: "document"|"image", filename, mime, base64 } }
+// POST { manufacturer_id, from_phone, profile_name?, text?, media?: { type: "document"|"image", filename, mime, base64 },
+//        referral?: { source_id, source_type?: "ad"|"post", headline?, body?, ctwa_clid? } }
+//      referral simulates a buyer arriving from a Click to WhatsApp ad or boosted post.
 // 200  { ok, provider_message_id, results: [{ provider_message_id, ok, correlation_id, result: { duplicate, message_id,
 //        conversation_id, prospect_id, turn_id, consent, po_id, new_prospect }, error? }] }
 
@@ -74,6 +76,26 @@ Deno.serve(async (req) => {
       mediaRef = { type, id: mediaId, mime, filename };
     }
 
+    const rawReferral = body.referral as Record<string, unknown> | undefined;
+    let referral: Record<string, string> | null = null;
+    if (rawReferral && typeof rawReferral === "object") {
+      const pick = (k: string, max: number) =>
+        typeof rawReferral[k] === "string" && rawReferral[k] ? String(rawReferral[k]).slice(0, max) : undefined;
+      const sourceType = pick("source_type", 16) ?? "ad";
+      if (sourceType !== "ad" && sourceType !== "post") {
+        throw new AppError(400, "invalid_referral", "referral.source_type must be ad or post", "referral.source_type");
+      }
+      referral = Object.fromEntries(Object.entries({
+        source_id: pick("source_id", 64) ?? `sim-ad-${crypto.randomUUID().slice(0, 8)}`,
+        source_type: sourceType,
+        source_url: pick("source_url", 500) ?? "https://fb.me/sandbox-ad",
+        headline: pick("headline", 200),
+        body: pick("body", 1000),
+        media_type: "image",
+        ctwa_clid: pick("ctwa_clid", 200) ?? `sim-clid-${crypto.randomUUID()}`,
+      }).filter(([, v]) => v !== undefined)) as Record<string, string>;
+    }
+
     const payload = buildMetaInboundPayload({
       phoneNumberId: mfr.whatsapp_phone_number_id,
       displayNumber: mfr.whatsapp_display_number,
@@ -82,6 +104,7 @@ Deno.serve(async (req) => {
       providerMessageId,
       text,
       media: mediaRef,
+      referral,
     });
     const result = await processWebhookPayload(svc, getAdapter("whatsapp"), payload, log.child({ simulated: true, by: caller.userId }), preuploaded);
     return json({ ok: result.messages.every((m) => m.ok), provider_message_id: providerMessageId, results: result.messages });

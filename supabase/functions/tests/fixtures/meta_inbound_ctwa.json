@@ -1,0 +1,51 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "102290129340398",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "919826000000", "phone_number_id": "sandbox-shakti-001" },
+            "contacts": [{ "profile": { "name": "Suresh Kirana" }, "wa_id": "919827010077" }],
+            "messages": [
+              {
+                "from": "919827010077",
+                "id": "wamid.CTWA-AD-0001",
+                "timestamp": "1796000000",
+                "text": { "body": "Hi, please send me distributor rates and offers" },
+                "type": "text",
+                "referral": {
+                  "source_url": "https://fb.me/3cr4Wqqkv",
+                  "source_id": "120211234567890123",
+                  "source_type": "ad",
+                  "headline": "Distributor rates on Shakti masala",
+                  "body": "Kirana owners in Bhopal: better margins on Shakti masala.",
+                  "media_type": "image",
+                  "image_url": "https://scontent.example/ad.jpg",
+                  "ctwa_clid": "ARAkLkA8rmlFeiCktEJQ-QTwRiyYHAFDLMNDBH0CD3qpjd0HR4irJ6LEkR7JwFF4XvnO2E4Nx0-eM-GABDLOPaOdRMXP7bgVqd-Sc4BbHqZQ"
+                }
+              },
+              {
+                "from": "919827010078",
+                "id": "wamid.CTWA-POST-0002",
+                "timestamp": "1796000060",
+                "text": { "body": "Rates?" },
+                "type": "text",
+                "referral": {
+                  "source_url": "https://www.facebook.com/shaktifoods/posts/1",
+                  "source_id": "987654321",
+                  "source_type": "post",
+                  "headline": "",
+                  "media_type": "image"
+                }
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 // (the sandbox speaks the same payload format so simulations exercise the
 // exact production parsing code).
 
-import type { InboundMessage, StatusUpdate } from "./types.ts";
+import type { InboundMessage, InboundReferral, StatusUpdate } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -12,6 +12,27 @@ function tsToIso(ts: unknown): string {
   const n = Number(ts);
   if (Number.isFinite(n) && n > 0) return new Date(n * 1000).toISOString();
   return new Date().toISOString();
+}
+
+function str(v: unknown, max = 500): string | null {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  return s ? s.slice(0, max) : null;
+}
+
+/** The `referral` object Meta adds to the first message from a Click to WhatsApp ad or boosted post. */
+export function parseReferral(r: Any): InboundReferral | null {
+  if (!r || typeof r !== "object") return null;
+  const out: InboundReferral = {
+    source_id: str(r.source_id, 64),
+    source_type: str(r.source_type, 32),
+    source_url: str(r.source_url, 1000),
+    headline: str(r.headline, 200),
+    body: str(r.body, 1000),
+    media_type: str(r.media_type, 32),
+    ctwa_clid: str(r.ctwa_clid, 500),
+  };
+  return out.source_id || out.ctwa_clid || out.source_url ? out : null;
 }
 
 function* changeValues(payload: Any): Generator<Any> {
@@ -80,6 +101,7 @@ export function parseMetaInbound(payload: unknown): InboundMessage[] {
         profileName: contact?.profile?.name ?? null,
         media,
         type,
+        referral: parseReferral(m.referral),
       });
     }
   }
@@ -134,6 +156,7 @@ export function buildMetaInboundPayload(opts: {
   text?: string | null;
   media?: { type: "document" | "image"; id: string; mime: string; filename?: string | null } | null;
   timestamp?: number;
+  referral?: Partial<InboundReferral> | null;
 }): Record<string, unknown> {
   const ts = String(opts.timestamp ?? Math.floor(Date.now() / 1000));
   // deno-lint-ignore no-explicit-any
@@ -150,6 +173,7 @@ export function buildMetaInboundPayload(opts: {
     message.type = "text";
     message.text = { body: opts.text ?? "" };
   }
+  if (opts.referral) message.referral = { ...opts.referral };
   return {
     object: "whatsapp_business_account",
     entry: [{

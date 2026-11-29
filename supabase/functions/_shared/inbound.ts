@@ -154,6 +154,7 @@ export async function processInboundMessage(
       p_media_type: mediaPath ? msg.media?.type ?? null : null,
       p_media_mime: mediaPath ? mediaMime : null,
       p_media_filename: mediaPath ? mediaFilename : null,
+      p_referral: msg.referral ?? null,
     });
 
     const turnId = result?.turn_id as string | null | undefined;
@@ -170,6 +171,7 @@ export async function processInboundMessage(
       duplicate: result?.duplicate ?? false,
       consent: result?.consent,
       po_id: result?.po_id ?? null,
+      lead_source: result?.lead_source ?? null,
       has_media: Boolean(mediaPath),
     });
     return { provider_message_id: msg.providerMessageId, ok: true, correlation_id: correlationId, result };

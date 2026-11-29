@@ -62,13 +62,24 @@ function productName(ctx: TurnContext, id?: unknown): string {
   return p?.name ?? "";
 }
 
+/** First contact from an ad, QR code or expo: tell the agent where the buyer came from and what to learn. */
+function arrivalNote(c: Record<string, unknown>): string {
+  const clean = (v: unknown) => String(v ?? "").replace(/[\r\n"]+/g, " ").trim().slice(0, 160);
+  const where = c.lead_source === "ctwa_ad"
+    ? (c.ad_headline ? `a Click to WhatsApp ad titled "${clean(c.ad_headline)}"` : "a Click to WhatsApp ad")
+    : `the manufacturer's ${clean(c.lead_source)} link${c.lead_source_label ? ` (${clean(c.lead_source_label)})` : ""}`;
+  return `This buyer has just written for the first time, from ${where}. Welcome them, answer what they asked, and ` +
+    "learn naturally over the conversation: shop or firm name, type of business, area, GSTIN and monthly volume " +
+    "(record each with log_qualification_field).";
+}
+
 function eventDescription(ctx: TurnContext): string {
   const c = ctx.turn.context ?? {};
   switch (ctx.turn.reason) {
     case "inbound_message":
-      return c.po_id
-        ? "The buyer sent a purchase order document. Thank them and say the team will verify it against the quotation."
-        : "Reply to the buyer's latest message(s). Use tools for any facts or prices.";
+      if (c.po_id) return "The buyer sent a purchase order document. Thank them and say the team will verify it against the quotation.";
+      if (c.lead_source) return arrivalNote(c) + " Reply to the buyer's latest message(s). Use tools for any facts or prices.";
+      return "Reply to the buyer's latest message(s). Use tools for any facts or prices.";
     case "approval_decided": {
       const appr = ctx.approvals.find((a) => a.id === c.approval_id);
       const kind = appr?.kind ?? "request";
