@@ -461,6 +461,23 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - The ad_lead_reply rule decides what happens next: the AI answers at once, the lead waits in Lead Review, or a rep takes it.
 - Campaigns are created paused and switched on last; a failed create is cleaned up so a retry cannot leave a second campaign spending.
 
+### Ad creative studio
+- Manufacturers can also write their own ads at Ads → Create an ad. They pick a goal (new retailers, distributors, festive, launch, hotels and caterers, first order, reorders) and an optional sentence. They get three finished ads filled with their own products, prices, photos and city, each with a one-line reason. They can also browse every template for that goal.
+- Templates use placeholders ({product}, {brand}, {city}, {offer}, {price}, {moq}). Text in square brackets is dropped when a value is missing. Templates carry English, Hindi and Hinglish copy and say what a manufacturer may change (headline, text, offer, image) and how long each may be. The prefilled WhatsApp message and its consent line are never editable, in any language.
+- With an Anthropic key, Claude picks the three from candidates the rules have already checked and may lightly reword editable copy. It may not add prices, discounts, offers or claims: any rupee amount must be a catalogue price for that product. A pick that fails is dropped and replaced. Without a key, or if Claude errors, the rules pick: goal, product category, season, buyer types, the user's sentence and past results.
+- Every edit is checked as it is typed:
+  - the consent line is present and unchanged;
+  - lengths (headlines 40 characters);
+  - no price or discount beyond the price rules;
+  - no banned claims (guaranteed income, best or cheapest in India, health claims, remarks about the reader's personal circumstances).
+
+  The budget step shows how many days the wallet covers and blocks a budget the 1.75 rule cannot fund.
+- A submitted ad waits as "With Distrik". The database re-checks the consent line, prices and the budget guard. The manufacturer cannot approve or launch its own ad. The system admin sees it under To review with the automatic check, wallet coverage and asset status, then either approves (the ad launches on Meta) or sends it back with a reason. Ads can be duplicated for another city or product. Campaigns the admin proposes keep the approval flow above.
+- Results feed back:
+  - every campaign records its template, goal, category, city and language;
+  - the admin sees cost per conversation, qualified lead and order by template, overall or per category, once a template has 3 campaigns that spent, and can retire weak templates;
+  - the shortlist favours templates that brought qualified leads cheaply ("Worked well for 4 spices brands"), but manufacturers see only that score and label, never another company's figures.
+
 ### Prepaid ad wallet
 - Manufacturers fund a wallet by bank transfer; each top-up gets a receipt ("advance against services"). Meta spend per campaign and day is charged with a 12% management fee and GST on the fee. Meta revises spend for 28 days, so each day is charged by revision and the total always equals Meta's latest figure.
 - The ledger is append-only. The balance never goes negative; a shortfall becomes arrears, paid first from the next top-up. Refunds go only to the account a top-up came from; there are no transfers between manufacturers and no cash-out.
@@ -484,6 +501,7 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - The same enquiry from push and pull, or a replayed webhook, creates one prospect and one attribution.
 - The total charged for a campaign and day always equals Meta's latest spend plus fee and GST, through any sequence of revisions.
 - No tenant can read another tenant's connections, tasks, wallet or conversion events; the system admin reads none of them directly.
+- No ad reaches Meta without the template's consent line in its WhatsApp message, with a price below the price rules, with an unfilled placeholder, or beyond what the wallet can fund; a manufacturer's own ad is reviewed by Distrik first.
 
 ### Going live
 - Edge Function secrets: META_ADS_PROVIDER=meta, META_SYSTEM_USER_TOKEN (permissions for ads management, whatsapp_business_management and whatsapp_business_manage_events), INDIAMART_PROVIDER=live, and optionally META_CAPI_TEST_EVENT_CODE while testing events.

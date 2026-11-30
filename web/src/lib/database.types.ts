@@ -14,11 +14,14 @@ export type Database = {
           approved_at: string | null
           approved_by: string | null
           campaign_id: string
+          category: string | null
+          check_result: Json | null
           city: string
           created_at: string
           creative_overrides: Json
           daily_budget_paise: number
           ends_on: string | null
+          goal: string | null
           id: string
           language: string
           latitude: number | null
@@ -32,9 +35,14 @@ export type Database = {
           meta_sync_pending: boolean
           meta_synced_at: string | null
           name: string
+          origin: string
+          product_id: string | null
           proposed_by: string | null
           radius_km: number
           rejection_reason: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
           starts_on: string
           status: string
           template_id: string
@@ -44,11 +52,14 @@ export type Database = {
           approved_at?: string | null
           approved_by?: string | null
           campaign_id: string
+          category?: string | null
+          check_result?: Json | null
           city: string
           created_at?: string
           creative_overrides?: Json
           daily_budget_paise: number
           ends_on?: string | null
+          goal?: string | null
           id?: string
           language?: string
           latitude?: number | null
@@ -62,9 +73,14 @@ export type Database = {
           meta_sync_pending?: boolean
           meta_synced_at?: string | null
           name: string
+          origin?: string
+          product_id?: string | null
           proposed_by?: string | null
           radius_km?: number
           rejection_reason?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           starts_on?: string
           status?: string
           template_id: string
@@ -74,11 +90,14 @@ export type Database = {
           approved_at?: string | null
           approved_by?: string | null
           campaign_id?: string
+          category?: string | null
+          check_result?: Json | null
           city?: string
           created_at?: string
           creative_overrides?: Json
           daily_budget_paise?: number
           ends_on?: string | null
+          goal?: string | null
           id?: string
           language?: string
           latitude?: number | null
@@ -92,9 +111,14 @@ export type Database = {
           meta_sync_pending?: boolean
           meta_synced_at?: string | null
           name?: string
+          origin?: string
+          product_id?: string | null
           proposed_by?: string | null
           radius_km?: number
           rejection_reason?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           starts_on?: string
           status?: string
           template_id?: string
@@ -121,6 +145,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "v_ai_health"
             referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "ad_campaigns_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "ad_campaigns_template_id_fkey"
@@ -310,58 +341,82 @@ export type Database = {
       }
       ad_templates: {
         Row: {
+          audience: string[]
           body: string
+          categories: string[]
           consent_phrase: string
           created_at: string
           created_by: string | null
           default_targeting: Json
+          editable_fields: Json
+          goal: string
           headline: string
           id: string
           image_paths: string[]
+          image_slot: string
           languages: string[]
           name: string
           objective: string
           placements: string[]
           prefilled_text: string
           quick_replies: string[]
+          season_end: string | null
+          season_start: string | null
           status: string
           updated_at: string
+          variants: Json
         }
         Insert: {
+          audience?: string[]
           body: string
+          categories?: string[]
           consent_phrase: string
           created_at?: string
           created_by?: string | null
           default_targeting?: Json
+          editable_fields?: Json
+          goal?: string
           headline: string
           id?: string
           image_paths?: string[]
+          image_slot?: string
           languages?: string[]
           name: string
           objective?: string
           placements?: string[]
           prefilled_text: string
           quick_replies?: string[]
+          season_end?: string | null
+          season_start?: string | null
           status?: string
           updated_at?: string
+          variants?: Json
         }
         Update: {
+          audience?: string[]
           body?: string
+          categories?: string[]
           consent_phrase?: string
           created_at?: string
           created_by?: string | null
           default_targeting?: Json
+          editable_fields?: Json
+          goal?: string
           headline?: string
           id?: string
           image_paths?: string[]
+          image_slot?: string
           languages?: string[]
           name?: string
           objective?: string
           placements?: string[]
           prefilled_text?: string
           quick_replies?: string[]
+          season_end?: string | null
+          season_start?: string | null
           status?: string
           updated_at?: string
+          variants?: Json
         }
         Relationships: []
       }
@@ -4553,6 +4608,18 @@ export type Database = {
         Args: { p_extra_daily_paise: number; p_manufacturer: string }
         Returns: undefined
       }
+      ad_check_copy: {
+        Args: {
+          p_body: string
+          p_headline: string
+          p_lang: string
+          p_phrase: string
+          p_prefilled: string
+        }
+        Returns: undefined
+      }
+      ad_creative_context: { Args: never; Returns: Json }
+      ad_min_price: { Args: { p_product: string }; Returns: number }
       ad_op_created: {
         Args: {
           p_ad_campaign: string
@@ -4579,6 +4646,7 @@ export type Database = {
         Args: { p_ad_campaign: string; p_reason?: string; p_review: string }
         Returns: undefined
       }
+      ad_placeholders: { Args: never; Returns: string[] }
       ad_record_account_sync: {
         Args: {
           p_amount_spent_paise?: number
@@ -4594,6 +4662,21 @@ export type Database = {
         Returns: number
       }
       ad_sync_targets: { Args: { p_manufacturer: string }; Returns: Json }
+      ad_template_scores: { Args: { p_category: string }; Returns: Json }
+      ad_template_totals: {
+        Args: { p_category?: string }
+        Returns: {
+          campaigns: number
+          conversations: number
+          manufacturers: number
+          orders: number
+          qualified: number
+          spend_paise: number
+          template_id: string
+        }[]
+      }
+      ad_text_amounts: { Args: { p_text: string }; Returns: number[] }
+      ad_unknown_placeholders: { Args: { p_text: string }; Returns: string[] }
       ads_overview: {
         Args: never
         Returns: {
@@ -4605,6 +4688,7 @@ export type Database = {
           created_at: string
           daily_budget_paise: number
           ends_on: string
+          goal: string
           headline: string
           image_paths: string[]
           language: string
@@ -4612,18 +4696,22 @@ export type Database = {
           meta_review_status: string
           name: string
           orders: number
+          origin: string
           prefilled_text: string
+          product_id: string
           qualified: number
           quoted: number
           radius_km: number
           rejection_reason: string
           revenue_paise: number
+          review_note: string
           spend_30d_paise: number
           spend_7d_paise: number
           spend_today_paise: number
           spend_total_paise: number
           starts_on: string
           status: string
+          template_id: string
           template_name: string
         }[]
       }
@@ -5303,6 +5391,23 @@ export type Database = {
         }
         Returns: Json
       }
+      submit_ad_campaign: {
+        Args: {
+          p_check: Json
+          p_city: string
+          p_creative: Json
+          p_daily_budget_paise: number
+          p_ends_on?: string
+          p_goal?: string
+          p_manufacturer: string
+          p_name?: string
+          p_radius_km?: number
+          p_starts_on?: string
+          p_state?: string
+          p_user: string
+        }
+        Returns: string
+      }
       submit_tenant_application: {
         Args: {
           p: Json
@@ -5325,25 +5430,56 @@ export type Database = {
           meta_synced_at: string
         }[]
       }
+      sysadmin_ad_review_queue: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          assets_ready: boolean
+          check_result: Json
+          city: string
+          created_at: string
+          creative: Json
+          daily_budget_paise: number
+          ends_on: string
+          goal: string
+          language: string
+          manufacturer_id: string
+          manufacturer_name: string
+          name: string
+          product_name: string
+          radius_km: number
+          starts_on: string
+          template_name: string
+          wallet: Json
+        }[]
+      }
       sysadmin_ad_templates: {
         Args: never
         Returns: {
+          audience: string[]
           body: string
+          categories: string[]
           consent_phrase: string
           created_at: string
           created_by: string | null
           default_targeting: Json
+          editable_fields: Json
+          goal: string
           headline: string
           id: string
           image_paths: string[]
+          image_slot: string
           languages: string[]
           name: string
           objective: string
           placements: string[]
           prefilled_text: string
           quick_replies: string[]
+          season_end: string | null
+          season_start: string | null
           status: string
           updated_at: string
+          variants: Json
         }[]
         SetofOptions: {
           from: "*"
@@ -5494,6 +5630,10 @@ export type Database = {
         Args: { p_msg_id: number; p_queue: string }
         Returns: number
       }
+      sysadmin_review_ad_campaign: {
+        Args: { p_decision: string; p_id: string; p_note?: string }
+        Returns: string
+      }
       sysadmin_set_ad_location: {
         Args: { p_id: string; p_latitude: number; p_longitude: number }
         Returns: undefined
@@ -5606,6 +5746,25 @@ export type Database = {
           manufacturer_name: string
           spend_30d_paise: number
           status: string
+        }[]
+      }
+      template_performance: {
+        Args: { p_category?: string }
+        Returns: {
+          campaigns: number
+          conversations: number
+          cost_per_conversation_paise: number
+          cost_per_order_paise: number
+          cost_per_qualified_paise: number
+          enough_data: boolean
+          goal: string
+          manufacturers: number
+          orders: number
+          qualified: number
+          spend_paise: number
+          status: string
+          template_id: string
+          template_name: string
         }[]
       }
       tenant_users: {

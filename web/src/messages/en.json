@@ -78,6 +78,7 @@
   },
   "adStatus": {
     "draft": "Draft",
+    "pending_review": "With Distrik",
     "pending_approval": "Awaiting approval",
     "approved": "Approved",
     "active": "Running",
@@ -125,5 +126,28 @@
     "P": "Phone call",
     "BIZ": "Catalogue view",
     "WA": "WhatsApp enquiry"
+  },
+  "adGoal": {
+    "new_retailers": "New retailers",
+    "distributors": "New distributors",
+    "festive": "Festive stock-up",
+    "launch": "Product launch",
+    "horeca_bulk": "Hotels and caterers",
+    "first_order": "First order",
+    "reorder": "Reorders"
+  },
+  "adAudience": {
+    "kirana": "Kirana",
+    "general_trade": "General trade",
+    "distributor": "Distributors",
+    "wholesaler": "Wholesalers",
+    "horeca": "HoReCa",
+    "pharmacy": "Pharmacy",
+    "modern_trade": "Modern trade"
+  },
+  "adLanguage": {
+    "en": "English",
+    "hi": "Hindi",
+    "hinglish": "Hinglish"
   }
 }

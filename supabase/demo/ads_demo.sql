@@ -27,13 +27,23 @@ begin
 
   select id into v_product from public.products where manufacturer_id = v_mid and status = 'active' order by name limit 1;
 
-  v_template := public.sysadmin_upsert_ad_template(null, jsonb_build_object(
+  -- supabase/demo/ad_templates.sql may have created it already.
+  select id into v_template from public.ad_templates where name = 'Kirana distributor rates';
+  v_template := public.sysadmin_upsert_ad_template(v_template, jsonb_build_object(
     'name', 'Kirana distributor rates',
-    'headline', 'Distributor rates on Shakti masala',
-    'body', 'Kirana and general store owners: better margins, weekly delivery, no minimum for the first order.',
+    'goal', 'new_retailers',
+    'audience', jsonb_build_array('kirana', 'general_trade'),
+    'categories', jsonb_build_array('spices', 'masala'),
+    'headline', 'Distributor rates from {brand}',
+    'body', 'Kirana and general store owners in {city}: {product} at distributor rates.[ Only {price}.] Better margins, weekly delivery, no minimum for the first order.',
     'prefilled_text', 'Hi, please send me distributor rates and offers',
     'consent_phrase', 'send me distributor rates and offers',
     'languages', jsonb_build_array('en', 'hi'),
+    'variants', jsonb_build_object('hi', jsonb_build_object(
+      'headline', '{brand} के डिस्ट्रीब्यूटर रेट',
+      'body', '{city} के किराना और जनरल स्टोर मालिक: {product} सीधे कंपनी के रेट पर।[ सिर्फ {price}।] बेहतर मार्जिन, हर हफ्ते डिलीवरी।',
+      'prefilled_text', 'नमस्ते, please send me distributor rates and offers')),
+    'image_slot', 'product_photo',
     'status', 'active'));
 
   perform public.sysadmin_set_meta_assets(v_mid, jsonb_build_object(
