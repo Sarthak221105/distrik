@@ -101,6 +101,12 @@ Deno.test("rank: a draft that would fail the checks is never suggested", () => {
   assertEquals(rankTemplates({ ...CTX([long]), products: [OIL] }, {}), []);
 });
 
+Deno.test("rank: weak past results lower a template", () => {
+  const ts = [template({ id: "a", name: "A" }), template({ id: "b", name: "B" })];
+  const r = rankTemplates({ ...CTX(ts), performance: { a: { score: 0.1, label: null } } }, {});
+  assertEquals(r[0].template.id, "b");
+});
+
 Deno.test("rank: past results lift a template", () => {
   const ts = [template({ id: "a", name: "A" }), template({ id: "b", name: "B" })];
   const r = rankTemplates(CTX(ts), { performance: { b: { score: 1, label: "Worked well for 4 spice brands" } } });

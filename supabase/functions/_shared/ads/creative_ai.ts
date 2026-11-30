@@ -63,6 +63,7 @@ export const PICK_SCHEMA = {
 export const SYSTEM_PROMPT = [
   "You pick Click to WhatsApp ads for an Indian FMCG manufacturer from a library of tested templates.",
   "Choose exactly 3 different candidates that best fit the goal, the user's request, the product categories, the season and the buyer types. Prefer variety when fit is close.",
+  "past_results, when present, scores how cheaply a template brought qualified leads for other brands (0.5 is typical, higher is better); favour strong results and mention them in the reason only as given in its label.",
   "For each pick give a one-line reason in plain English (under 90 characters), addressed to the manufacturer.",
   "You may lightly rewrite the headline and ad text only where the candidate marks them editable, in the requested language, keeping the meaning.",
   "Use only facts given in the catalogue: product names, list prices, units and minimum order. Never invent prices, discounts, offers, delivery promises, guarantees, rankings (best, cheapest, number one) or health claims.",
@@ -110,6 +111,7 @@ export function buildPrompt(ctx: CreativeContext, input: RankInput, candidates: 
           body_max_length: t.editable_fields?.body?.max_length ?? null,
           filled_example: { product_id: s.draft.product_id, language: s.draft.language, headline: s.draft.headline, body: s.draft.body },
           rule_score: s.score,
+          past_results: ctx.performance?.[t.id] ?? null,
         };
       }),
     }),

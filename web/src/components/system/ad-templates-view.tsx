@@ -13,11 +13,12 @@ import { Card } from "@/components/ui/card";
 import { Sheet } from "@/components/ui/dialog";
 import { Field, Input, Label, NativeSelect, Textarea } from "@/components/ui/input";
 import { Checkbox, Switch } from "@/components/ui/misc";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
 import type { Json } from "@/lib/database.types";
 import { qk } from "@/lib/query-keys";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatINR, formatNumber } from "@/lib/format";
 import { t as tr } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -141,6 +142,7 @@ export function AdTemplatesView() {
           </div>
         </>
       )}
+      {(list.data ?? []).length > 0 && <TemplateResults templates={list.data!} />}
       {editing && <TemplateEditor key={editing === "new" ? "new" : editing.id} template={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -666,5 +668,120 @@ function ImageThumb({ path, onRemove }: { path: string; onRemove: () => void }) 
         <Trash2 className="size-3" aria-hidden />
       </button>
     </div>
+  );
+}
+
+type Perf = {
+  template_id: string;
+  template_name: string;
+  status: string;
+  goal: string;
+  campaigns: number;
+  manufacturers: number;
+  enough_data: boolean;
+  spend_paise: number | null;
+  conversations: number | null;
+  qualified: number | null;
+  orders: number | null;
+  cost_per_conversation_paise: number | null;
+  cost_per_qualified_paise: number | null;
+  cost_per_order_paise: number | null;
+};
+
+/** Results per template, to retire weak ones. Aggregates only; under 3 campaigns shows no numbers. */
+function TemplateResults({ templates }: { templates: AdTemplate[] }) {
+  const supabase = getSupabaseBrowser();
+  const [category, setCategory] = useState("");
+  const [applied, setApplied] = useState("");
+  const perf = useQuery({
+    queryKey: qk.system("template-performance", { category: applied }),
+    queryFn: async () =>
+      (unwrap(await supabase.rpc("template_performance", { p_category: applied || undefined })) ?? []) as unknown as Perf[],
+  });
+  const archive = useRpc(
+    async (t: AdTemplate) =>
+      unwrap(await supabase.rpc("sysadmin_upsert_ad_template", { p_id: t.id, p_template: { ...t, status: "archived" } as unknown as Json })),
+    { invalidate: [KEY, qk.system("template-performance", { category: applied })], success: (_d, t) => `${t.name} archived` },
+  );
+  const byId = new Map(templates.map((t) => [t.id, t]));
+  const money = (v: number | null) => (v == null ? "–" : formatINR(v, { whole: true }));
+  return (
+    <section className="grid gap-3" aria-labelledby="tpl-results">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 id="tpl-results" className="font-display text-lg font-semibold">Results by template</h2>
+          <p className="text-sm text-muted-foreground">
+            Across all manufacturers, from campaigns that have spent. Numbers show once a template has 3 such campaigns. The shortlist
+            favours templates that bring qualified leads cheaply.
+          </p>
+        </div>
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setApplied(category.trim());
+          }}
+        >
+          <Field label="Category" htmlFor="perf-cat">
+            <Input id="perf-cat" placeholder="All categories" value={category} onChange={(e) => setCategory(e.target.value)} className="w-48" />
+          </Field>
+          <Button type="submit" variant="outline">Show</Button>
+        </form>
+      </div>
+      <Card className="overflow-hidden p-0">
+        <Table className="min-w-[860px]">
+          <THead>
+            <TR>
+              <TH className="min-w-52">Template</TH>
+              <TH>Campaigns</TH>
+              <TH className="text-right">Spend</TH>
+              <TH className="text-right">Per conversation</TH>
+              <TH className="text-right">Per qualified lead</TH>
+              <TH className="text-right">Per order</TH>
+              <TH />
+            </TR>
+          </THead>
+          <TBody>
+            {(perf.data ?? []).map((r) => {
+              const t = byId.get(r.template_id);
+              return (
+                <TR key={r.template_id}>
+                  <TD>
+                    <div className="font-medium">{r.template_name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {tr(`adGoal.${r.goal}`)} · <span className="capitalize">{r.status}</span>
+                    </div>
+                  </TD>
+                  <TD className="tabular whitespace-nowrap">
+                    {formatNumber(r.campaigns)}
+                    {r.enough_data ? ` · ${r.manufacturers} brand${r.manufacturers === 1 ? "" : "s"}` : ""}
+                  </TD>
+                  {r.enough_data ? (
+                    <>
+                      <TD className="tabular text-right">{money(r.spend_paise)}</TD>
+                      <TD className="tabular text-right">{money(r.cost_per_conversation_paise)}</TD>
+                      <TD className="tabular text-right">{money(r.cost_per_qualified_paise)}</TD>
+                      <TD className="tabular text-right">{money(r.cost_per_order_paise)}</TD>
+                    </>
+                  ) : (
+                    <TD colSpan={4} className="text-right text-xs text-muted-foreground">
+                      Not enough data yet ({r.campaigns} of 3 campaigns)
+                    </TD>
+                  )}
+                  <TD className="text-right">
+                    {t && r.status === "active" && (
+                      <Button size="sm" variant="ghost" loading={archive.isPending && archive.variables?.id === t.id} onClick={() => archive.mutate(t)}>
+                        Retire
+                      </Button>
+                    )}
+                  </TD>
+                </TR>
+              );
+            })}
+          </TBody>
+        </Table>
+      </Card>
+      {perf.error && <ErrorState error={perf.error} onRetry={() => perf.refetch()} />}
+    </section>
   );
 }

@@ -4662,6 +4662,19 @@ export type Database = {
         Returns: number
       }
       ad_sync_targets: { Args: { p_manufacturer: string }; Returns: Json }
+      ad_template_scores: { Args: { p_category: string }; Returns: Json }
+      ad_template_totals: {
+        Args: { p_category?: string }
+        Returns: {
+          campaigns: number
+          conversations: number
+          manufacturers: number
+          orders: number
+          qualified: number
+          spend_paise: number
+          template_id: string
+        }[]
+      }
       ad_text_amounts: { Args: { p_text: string }; Returns: number[] }
       ad_unknown_placeholders: { Args: { p_text: string }; Returns: string[] }
       ads_overview: {
@@ -5733,6 +5746,25 @@ export type Database = {
           manufacturer_name: string
           spend_30d_paise: number
           status: string
+        }[]
+      }
+      template_performance: {
+        Args: { p_category?: string }
+        Returns: {
+          campaigns: number
+          conversations: number
+          cost_per_conversation_paise: number
+          cost_per_order_paise: number
+          cost_per_qualified_paise: number
+          enough_data: boolean
+          goal: string
+          manufacturers: number
+          orders: number
+          qualified: number
+          spend_paise: number
+          status: string
+          template_id: string
+          template_name: string
         }[]
       }
       tenant_users: {

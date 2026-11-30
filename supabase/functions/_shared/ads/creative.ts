@@ -48,10 +48,12 @@ export interface CatalogueProduct {
 
 export interface CreativeContext {
   today: string; // YYYY-MM-DD, IST
-  manufacturer: { name: string; city: string | null; state: string | null; industry?: string | null; buyer_types: string[] };
+  manufacturer: { name: string; city: string | null; state: string | null; industry?: string | null; buyer_types: string[]; category?: string | null };
   cities: string[];
   products: CatalogueProduct[];
   templates: AdTemplate[];
+  /** template_id -> results score (0..1, 0.5 = median) and label; only templates with 3+ campaigns that spent. */
+  performance?: Record<string, { score: number; label: string | null }>;
 }
 
 export interface AdDraft {
@@ -147,7 +149,7 @@ export interface RankInput {
   /** Only this template (duplicating an ad, or opening one from the library). */
   templateId?: string | null;
   /** template_id -> 0..1 results score (phase 4). */
-  performance?: Record<string, { score: number; label?: string }>;
+  performance?: Record<string, { score: number; label?: string | null }>;
 }
 
 /**
@@ -201,9 +203,10 @@ export function rankTemplates(ctx: CreativeContext, input: RankInput, limit = 3)
       if (hit) why.push("close to what you asked for");
     }
     if (t.image_slot === "product_photo" && !draft.image_path) score -= 10;
-    const perf = input.performance?.[t.id];
+    // Past results: the median (0.5) is neutral, better lifts, worse lowers.
+    const perf = (input.performance ?? ctx.performance)?.[t.id];
     if (perf) {
-      score += Math.round(Math.max(0, Math.min(1, perf.score)) * 30);
+      score += Math.round((Math.max(0, Math.min(1, perf.score)) - 0.5) * 60);
       if (perf.label) why.push(perf.label);
     }
     if (!why.length) why.push(`a good general ad for ${GOAL_LABEL[t.goal]}`);
