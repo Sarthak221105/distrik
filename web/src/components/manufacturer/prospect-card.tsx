@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Clock, MapPin, MessageSquare } from "lucide-react";
 import { FitScoreBadge } from "@/components/domain/badges";
+import { SourceBadge } from "@/components/domain/ads";
 import { Avatar, Tooltip } from "@/components/ui/misc";
 import { formatINRCompact } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ export type PipelineProspect = {
   assigned_rep_id: string | null;
   campaign_id: string | null;
   is_stale: boolean;
+  first_source?: string | null;
 };
 
 export function ProspectCard({
@@ -74,6 +76,7 @@ export function ProspectCard({
         )}
         {quotedPaise ? <span className="font-medium text-foreground tabular">{formatINRCompact(quotedPaise)} quoted</span> : null}
       </div>
+      {p.first_source && <SourceBadge source={p.first_source} className="justify-self-start" />}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           {repName ? (

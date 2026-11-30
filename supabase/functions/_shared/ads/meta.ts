@@ -1,0 +1,396 @@
+// Meta Marketing API (Graph API), for Click to WhatsApp campaigns on each
+// manufacturer's own ad account, Page and WhatsApp number.
+//
+// Facts this relies on (Meta developer docs, checked 2026-11-30):
+// - Budgets (daily_budget) are integers in the account currency's minor unit:
+//   paise for INR. Insights spend and account amount_spent are decimal rupee
+//   strings or minor units; spend_cap is written in rupees. setSpendCap reads
+//   the cap back and fails loudly if the units disagree.
+// - Campaigns: objective OUTCOME_ENGAGEMENT; is_adset_budget_sharing_enabled
+//   is required (v24+) when the budget sits on the ad set.
+// - Ad sets: destination_type WHATSAPP, optimization_goal CONVERSATIONS,
+//   billing_event IMPRESSIONS, promoted_object.page_id (the WhatsApp number
+//   must be linked to the Page). Radius targeting 1-80 km.
+// - Creative: link_data with call_to_action WHATSAPP_MESSAGE and a
+//   page_welcome_message that fills in the buyer's first message.
+// - Insights revise for up to 28 days; conversations started are the
+//   onsite_conversion.messaging_conversation_started_7d action.
+// - Limits: 4 budget changes per ad set per hour, 10 spend cap changes per
+//   account per day.
+//
+// Everything is created PAUSED and switched on as the last step, and a
+// partial create is deleted, so a retry never leaves a second campaign.
+
+import { env } from "../env.ts";
+import { paiseToRupeeString, rupeeStringToPaise } from "./money.ts";
+import {
+  type AccountState,
+  type AdCampaignSpec,
+  type AdsetChanges,
+  type AdsProvider,
+  AdsProviderError,
+  type CampaignDayInsight,
+  type CampaignRef,
+  type ConversionEvent,
+  type CreatedCampaign,
+  type HealthReport,
+  type ReviewStatus,
+} from "./provider.ts";
+
+export const GRAPH_VERSION = "v27.0";
+const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
+const CONVERSATION_ACTION = "onsite_conversion.messaging_conversation_started_7d";
+// Throttling and transient errors (code, or code:subcode).
+const RETRYABLE = new Set([1, 2, 4, 17, 32, 341, 613, 80000, 80004]);
+
+type Fetch = typeof fetch;
+type Json = Record<string, unknown>;
+
+interface GraphError {
+  message?: string;
+  type?: string;
+  code?: number;
+  error_subcode?: number;
+  error_user_msg?: string;
+  fbtrace_id?: string;
+}
+
+export function graphError(status: number, body: unknown): AdsProviderError {
+  const e = ((body as { error?: GraphError } | null)?.error ?? {}) as GraphError;
+  const code = e.code ?? 0;
+  const detail = e.error_user_msg || e.message || `HTTP ${status}`;
+  const tag = `meta_${code}${e.error_subcode ? `_${e.error_subcode}` : ""}`;
+  if (code === 190 || code === 102) return new AdsProviderError("token_invalid", `Meta token rejected: ${detail}`, false);
+  if (code === 10 || (code >= 200 && code < 300)) return new AdsProviderError("permission_denied", `Meta permission missing: ${detail}`, false);
+  return new AdsProviderError(tag, `${detail}${e.fbtrace_id ? ` (trace ${e.fbtrace_id})` : ""}`, status >= 500 || RETRYABLE.has(code));
+}
+
+function istTime(day: string, endOfDay = false): string {
+  return `${day}T${endOfDay ? "23:59:59" : "00:00:00"}+0530`;
+}
+
+function todayIst(now = new Date()): string {
+  return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/** Ad set targeting: a radius around the city centre, adults, in India. */
+export function targetingFor(c: { latitude: number; longitude: number; radiusKm: number }): Json {
+  return {
+    geo_locations: {
+      custom_locations: [{
+        latitude: Number(c.latitude.toFixed(6)),
+        longitude: Number(c.longitude.toFixed(6)),
+        radius: Math.min(80, Math.max(1, Math.round(c.radiusKm))),
+        distance_unit: "kilometer",
+      }],
+      location_types: ["home", "recent"],
+    },
+    age_min: 21,
+  };
+}
+
+/** The ad's link_data: the WhatsApp button and the message it fills in for the buyer. */
+export function linkDataFor(spec: Pick<AdCampaignSpec, "headline" | "body" | "prefilledText">, imageHash: string): Json {
+  return {
+    message: spec.body,
+    name: spec.headline,
+    image_hash: imageHash,
+    link: "https://api.whatsapp.com/send",
+    call_to_action: { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } },
+    page_welcome_message: {
+      type: "VISUAL_EDITOR",
+      version: 2,
+      landing_screen_type: "welcome_message",
+      media_type: "text",
+      text_format: {
+        customer_action_type: "autofill_message",
+        message: { text: "Hi! Tap send and we'll reply on WhatsApp.", autofill_message: { content: spec.prefilledText } },
+      },
+    },
+  };
+}
+
+/** Sums ad level insight rows into one row per campaign and day. */
+export function aggregateInsights(rows: Json[]): CampaignDayInsight[] {
+  const out = new Map<string, CampaignDayInsight>();
+  for (const r of rows) {
+    const campaign = String(r.campaign_id ?? "");
+    const day = String(r.date_start ?? "");
+    if (!campaign || !day) continue;
+    const key = `${campaign}:${day}`;
+    const row = out.get(key) ?? {
+      metaCampaignId: campaign, day, spendPaise: 0, impressions: 0, clicks: 0, conversationsStarted: 0, perAd: {},
+    };
+    const spend = rupeeStringToPaise(r.spend as string);
+    const actions = Array.isArray(r.actions) ? (r.actions as { action_type?: string; value?: string }[]) : [];
+    const conversations = Math.round(Number(actions.find((a) => a.action_type === CONVERSATION_ACTION)?.value ?? 0));
+    row.spendPaise += spend;
+    row.impressions += Number(r.impressions ?? 0);
+    row.clicks += Number(r.clicks ?? 0);
+    row.conversationsStarted += conversations;
+    if (r.ad_id) {
+      const ad = (row.perAd[String(r.ad_id)] ??= { spend_paise: 0, conversations: 0 });
+      ad.spend_paise += spend;
+      ad.conversations += conversations;
+    }
+    out.set(key, row);
+  }
+  return [...out.values()].sort((a, b) => (a.metaCampaignId + a.day).localeCompare(b.metaCampaignId + b.day));
+}
+
+/** Meta's review of a campaign's ads, reduced to one status. */
+export function reviewOf(ads: { effective_status?: string; ad_review_feedback?: { global?: Record<string, string> } }[]): {
+  status: ReviewStatus;
+  reason: string | null;
+} {
+  if (ads.length === 0) return { status: "in_review", reason: null };
+  const statuses = ads.map((a) => a.effective_status ?? "");
+  const reasons = [...new Set(ads.flatMap((a) => Object.values(a.ad_review_feedback?.global ?? {})))];
+  const reason = reasons.length ? reasons.join(" ").slice(0, 500) : null;
+  if (statuses.every((s) => s === "DISAPPROVED")) return { status: "rejected", reason };
+  if (statuses.some((s) => ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "PREAPPROVED"].includes(s))) {
+    return { status: statuses.some((s) => s === "DISAPPROVED" || s === "WITH_ISSUES") ? "with_issues" : "approved", reason };
+  }
+  if (statuses.some((s) => s === "WITH_ISSUES")) return { status: "with_issues", reason };
+  return { status: "in_review", reason };
+}
+
+/**
+ * The Conversions API body for a business messaging (WhatsApp) event. The
+ * ctwa_clid identifies the ad click; it is sent as is, not hashed. Value is
+ * in rupees, as Meta expects.
+ */
+export function conversionPayload(wabaId: string, e: ConversionEvent, testEventCode?: string | null): Json {
+  const event: Json = {
+    event_name: e.eventName,
+    event_time: Math.floor(e.eventTime.getTime() / 1000),
+    event_id: e.eventId,
+    action_source: "business_messaging",
+    messaging_channel: "whatsapp",
+    user_data: { whatsapp_business_account_id: wabaId, ctwa_clid: e.ctwaClid },
+  };
+  if (e.valuePaise !== null && e.valuePaise !== undefined) {
+    event.custom_data = { currency: "INR", value: Number(paiseToRupeeString(e.valuePaise)) };
+  }
+  const body: Json = { data: [event] };
+  if (testEventCode) body.test_event_code = testEventCode;
+  return body;
+}
+
+export class MetaMarketingApi implements AdsProvider {
+  readonly name = "meta";
+
+  constructor(private readonly token: string, private readonly fetchFn: Fetch = fetch) {}
+
+  private async call(method: "GET" | "POST" | "DELETE", path: string, params: Json = {}): Promise<Json> {
+    const url = new URL(path.startsWith("http") ? path : `${GRAPH}/${path.replace(/^\//, "")}`);
+    const init: RequestInit = { method, headers: { Authorization: `Bearer ${this.token}` } };
+    if (method === "GET" || method === "DELETE") {
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
+    } else {
+      init.headers = { ...init.headers, "Content-Type": "application/json" };
+      init.body = JSON.stringify(params);
+    }
+    let res: Response;
+    try {
+      res = await this.fetchFn(url, init);
+    } catch (e) {
+      throw new AdsProviderError("network", `Meta unreachable: ${e instanceof Error ? e.message : String(e)}`, true);
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok || (body as { error?: unknown } | null)?.error) throw graphError(res.status, body);
+    return (body ?? {}) as Json;
+  }
+
+  private act(adAccountId: string): string {
+    const id = adAccountId.startsWith("act_") ? adAccountId : `act_${adAccountId}`;
+    if (!/^act_\d+$/.test(id)) throw new AdsProviderError("invalid_ad_account", `Bad ad account id ${adAccountId}`);
+    return id;
+  }
+
+  async uploadImage(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string> {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const res = await this.call("POST", `${this.act(adAccountId)}/adimages`, { bytes: btoa(binary), name: filename });
+    const images = (res.images ?? {}) as Record<string, { hash?: string }>;
+    const hash = Object.values(images)[0]?.hash;
+    if (!hash) throw new AdsProviderError("image_upload_failed", "Meta returned no image hash");
+    return hash;
+  }
+
+  async createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
+    if (spec.imageHashes.length === 0) {
+      throw new AdsProviderError("image_required", "The ad template has no image; add one in the template library");
+    }
+    const act = this.act(spec.adAccountId);
+    const created: string[] = [];
+    try {
+      const campaign = await this.call("POST", `${act}/campaigns`, {
+        name: `${spec.name} [${spec.adCampaignId.slice(0, 8)}]`,
+        objective: "OUTCOME_ENGAGEMENT",
+        special_ad_categories: [],
+        buying_type: "AUCTION",
+        is_adset_budget_sharing_enabled: false,
+        status: "PAUSED",
+      });
+      const campaignId = String(campaign.id);
+      created.push(campaignId);
+
+      const startsLater = spec.startsOn > todayIst();
+      const adset = await this.call("POST", `${act}/adsets`, {
+        name: `${spec.city} ${spec.radiusKm} km`,
+        campaign_id: campaignId,
+        daily_budget: spec.dailyBudgetPaise,
+        billing_event: "IMPRESSIONS",
+        optimization_goal: "CONVERSATIONS",
+        bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+        destination_type: "WHATSAPP",
+        promoted_object: { page_id: spec.pageId },
+        targeting: targetingFor(spec),
+        ...(startsLater ? { start_time: istTime(spec.startsOn) } : {}),
+        ...(spec.endsOn ? { end_time: istTime(spec.endsOn, true) } : {}),
+        status: "ACTIVE", // delivery is held by the paused campaign
+      });
+      const adsetId = String(adset.id);
+
+      const ads: CreatedCampaign["ads"] = [];
+      for (const [i, hash] of spec.imageHashes.slice(0, 4).entries()) {
+        const label = `Creative ${String.fromCharCode(65 + i)}`;
+        const creative = await this.call("POST", `${act}/adcreatives`, {
+          name: `${spec.name} · ${label}`,
+          object_story_spec: { page_id: spec.pageId, link_data: linkDataFor(spec, hash) },
+        });
+        const ad = await this.call("POST", `${act}/ads`, {
+          name: `${spec.name} · ${label}`,
+          adset_id: adsetId,
+          creative: { creative_id: String(creative.id) },
+          status: "ACTIVE",
+        });
+        ads.push({ metaAdId: String(ad.id), label });
+      }
+      return { metaCampaignId: campaignId, metaAdsetId: adsetId, ads };
+    } catch (e) {
+      // Deleting the campaign removes its ad sets and ads.
+      for (const id of created) await this.call("DELETE", id).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  async setCampaignActive(metaCampaignId: string, active: boolean): Promise<void> {
+    await this.call("POST", metaCampaignId, { status: active ? "ACTIVE" : "PAUSED" });
+  }
+
+  async updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void> {
+    const current = await this.call("GET", metaAdsetId, { fields: "daily_budget,end_time,targeting" });
+    const params: Json = {};
+    if (Number(current.daily_budget) !== changes.dailyBudgetPaise) params.daily_budget = changes.dailyBudgetPaise;
+    const wantEnd = changes.endsOn ? istTime(changes.endsOn, true) : null;
+    // Meta returns "2026-12-31T23:59:59+0530"; Date wants "+05:30".
+    const haveEnd = current.end_time
+      ? todayIst(new Date(String(current.end_time).replace(/([+-]\d{2})(\d{2})$/, "$1:$2")))
+      : null;
+    if ((changes.endsOn ?? null) !== haveEnd) params.end_time = wantEnd ?? 0;
+    const loc = ((current.targeting as Json | undefined)?.geo_locations as Json | undefined)?.custom_locations as
+      | { radius?: number }[]
+      | undefined;
+    if (!loc?.[0] || Number(loc[0].radius) !== Math.round(changes.radiusKm)) params.targeting = targetingFor(changes);
+    if (Object.keys(params).length) await this.call("POST", metaAdsetId, params);
+  }
+
+  async insights(adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]> {
+    if (campaigns.length === 0 || days.length === 0) return [];
+    const sorted = [...days].sort();
+    const rows: Json[] = [];
+    let next: string | null = null;
+    let page = 0;
+    do {
+      const res: Json = next
+        ? await this.call("GET", next)
+        : await this.call("GET", `${this.act(adAccountId)}/insights`, {
+          level: "ad",
+          time_increment: "1",
+          time_range: { since: sorted[0], until: sorted[sorted.length - 1] },
+          fields: "campaign_id,ad_id,spend,impressions,clicks,actions,date_start",
+          filtering: [{ field: "campaign.id", operator: "IN", value: campaigns.map((c) => c.metaCampaignId) }],
+          limit: "500",
+        });
+      rows.push(...((res.data ?? []) as Json[]));
+      next = ((res.paging as Json | undefined)?.next as string | undefined) ?? null;
+    } while (next && ++page < 50);
+    // Days with no delivery come back as no rows; report them as zero so a
+    // revision down to nothing is still charged back.
+    const found = aggregateInsights(rows);
+    const have = new Set(found.map((r) => `${r.metaCampaignId}:${r.day}`));
+    for (const c of campaigns) {
+      for (const day of sorted) {
+        if (!have.has(`${c.metaCampaignId}:${day}`)) {
+          found.push({ metaCampaignId: c.metaCampaignId, day, spendPaise: 0, impressions: 0, clicks: 0, conversationsStarted: 0, perAd: {} });
+        }
+      }
+    }
+    return found;
+  }
+
+  async review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
+    const res = await this.call("GET", `${metaCampaignId}/ads`, { fields: "effective_status,ad_review_feedback", limit: "50" });
+    return reviewOf((res.data ?? []) as { effective_status?: string; ad_review_feedback?: { global?: Record<string, string> } }[]);
+  }
+
+  async account(adAccountId: string): Promise<AccountState> {
+    const a = await this.call("GET", this.act(adAccountId), {
+      fields: "amount_spent,spend_cap,currency,timezone_name,account_status",
+    });
+    // The read fields are documented in the minor unit (paise).
+    const cap = Number(a.spend_cap ?? 0);
+    return {
+      amountSpentPaise: Math.round(Number(a.amount_spent ?? 0)),
+      spendCapPaise: cap > 0 ? Math.round(cap) : null,
+      currency: String(a.currency ?? ""),
+      timezone: String(a.timezone_name ?? ""),
+      accountStatus: Number(a.account_status ?? 0),
+    };
+  }
+
+  async setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void> {
+    // spend_cap 0 means "no cap", so a cap of nothing is written as one rupee.
+    const paise = Math.max(100, spendCapPaise);
+    await this.call("POST", this.act(adAccountId), { spend_cap: paiseToRupeeString(paise) });
+    const back = await this.account(adAccountId);
+    if (back.spendCapPaise === null || Math.abs(back.spendCapPaise - paise) > 100) {
+      throw new AdsProviderError("spend_cap_mismatch",
+        `Wrote a spend cap of ₹${paiseToRupeeString(paise)} but Meta reports ${back.spendCapPaise ?? "none"}; check the units`);
+    }
+  }
+
+  async sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
+    if (!/^\d+$/.test(datasetId)) throw new AdsProviderError("invalid_dataset", `Bad dataset id ${datasetId}`);
+    if (!/^\d+$/.test(wabaId)) throw new AdsProviderError("invalid_waba", `Bad WhatsApp Business Account id ${wabaId}`);
+    const res = await this.call("POST", `${datasetId}/events`, conversionPayload(wabaId, event, env("META_CAPI_TEST_EVENT_CODE") || null));
+    const received = Number(res.events_received ?? 0);
+    if (received < 1) throw new AdsProviderError("event_not_received", `Meta received no event: ${JSON.stringify(res).slice(0, 300)}`);
+    return { eventsReceived: received, fbtraceId: typeof res.fbtrace_id === "string" ? res.fbtrace_id : null };
+  }
+
+  async health(adAccountId: string, pageId: string | null): Promise<HealthReport> {
+    const checks: HealthReport["checks"] = [];
+    try {
+      const a = await this.call("GET", this.act(adAccountId), { fields: "name,account_status,currency,timezone_name,disable_reason" });
+      checks.push({ key: "account", ok: Number(a.account_status) === 1, detail: `${a.name ?? adAccountId}: status ${a.account_status}` });
+      checks.push({ key: "currency", ok: a.currency === "INR", detail: `Currency ${a.currency}` });
+      checks.push({ key: "timezone", ok: a.timezone_name === "Asia/Kolkata", detail: `Time zone ${a.timezone_name}` });
+    } catch (e) {
+      checks.push({ key: "account", ok: false, detail: e instanceof Error ? e.message : String(e) });
+    }
+    if (pageId) {
+      try {
+        const p = await this.call("GET", pageId, { fields: "name" });
+        checks.push({ key: "page", ok: true, detail: String(p.name ?? pageId) });
+      } catch (e) {
+        checks.push({ key: "page", ok: false, detail: e instanceof Error ? e.message : String(e) });
+      }
+    } else {
+      checks.push({ key: "page", ok: false, detail: "No Page id" });
+    }
+    return { ok: checks.every((c) => c.ok), checks };
+  }
+}

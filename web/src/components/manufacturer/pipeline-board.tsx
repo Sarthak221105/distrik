@@ -53,7 +53,7 @@ export function PipelineBoard() {
       const [p, q, c, cmp, neg] = await Promise.all([
         supabase
           .from("prospects")
-          .select("id, name, city, type, stage, stage_changed_at, fit_score, assigned_rep_id, campaign_id, is_stale")
+          .select("id, name, city, type, stage, stage_changed_at, fit_score, assigned_rep_id, campaign_id, is_stale, first_source")
           .eq("review_status", "approved")
           .order("stage_changed_at", { ascending: false })
           .limit(2000),

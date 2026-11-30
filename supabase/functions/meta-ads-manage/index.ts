@@ -1,0 +1,175 @@
+// meta-ads-manage: pushes ad campaigns to Meta (queue ad_ops).
+//
+// Jobs are { ad_campaign_id } or { op: "health", manufacturer_id }. Each job
+// reads the campaign's wanted state from ad_op_load and makes Meta match it:
+//   create   - launched by the system admin: upload images, create campaign,
+//              ad set, creatives and ads (all paused), record the ids, then
+//              switch the campaign on
+//   activate - should run: push budget, end date and radius, switch on
+//   pause    - should not run (paused, low balance, ended): switch off
+// The job is idempotent; ad_op_done requeues it if the campaign changed while
+// Meta was being called.
+
+import { getAdsProvider, AdsProviderError, type AdCampaignSpec } from "../_shared/ads/provider.ts";
+import { locate as locateCity, UnknownCityError } from "../_shared/ads/location.ts";
+import { errorMessage } from "../_shared/log.ts";
+import { rpc } from "../_shared/supabase.ts";
+import { type JobContext, PermanentError, serveWorker } from "../_shared/worker.ts";
+
+const MAX_ATTEMPTS = 6;
+
+interface Loaded {
+  action: "create" | "activate" | "pause" | "none";
+  campaign: {
+    id: string;
+    manufacturer_id: string;
+    name: string;
+    city: string;
+    radius_km: number;
+    daily_budget_paise: number;
+    starts_on: string;
+    ends_on: string | null;
+    meta_campaign_id: string | null;
+    meta_adset_id: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    creative_overrides: { headline?: string; body?: string } | null;
+    updated_at: string;
+  };
+  template: { headline: string; body: string; prefilled_text: string; image_paths: string[] } | null;
+  assets: { ad_account_id: string | null; page_id: string | null; token_ref: string | null } | null;
+  whatsapp_display_number: string | null;
+}
+
+/** Centre of the radius; an unknown city cannot be retried into existence. */
+function locate(c: Pick<Loaded["campaign"], "city" | "latitude" | "longitude">) {
+  try {
+    return locateCity(c);
+  } catch (e) {
+    if (e instanceof UnknownCityError) throw new PermanentError(e.message);
+    throw e;
+  }
+}
+
+async function campaignJob(adCampaignId: string, ctx: JobContext) {
+  const { svc } = ctx;
+  const log = ctx.log.child({ ad_campaign_id: adCampaignId });
+  const loaded = await rpc<Loaded>(svc, "ad_op_load", { p_ad_campaign: adCampaignId });
+  if (loaded.action === "none") {
+    log.info("ad_op_nothing_to_do");
+    return;
+  }
+  const c = loaded.campaign;
+  if (!loaded.assets?.ad_account_id || !loaded.assets.page_id) {
+    throw new PermanentError("The manufacturer's ad account or Page is missing");
+  }
+  const provider = await getAdsProvider(loaded.assets.token_ref);
+
+  try {
+    if (loaded.action === "create") {
+      const t = loaded.template;
+      if (!t) throw new PermanentError("The campaign's template is missing");
+      const hashes: string[] = [];
+      for (const path of t.image_paths ?? []) {
+        const { data, error } = await svc.storage.from("ad-creatives").download(path);
+        if (error || !data) throw new Error(`Could not read creative ${path}: ${error?.message ?? "missing"}`);
+        hashes.push(await provider.uploadImage(loaded.assets.ad_account_id, new Uint8Array(await data.arrayBuffer()), path.split("/").pop()!));
+      }
+      const spec: AdCampaignSpec = {
+        adCampaignId: c.id,
+        adAccountId: loaded.assets.ad_account_id,
+        pageId: loaded.assets.page_id,
+        whatsappDisplayNumber: loaded.whatsapp_display_number,
+        name: c.name,
+        city: c.city,
+        ...locate(c),
+        radiusKm: c.radius_km,
+        dailyBudgetPaise: c.daily_budget_paise,
+        startsOn: c.starts_on,
+        endsOn: c.ends_on,
+        headline: c.creative_overrides?.headline ?? t.headline,
+        body: c.creative_overrides?.body ?? t.body,
+        imageHashes: hashes,
+        prefilledText: t.prefilled_text,
+      };
+      const created = await provider.createCampaign(spec);
+      try {
+        await rpc(svc, "ad_op_created", {
+          p_ad_campaign: c.id,
+          p_meta_campaign_id: created.metaCampaignId,
+          p_meta_adset_id: created.metaAdsetId,
+          p_ads: created.ads.map((a) => ({ meta_ad_id: a.metaAdId, label: a.label })),
+        });
+      } catch (e) {
+        // Not recorded: leave nothing running on Meta that we do not know about.
+        log.error("ad_op_record_failed", { meta_campaign_id: created.metaCampaignId, error: errorMessage(e) });
+        await provider.setCampaignActive(created.metaCampaignId, false).catch(() => undefined);
+        throw e;
+      }
+      await provider.setCampaignActive(created.metaCampaignId, true);
+      const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: "activate", p_seen_updated_at: c.updated_at });
+      log.info("ad_campaign_created", { provider: provider.name, ads: created.ads.length, outcome });
+      return;
+    }
+
+    if (!c.meta_campaign_id) throw new PermanentError("The campaign is not on Meta");
+    if (loaded.action === "activate") {
+      if (c.meta_adset_id) {
+        await provider.updateAdset(c.meta_adset_id, {
+          dailyBudgetPaise: c.daily_budget_paise,
+          endsOn: c.ends_on,
+          radiusKm: c.radius_km,
+          ...locate(c),
+        });
+      }
+      await provider.setCampaignActive(c.meta_campaign_id, true);
+    } else {
+      await provider.setCampaignActive(c.meta_campaign_id, false);
+    }
+    const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: loaded.action, p_seen_updated_at: c.updated_at });
+    log.info("ad_campaign_synced", { provider: provider.name, action: loaded.action, outcome });
+  } catch (e) {
+    const permanent = e instanceof PermanentError || (e instanceof AdsProviderError && !e.retryable);
+    const final = permanent || ctx.readCt >= MAX_ATTEMPTS;
+    await rpc(svc, "ad_op_failed", { p_ad_campaign: c.id, p_error: errorMessage(e), p_final: final }).catch(() => undefined);
+    if (permanent && !(e instanceof PermanentError)) throw new PermanentError(errorMessage(e));
+    throw e;
+  }
+}
+
+async function healthJob(manufacturerId: string, ctx: JobContext) {
+  const { svc } = ctx;
+  const { data: assets, error } = await svc.from("meta_assets")
+    .select("ad_account_id, page_id, token_ref").eq("manufacturer_id", manufacturerId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!assets?.ad_account_id) throw new PermanentError("No ad account to check");
+  let report;
+  try {
+    const provider = await getAdsProvider(assets.token_ref);
+    report = { ...(await provider.health(assets.ad_account_id, assets.page_id)), provider: provider.name };
+  } catch (e) {
+    report = { ok: false, checks: [{ key: "token", ok: false, detail: errorMessage(e) }] };
+  }
+  await rpc(svc, "ad_record_account_sync", {
+    p_manufacturer: manufacturerId,
+    p_health: { ...report, checked_at: new Date().toISOString() },
+  });
+  ctx.log.info("meta_health_checked", { manufacturer_id: manufacturerId, ok: report.ok });
+}
+
+serveWorker<{ ad_campaign_id?: string; op?: string; manufacturer_id?: string }>({
+  name: "meta-ads-manage",
+  queue: "ad_ops",
+  vt: 180,
+  batch: 5,
+  maxAttempts: MAX_ATTEMPTS,
+  budgetMs: 100_000,
+  async handle(job, ctx) {
+    if (job?.op === "health") {
+      if (!job.manufacturer_id) throw new PermanentError("health job has no manufacturer_id");
+      return await healthJob(job.manufacturer_id, ctx);
+    }
+    if (!job?.ad_campaign_id) throw new PermanentError("job has no ad_campaign_id");
+    return await campaignJob(job.ad_campaign_id, ctx);
+  },
+});

@@ -18,6 +18,7 @@ import { Label, NativeSelect, Textarea } from "@/components/ui/input";
 import { Separator } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConfidenceTag, MatchStatusBadge, ReviewStatusBadge, StagePill, StatusBadge } from "@/components/domain/badges";
+import { SourceBadge } from "@/components/domain/ads";
 import { ConversationThread } from "@/components/domain/conversation-thread";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { FitBreakdownPanel, ResearchPanel } from "@/components/manufacturer/fit-breakdown-panel";
@@ -55,7 +56,7 @@ export function ProspectDetail({ id }: { id: string }) {
       unwrap(
         await supabase
           .from("prospects")
-          .select("*, source:sources(name), campaign:campaigns(id, name)")
+          .select("*, source:sources(name), campaign:campaigns(id, name), attributions:prospect_attributions(kind, source_type, headline, is_first_touch, created_at)")
           .eq("id", id)
           .maybeSingle(),
       ),
@@ -173,6 +174,11 @@ export function ProspectDetail({ id }: { id: string }) {
   const p = prospect.data;
   const source = p.source as { name: string } | null;
   const campaign = p.campaign as { id: string; name: string } | null;
+  // How the buyer first reached us, with the ad headline when it was an ad.
+  const touches = ((p.attributions ?? []) as { kind: string; source_type: string | null; headline: string | null; is_first_touch: boolean; created_at: string }[])
+    .slice()
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const firstTouch = touches.find((a) => a.is_first_touch) ?? touches[0] ?? null;
   const qualification = (p.qualification && typeof p.qualification === "object" && !Array.isArray(p.qualification)
     ? p.qualification
     : {}) as Record<string, { value?: string; at?: string } | string>;
@@ -191,6 +197,14 @@ export function ProspectDetail({ id }: { id: string }) {
             {p.name} <StagePill stage={p.stage} />
             {p.review_status !== "approved" && <ReviewStatusBadge status={p.review_status} />}
             {p.is_stale && <StatusBadge status="stale" />}
+            {p.first_source && (
+              <SourceBadge
+                source={p.first_source}
+                sourceType={firstTouch?.source_type}
+                headline={firstTouch?.headline}
+                className="max-w-xs font-normal"
+              />
+            )}
           </span>
         }
         description={`${titleCase(p.type)}${p.city ? ` · ${p.city}` : ""}${p.state ? `, ${p.state}` : ""} · in ${t(`stage.${p.stage}`)} since ${formatDate(p.stage_changed_at)}`}
@@ -437,6 +451,9 @@ export function ProspectDetail({ id }: { id: string }) {
                     <dt className="text-xs text-muted-foreground">Source</dt>
                     <dd>
                       {source?.name ?? "–"}
+                      {touches.length > 1 && (
+                        <span className="block text-xs text-muted-foreground">Came back {touches.length - 1} more time{touches.length > 2 ? "s" : ""} from ads or links</span>
+                      )}
                       {p.source_url && (
                         <a href={p.source_url} target="_blank" rel="noopener noreferrer" className="ml-1 inline-flex items-center text-primary" aria-label="Open source listing in a new tab">
                           <ExternalLink className="size-3" aria-hidden />

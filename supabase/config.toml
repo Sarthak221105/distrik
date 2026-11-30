@@ -415,6 +415,10 @@ RESEND_API_KEY = "env(RESEND_API_KEY)"
 EMAIL_FROM = "env(EMAIL_FROM)"
 APP_URL = "env(APP_URL)"
 GOOGLE_PLACES_API_KEY = "env(GOOGLE_PLACES_API_KEY)"
+META_ADS_PROVIDER = "env(META_ADS_PROVIDER)"
+META_SYSTEM_USER_TOKEN = "env(META_SYSTEM_USER_TOKEN)"
+META_CAPI_TEST_EVENT_CODE = "env(META_CAPI_TEST_EVENT_CODE)"
+INDIAMART_PROVIDER = "env(INDIAMART_PROVIDER)"
 
 [analytics]
 enabled = true
@@ -478,4 +482,20 @@ verify_jwt = false
 
 # Public landing page signup (rate limited and honeypot protected inside the function).
 [functions.public-signup]
+verify_jwt = false
+
+# Ad workers, woken by pg_cron with the worker secret.
+[functions.meta-ads-manage]
+verify_jwt = false
+
+[functions.meta-insights-sync]
+verify_jwt = false
+
+[functions.indiamart-pull]
+verify_jwt = false
+
+[functions.indiamart-webhook]
+verify_jwt = false
+
+[functions.meta-conversions]
 verify_jwt = false

@@ -7,6 +7,7 @@ import { ArrowLeft, Clock, CloudOff, Copy, MapPin, MessageCircle, Moon, Phone, S
 import { toast } from "sonner";
 import { useViewer } from "@/components/providers";
 import { FitScoreBadge, StagePill } from "@/components/domain/badges";
+import { SourceBadge } from "@/components/domain/ads";
 import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/domain/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import { ContactsCard, TalkingPoints, consentOf } from "@/components/rep/lead-pr
 import { LeadThread } from "@/components/rep/lead-thread";
 import { PoUpload } from "@/components/rep/po-upload";
 import { SyncStatusList } from "@/components/rep/sync-status-list";
+import { CallTaskBanner } from "@/components/rep/call-task";
 import { clickToChatInvite, telLink, waLink } from "@/components/rep/helpers";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { RpcError, toAppError } from "@/lib/errors";
@@ -32,7 +34,7 @@ import type { LeadEvent, LeadRecord, ProspectStage } from "@/lib/offline/types";
 import { warmPageCache } from "@/lib/offline/sw-register";
 
 const LEAD_SELECT =
-  "id, name, type, category, address, city, state, pincode, stage, stage_changed_at, fit_score, research, qualification, ref_code, is_stale, is_customer, assigned_rep_id, confidence, source_url, contacts(id, name, role, phone_e164, is_primary, erased_at, consents(status, channel)), conversations(id, contact_id, ai_paused, paused_reason, unread_count, last_inbound_at, channel)";
+  "id, name, type, category, address, city, state, pincode, stage, stage_changed_at, fit_score, research, qualification, ref_code, is_stale, is_customer, assigned_rep_id, confidence, source_url, first_source, contacts(id, name, role, phone_e164, is_primary, erased_at, consents(status, channel)), conversations(id, contact_id, ai_paused, paused_reason, unread_count, last_inbound_at, channel)";
 
 type LeadData = { lead: LeadRecord; events: LeadEvent[]; offline: boolean; savedAt: number | null };
 
@@ -155,6 +157,8 @@ export function LeadDetail({ id }: { id: string }) {
             </Badge>
           )}
           <FitScoreBadge score={lead.fit_score} />
+          {/* Records cached offline before this field existed have no source. */}
+          <SourceBadge source={lead.first_source} />
           {lead.is_stale && (
             <Badge tone="neutral">
               <Moon aria-hidden /> Stale
@@ -226,6 +230,13 @@ export function LeadDetail({ id }: { id: string }) {
           )}
         </div>
       </Card>
+
+      {!query.data?.offline && (
+        <CallTaskBanner
+          prospectId={id}
+          enquiry={(lead.research as { enquiry?: Record<string, unknown> } | null)?.enquiry ?? null}
+        />
+      )}
 
       <SyncStatusList userId={viewer.userId} prospectId={id} hideWhenEmpty />
 

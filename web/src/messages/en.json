@@ -24,7 +24,11 @@
     "applications": "Applications",
     "jobs": "Jobs",
     "leadReview": "Lead Review",
-    "health": "Platform health"
+    "health": "Platform health",
+    "ads": "Ads",
+    "meta": "Meta assets",
+    "wallets": "Ad wallets",
+    "integrations": "Integrations"
   },
   "stage": {
     "new": "New",
@@ -71,5 +75,55 @@
     "low_classification_confidence": "Low classification confidence",
     "flagged_by_rep": "Flagged by a rep",
     "missing_phone": "Missing phone number"
+  },
+  "adStatus": {
+    "draft": "Draft",
+    "pending_approval": "Awaiting approval",
+    "approved": "Approved",
+    "active": "Running",
+    "paused": "Paused",
+    "paused_low_balance": "Paused: low balance",
+    "rejected": "Rejected",
+    "rejected_by_meta": "Rejected by Meta",
+    "ended": "Ended"
+  },
+  "ledgerKind": {
+    "top_up": "Top-up",
+    "spend": "Ad spend",
+    "fee": "Management fee",
+    "fee_gst": "GST on fee",
+    "adjustment": "Adjustment",
+    "refund": "Refund",
+    "arrears_settled": "Arrears paid"
+  },
+  "leadSource": {
+    "ctwa_ad": "Meta ad",
+    "post": "Boosted post",
+    "indiamart": "IndiaMART",
+    "qr": "QR code",
+    "referral": "Referral",
+    "expo": "Expo",
+    "google_ads": "Google ads",
+    "whatsapp_inbound": "WhatsApp"
+  },
+  "changeStatus": {
+    "pending": "Awaiting approval",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "cancelled": "Cancelled"
+  },
+  "indiamartStatus": {
+    "pending": "Connecting",
+    "active": "Connected",
+    "expired_key": "Key expired",
+    "error": "Failing",
+    "disabled": "Disconnected"
+  },
+  "indiamartQueryType": {
+    "W": "Direct enquiry",
+    "B": "Buy lead",
+    "P": "Phone call",
+    "BIZ": "Catalogue view",
+    "WA": "WhatsApp enquiry"
   }
 }

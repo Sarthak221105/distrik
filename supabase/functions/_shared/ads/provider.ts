@@ -1,0 +1,232 @@
+// Ads providers, selected by META_ADS_PROVIDER: sandbox (default: no network,
+// deterministic numbers) or meta (the Marketing API, ./meta.ts).
+//
+// Money crosses this interface in integer paise only.
+
+import { config, env } from "../env.ts";
+
+export interface AdCampaignSpec {
+  adCampaignId: string;
+  adAccountId: string;
+  pageId: string;
+  whatsappDisplayNumber: string | null;
+  name: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  radiusKm: number;
+  dailyBudgetPaise: number;
+  startsOn: string; // YYYY-MM-DD, Asia/Kolkata
+  endsOn: string | null;
+  headline: string;
+  body: string;
+  /** Hashes from uploadImage; one ad is created per image. */
+  imageHashes: string[];
+  prefilledText: string;
+}
+
+export interface CreatedCampaign {
+  metaCampaignId: string;
+  metaAdsetId: string;
+  ads: { metaAdId: string; label: string }[];
+}
+
+export interface CampaignRef {
+  metaCampaignId: string;
+  dailyBudgetPaise: number;
+}
+
+export interface CampaignDayInsight {
+  metaCampaignId: string;
+  day: string; // YYYY-MM-DD in the ad account's time zone (Asia/Kolkata)
+  spendPaise: number;
+  impressions: number;
+  clicks: number;
+  conversationsStarted: number;
+  perAd: Record<string, { spend_paise: number; conversations: number }>;
+}
+
+export interface AccountState {
+  amountSpentPaise: number;
+  spendCapPaise: number | null; // null: no cap
+  currency: string;
+  timezone: string;
+  accountStatus: number; // 1 = active
+}
+
+export interface AdsetChanges {
+  dailyBudgetPaise: number;
+  endsOn: string | null;
+  radiusKm: number;
+  latitude: number;
+  longitude: number;
+}
+
+export type ReviewStatus = "in_review" | "approved" | "rejected" | "with_issues";
+
+export interface HealthReport {
+  ok: boolean;
+  checks: { key: string; ok: boolean; detail: string }[];
+}
+
+/** One Conversions API event for a buyer who came from a Click to WhatsApp ad. */
+export interface ConversionEvent {
+  eventName: "LeadSubmitted" | "QualifiedLead" | "Purchase";
+  /** Unique per event (our event_key); Meta does not deduplicate business messaging events. */
+  eventId: string;
+  eventTime: Date;
+  ctwaClid: string;
+  valuePaise: number | null;
+}
+
+export interface AdsProvider {
+  readonly name: string;
+  uploadImage(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string>;
+  createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign>;
+  setCampaignActive(metaCampaignId: string, active: boolean): Promise<void>;
+  updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void>;
+  insights(adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]>;
+  review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }>;
+  account(adAccountId: string): Promise<AccountState>;
+  setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void>;
+  health(adAccountId: string, pageId: string | null): Promise<HealthReport>;
+  sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }>;
+}
+
+export class AdsProviderError extends Error {
+  constructor(readonly code: string, message: string, readonly retryable = false) {
+    super(message);
+    this.name = "AdsProviderError";
+  }
+}
+
+/** Small deterministic hash so the sandbox returns the same numbers for the same campaign and day. */
+function unit(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 10000) / 10000;
+}
+
+/** Local and staging: no network, deterministic spend between 60% and 120% of the daily budget. */
+export class SandboxAds implements AdsProvider {
+  readonly name = "sandbox";
+  readonly calls: { op: string; args: unknown[] }[] = [];
+  private spent = new Map<string, number>();
+  private caps = new Map<string, number>();
+
+  /** The sandbox has no account; the worker tells it what has been spent so far. */
+  setAmountSpent(adAccountId: string, paise: number) {
+    this.spent.set(adAccountId, paise);
+  }
+
+  uploadImage(adAccountId: string, _bytes: Uint8Array, filename: string): Promise<string> {
+    this.calls.push({ op: "uploadImage", args: [adAccountId, filename] });
+    return Promise.resolve(`sbx-img-${unit(filename).toString(36).slice(2, 10)}`);
+  }
+  createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
+    this.calls.push({ op: "createCampaign", args: [spec.adCampaignId] });
+    const short = spec.adCampaignId.replace(/-/g, "").slice(0, 10);
+    // One ad per image, like Meta; two when the template has none (an A/B pair).
+    const labels = (spec.imageHashes.length ? spec.imageHashes : ["", ""]).map((_, i) => `Creative ${String.fromCharCode(65 + i)}`);
+    return Promise.resolve({
+      metaCampaignId: `sbx-cmp-${short}`,
+      metaAdsetId: `sbx-set-${short}`,
+      ads: labels.map((label, i) => ({
+        metaAdId: `sbx-ad-${short}-${String.fromCharCode(97 + i)}`,
+        label,
+      })),
+    });
+  }
+  setCampaignActive(metaCampaignId: string, active: boolean): Promise<void> {
+    this.calls.push({ op: active ? "resume" : "pause", args: [metaCampaignId] });
+    return Promise.resolve();
+  }
+  updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void> {
+    this.calls.push({ op: "updateAdset", args: [metaAdsetId, changes.dailyBudgetPaise] });
+    return Promise.resolve();
+  }
+  insights(_adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]> {
+    return Promise.resolve(campaigns.flatMap((c) => days.map((day) => {
+      const id = c.metaCampaignId;
+      const r = unit(`${id}:${day}`);
+      const spendPaise = Math.round(c.dailyBudgetPaise * (0.6 + 0.6 * r));
+      const conversationsStarted = Math.max(0, Math.round(spendPaise / 4500 * (0.7 + 0.6 * unit(`c:${day}`))));
+      const splitA = Math.round(spendPaise * (0.4 + 0.2 * unit(`a:${id}`)));
+      const convA = Math.round(conversationsStarted * (splitA / Math.max(1, spendPaise)));
+      const short = id.replace(/^sbx-cmp-/, "");
+      return {
+        metaCampaignId: id,
+        day,
+        spendPaise,
+        impressions: Math.round(spendPaise / 100 * (55 + 30 * r)),
+        clicks: Math.round(conversationsStarted * 1.6),
+        conversationsStarted,
+        perAd: {
+          [`sbx-ad-${short}-a`]: { spend_paise: splitA, conversations: convA },
+          [`sbx-ad-${short}-b`]: { spend_paise: spendPaise - splitA, conversations: conversationsStarted - convA },
+        },
+      };
+    })));
+  }
+  review(_metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
+    return Promise.resolve({ status: "approved", reason: null });
+  }
+  account(adAccountId: string): Promise<AccountState> {
+    return Promise.resolve({
+      amountSpentPaise: this.spent.get(adAccountId) ?? 0,
+      spendCapPaise: this.caps.get(adAccountId) ?? null,
+      currency: "INR",
+      timezone: "Asia/Kolkata",
+      accountStatus: 1,
+    });
+  }
+  setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void> {
+    this.calls.push({ op: "setSpendCap", args: [adAccountId, spendCapPaise] });
+    this.caps.set(adAccountId, spendCapPaise);
+    return Promise.resolve();
+  }
+  sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
+    this.calls.push({ op: "sendConversion", args: [datasetId, wabaId, event] });
+    return Promise.resolve({ eventsReceived: 1, fbtraceId: `sbx-${event.eventId}` });
+  }
+
+  health(_adAccountId: string, pageId: string | null): Promise<HealthReport> {
+    const checks = [
+      { key: "account", ok: true, detail: "Sandbox ad account" },
+      { key: "page", ok: Boolean(pageId), detail: pageId ? "Sandbox page" : "No Page id" },
+    ];
+    return Promise.resolve({ ok: checks.every((c) => c.ok), checks });
+  }
+  /** Test helper. */
+  spendCapOf(adAccountId: string): number | undefined {
+    return this.caps.get(adAccountId);
+  }
+}
+
+/**
+ * meta_assets.token_ref names the secret that holds the token. Only META_*
+ * names are accepted, so a stored reference can never point at another
+ * secret (the service role key, the worker secret).
+ */
+export function tokenFromRef(ref: string | null | undefined): string {
+  const name = (ref || "META_SYSTEM_USER_TOKEN").trim();
+  if (!/^META_[A-Z0-9_]{1,60}$/.test(name)) {
+    throw new AdsProviderError("invalid_token_ref", `Token reference ${name} is not allowed; use a META_* secret`);
+  }
+  const token = env(name);
+  if (!token) throw new AdsProviderError("token_missing", `The secret ${name} is not set`);
+  return token;
+}
+
+export async function getAdsProvider(tokenRef?: string | null): Promise<AdsProvider> {
+  const name = config.metaAdsProvider();
+  if (name === "sandbox") return new SandboxAds();
+  if (name === "meta") {
+    const { MetaMarketingApi } = await import("./meta.ts");
+    return new MetaMarketingApi(tokenFromRef(tokenRef));
+  }
+  throw new AdsProviderError("provider_not_available", `Unknown META_ADS_PROVIDER ${name}`);
+}

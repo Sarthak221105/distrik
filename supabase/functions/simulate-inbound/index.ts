@@ -3,16 +3,21 @@
 // for the caller's own business number and runs it through the same processing
 // code as whatsapp-webhook.
 //
-// POST { manufacturer_id, from_phone, profile_name?, text?, media?: { type: "document"|"image", filename, mime, base64 } }
+// POST { manufacturer_id, from_phone, profile_name?, text?, media?: { type: "document"|"image", filename, mime, base64 },
+//        referral?: { source_id, source_type?: "ad"|"post", headline?, body?, ctwa_clid? } }
+//      referral simulates a buyer arriving from a Click to WhatsApp ad or boosted post.
+// POST { manufacturer_id, indiamart: { mobile, name?, company?, city?, product?, message?, query_id? } }
+//      simulates an IndiaMART enquiry (INDIAMART_PROVIDER=sandbox only) through the push code path.
 // 200  { ok, provider_message_id, results: [{ provider_message_id, ok, correlation_id, result: { duplicate, message_id,
 //        conversation_id, prospect_id, turn_id, consent, po_id, new_prospect }, error? }] }
 
 import { requireCaller, requireRole } from "../_shared/auth.ts";
 import { buildMetaInboundPayload } from "../_shared/channel/meta_format.ts";
 import { getAdapter } from "../_shared/channel/providers.ts";
-import { config } from "../_shared/env.ts";
+import { config, env } from "../_shared/env.ts";
 import { AppError, errorResponse, json, preflight, readJson, requireString, requireUuid } from "../_shared/http.ts";
 import { extensionFor, mediaKey, type PreuploadedMedia, processWebhookPayload } from "../_shared/inbound.ts";
+import { ingestLeads } from "../_shared/indiamart/ingest.ts";
 import { logger } from "../_shared/log.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 
@@ -32,6 +37,8 @@ Deno.serve(async (req) => {
   if (pre) return pre;
   try {
     if (req.method !== "POST") throw new AppError(405, "method_not_allowed", "POST only");
+    const peek = await req.clone().json().catch(() => null) as Record<string, unknown> | null;
+    if (peek && typeof peek.indiamart === "object" && peek.indiamart) return await simulateIndiaMart(req);
     if (config.whatsappProvider() !== "sandbox") {
       throw new AppError(403, "sandbox_only", "The buyer simulator only runs with WHATSAPP_PROVIDER=sandbox");
     }
@@ -74,6 +81,26 @@ Deno.serve(async (req) => {
       mediaRef = { type, id: mediaId, mime, filename };
     }
 
+    const rawReferral = body.referral as Record<string, unknown> | undefined;
+    let referral: Record<string, string> | null = null;
+    if (rawReferral && typeof rawReferral === "object") {
+      const pick = (k: string, max: number) =>
+        typeof rawReferral[k] === "string" && rawReferral[k] ? String(rawReferral[k]).slice(0, max) : undefined;
+      const sourceType = pick("source_type", 16) ?? "ad";
+      if (sourceType !== "ad" && sourceType !== "post") {
+        throw new AppError(400, "invalid_referral", "referral.source_type must be ad or post", "referral.source_type");
+      }
+      referral = Object.fromEntries(Object.entries({
+        source_id: pick("source_id", 64) ?? `sim-ad-${crypto.randomUUID().slice(0, 8)}`,
+        source_type: sourceType,
+        source_url: pick("source_url", 500) ?? "https://fb.me/sandbox-ad",
+        headline: pick("headline", 200),
+        body: pick("body", 1000),
+        media_type: "image",
+        ctwa_clid: pick("ctwa_clid", 200) ?? `sim-clid-${crypto.randomUUID()}`,
+      }).filter(([, v]) => v !== undefined)) as Record<string, string>;
+    }
+
     const payload = buildMetaInboundPayload({
       phoneNumberId: mfr.whatsapp_phone_number_id,
       displayNumber: mfr.whatsapp_display_number,
@@ -82,6 +109,7 @@ Deno.serve(async (req) => {
       providerMessageId,
       text,
       media: mediaRef,
+      referral,
     });
     const result = await processWebhookPayload(svc, getAdapter("whatsapp"), payload, log.child({ simulated: true, by: caller.userId }), preuploaded);
     return json({ ok: result.messages.every((m) => m.ok), provider_message_id: providerMessageId, results: result.messages });
@@ -89,3 +117,38 @@ Deno.serve(async (req) => {
     return errorResponse(e);
   }
 });
+
+// An IndiaMART enquiry for the caller's own company, as IndiaMART would push it.
+async function simulateIndiaMart(req: Request): Promise<Response> {
+  if (env("INDIAMART_PROVIDER", "sandbox") === "live") {
+    throw new AppError(403, "sandbox_only", "The IndiaMART simulator only runs with INDIAMART_PROVIDER=sandbox");
+  }
+  const caller = await requireCaller(req);
+  requireRole(caller, ["owner", "sales_head"]);
+  const body = await readJson<Record<string, unknown>>(req);
+  const mid = requireUuid(body.manufacturer_id, "manufacturer_id");
+  if (mid !== caller.manufacturerId) {
+    throw new AppError(403, "forbidden", "You can only test your own company", "manufacturer_id");
+  }
+  const im = (body.indiamart ?? {}) as Record<string, unknown>;
+  const s = (k: string, max: number) => (typeof im[k] === "string" && im[k] ? String(im[k]).slice(0, max) : undefined);
+  const digits = (s("mobile", 20) ?? "").replace(/[^0-9]/g, "");
+  if (!/^(91)?[6-9]\d{9}$/.test(digits)) throw new AppError(400, "invalid_mobile", "Enter a 10 digit Indian mobile", "indiamart.mobile");
+  const raw = {
+    UNIQUE_QUERY_ID: s("query_id", 40) ?? `SIM-${Date.now()}`,
+    QUERY_TYPE: "W",
+    QUERY_TIME: new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 19).replace("T", " "),
+    SENDER_NAME: s("name", 120) ?? "IndiaMART Buyer",
+    SENDER_MOBILE: `+91-${digits.slice(-10)}`,
+    SENDER_COMPANY: s("company", 200) ?? "",
+    SENDER_CITY: s("city", 80) ?? "",
+    SENDER_COUNTRY_ISO: "IN",
+    QUERY_PRODUCT_NAME: s("product", 200) ?? "",
+    QUERY_MESSAGE: s("message", 2000) ?? "",
+  };
+  const svc = serviceClient();
+  const results = await ingestLeads(svc, mid, [raw], "simulated", log.child({ simulated: true, by: caller.userId }));
+  const r = results[0];
+  if (!r.ok) throw new AppError(400, "simulation_failed", r.error ?? "The enquiry was not saved");
+  return json({ ok: true, query_id: r.query_id, duplicate: r.duplicate ?? false, prospect_id: r.prospect_id ?? null });
+}

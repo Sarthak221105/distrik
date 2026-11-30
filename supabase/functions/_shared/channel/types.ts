@@ -28,6 +28,17 @@ export interface InboundMedia {
   filename: string | null;
 }
 
+/** Click to WhatsApp ad (or boosted post) the buyer tapped before writing. */
+export interface InboundReferral {
+  source_id: string | null;
+  source_type: string | null;
+  source_url: string | null;
+  headline: string | null;
+  body: string | null;
+  media_type: string | null;
+  ctwa_clid: string | null;
+}
+
 export interface InboundMessage {
   phoneNumberId: string;
   from: string;
@@ -37,6 +48,7 @@ export interface InboundMessage {
   profileName: string | null;
   media: InboundMedia | null;
   type: string;
+  referral?: InboundReferral | null;
 }
 
 export interface StatusUpdate {

@@ -258,3 +258,48 @@ export function TrendLine({ data, dataKey, label }: { data: Record<string, numbe
     </div>
   );
 }
+
+export type AdSpendPoint = { day: string; label: string; spend_paise: number; conversations: number };
+
+/** Daily ad spend (Meta's figure, before fee and GST) with conversations in the tooltip. */
+export function AdSpendChart({ data }: { data: AdSpendPoint[] }) {
+  const total = data.reduce((s, d) => s + d.spend_paise, 0);
+  const conversations = data.reduce((s, d) => s + d.conversations, 0);
+  return (
+    <figure className="grid gap-2">
+      <div className="h-48" aria-hidden>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ left: 8, right: 8, top: 8, bottom: 4 }}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis dataKey="label" tick={axisTick} interval="preserveStartEnd" minTickGap={24} />
+            <YAxis tick={axisTick} tickFormatter={(v: number) => formatINRCompact(v)} width={56} />
+            <Tooltip
+              cursor={{ fill: "var(--surface-muted)" }}
+              content={({ active, payload, label }) => {
+                const p = payload?.[0]?.payload as AdSpendPoint | undefined;
+                return (
+                  <ChartTooltipBox
+                    active={active}
+                    label={String(label ?? "")}
+                    rows={
+                      p
+                        ? [
+                            { name: "Spend", value: formatINR(p.spend_paise, { whole: true }) },
+                            { name: "Conversations", value: formatNumber(p.conversations) },
+                          ]
+                        : []
+                    }
+                  />
+                );
+              }}
+            />
+            <Bar dataKey="spend_paise" fill="var(--primary)" radius={[3, 3, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <figcaption className="sr-only">
+        Ad spend over {data.length} days: {formatINR(total, { whole: true })} in total, {conversations} conversations started.
+      </figcaption>
+    </figure>
+  );
+}
