@@ -325,7 +325,17 @@ export function AdStudio({ fromId }: { fromId?: string }) {
               <h2 id="studio-pick" className="font-display text-lg font-semibold">
                 {showAll ? `All ads for ${tr(`adGoal.${goal}`).toLowerCase()}` : "Three ads made for you"}
               </h2>
-              <p className="text-sm text-muted-foreground">Filled in with your products, prices and city. Pick one to edit.</p>
+              <p className="text-sm text-muted-foreground">
+                Filled in with your products, prices and city. Pick one to edit.
+                {suggest.data && !showAll && !fromId && (
+                  <>
+                    {" "}
+                    {suggest.data.method === "rules"
+                      ? "Chosen by matching your goal, products and the season."
+                      : "Chosen by AI from our tested ads, then checked against your catalogue and price rules."}
+                  </>
+                )}
+              </p>
             </div>
             {!fromId && (
               <Button
