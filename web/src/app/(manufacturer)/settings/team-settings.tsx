@@ -256,7 +256,7 @@ function LeadPermissions({ members, isOwner }: { members: TeamMember[]; isOwner:
   return (
     <section aria-labelledby="perm-h" className="grid gap-3">
       <div>
-        <h2 id="perm-h" className="text-sm font-semibold">Lead review permissions</h2>
+        <h2 id="perm-h" className="font-display text-lg font-semibold tracking-tight">Lead review permissions</h2>
         <p className="text-sm text-muted-foreground">
           Your team reviews, approves and launches its own leads. The owner always has every permission; choose what each sales head can do.
           {!isOwner && " Only the owner can change these."}

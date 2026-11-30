@@ -289,7 +289,7 @@ export function ProspectDetail({ id }: { id: string }) {
 
             <TabsContent value="deals" className="grid gap-6">
               <section aria-labelledby="neg-h" className="grid gap-3">
-                <h2 id="neg-h" className="text-sm font-semibold">Negotiation timeline</h2>
+                <h2 id="neg-h" className="font-display text-lg font-semibold tracking-tight">Negotiation timeline</h2>
                 <NegotiationTimeline prospectId={id} />
               </section>
               <Separator />
@@ -300,7 +300,7 @@ export function ProspectDetail({ id }: { id: string }) {
               ) : (
                 <>
                   <section aria-labelledby="q-h" className="grid gap-2">
-                    <h2 id="q-h" className="text-sm font-semibold">Quotations</h2>
+                    <h2 id="q-h" className="font-display text-lg font-semibold tracking-tight">Quotations</h2>
                     {docs.data!.quotations.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No quotations yet. One is generated when a price is agreed inside your rules or approved.</p>
                     ) : (
@@ -321,7 +321,7 @@ export function ProspectDetail({ id }: { id: string }) {
                     )}
                   </section>
                   <section aria-labelledby="po-h" className="grid gap-2">
-                    <h2 id="po-h" className="text-sm font-semibold">Purchase orders</h2>
+                    <h2 id="po-h" className="font-display text-lg font-semibold tracking-tight">Purchase orders</h2>
                     {docs.data!.pos.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No purchase orders received.</p>
                     ) : (
@@ -346,7 +346,7 @@ export function ProspectDetail({ id }: { id: string }) {
                     )}
                   </section>
                   <section aria-labelledby="o-h" className="grid gap-2">
-                    <h2 id="o-h" className="text-sm font-semibold">Orders</h2>
+                    <h2 id="o-h" className="font-display text-lg font-semibold tracking-tight">Orders</h2>
                     {docs.data!.orders.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No orders yet.</p>
                     ) : (

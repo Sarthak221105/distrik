@@ -5,7 +5,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        "flex h-9 w-full rounded-lg border border-border bg-surface px-3 py-1 text-sm placeholder:text-muted-foreground disabled:opacity-50 aria-[invalid=true]:border-danger",
+        "flex h-10 w-full rounded-xl border border-border-strong bg-surface px-3 py-1 text-sm transition-[border-color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/20 focus-visible:border-accent-bright focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-bright/15 disabled:opacity-50 aria-[invalid=true]:border-danger",
         className,
       )}
       {...props}
@@ -17,7 +17,7 @@ export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<H
   return (
     <textarea
       className={cn(
-        "flex min-h-20 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm placeholder:text-muted-foreground disabled:opacity-50 aria-[invalid=true]:border-danger",
+        "flex min-h-20 w-full rounded-xl border border-border-strong bg-surface px-3 py-2 text-sm transition-[border-color,box-shadow] placeholder:text-muted-foreground hover:border-foreground/20 focus-visible:border-accent-bright focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-bright/15 disabled:opacity-50 aria-[invalid=true]:border-danger",
         className,
       )}
       {...props}
@@ -29,7 +29,7 @@ export function NativeSelect({ className, children, ...props }: React.SelectHTML
   return (
     <select
       className={cn(
-        "flex h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm disabled:opacity-50 aria-[invalid=true]:border-danger",
+        "flex h-10 w-full rounded-xl border border-border-strong bg-surface px-3 text-sm transition-[border-color,box-shadow] hover:border-foreground/20 focus-visible:border-accent-bright focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-bright/15 disabled:opacity-50 aria-[invalid=true]:border-danger",
         className,
       )}
       {...props}

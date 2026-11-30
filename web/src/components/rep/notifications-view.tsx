@@ -114,7 +114,7 @@ export function NotificationsView() {
                   )}
                 >
                   <span
-                    className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-primary")}
+                    className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-accent-bright")}
                     aria-hidden
                   />
                   <div className="grid min-w-0 flex-1 gap-0.5">

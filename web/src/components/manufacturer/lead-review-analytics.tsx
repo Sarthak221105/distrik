@@ -34,7 +34,7 @@ export function LeadReviewSection({ campaignId }: { campaignId?: string }) {
   return (
     <section aria-labelledby="review-an-h" className="grid gap-3">
       <div>
-        <h2 id="review-an-h" className="text-sm font-semibold">
+        <h2 id="review-an-h" className="font-display text-lg font-semibold tracking-tight">
           Lead review
         </h2>
         <p className="text-xs text-muted-foreground">How your team turns discovered prospects into approved ones.</p>
@@ -51,7 +51,7 @@ export function LeadReviewSection({ campaignId }: { campaignId?: string }) {
         <EmptyState icon={<ClipboardCheck aria-hidden />} title="No prospects discovered yet" description="Start a campaign or import your own buyers to see review numbers." />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <KpiCard label="Prospects discovered" value={formatNumber(s.discovered)} hint="Excluding merged duplicates" />
             <KpiCard
               label="Awaiting review"

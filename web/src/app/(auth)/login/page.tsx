@@ -11,7 +11,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <section className="relative isolate hidden flex-col justify-between overflow-hidden bg-band p-12 text-white lg:flex">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(36rem_22rem_at_100%_0%,rgb(108_132_252/0.45),transparent_70%),radial-gradient(28rem_18rem_at_0%_100%,rgb(40_81_235/0.4),transparent_70%)]"
+          className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(36rem_22rem_at_100%_0%,rgb(255_106_31/0.42),transparent_70%),radial-gradient(28rem_18rem_at_0%_100%,rgb(255_58_10/0.32),transparent_70%)]"
         />
         <Logo variant="white" className="w-fit" />
         <div className="grid max-w-md gap-4">

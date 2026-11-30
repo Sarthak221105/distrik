@@ -3,19 +3,19 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3",
+  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset [&_svg]:size-3",
   {
     variants: {
       tone: {
-        neutral: "bg-surface-muted text-muted-foreground",
-        primary: "bg-primary-soft text-primary",
-        success: "bg-success-soft text-success",
-        warning: "bg-warning-soft text-warning",
-        danger: "bg-danger-soft text-danger",
-        info: "bg-info-soft text-info",
-        accent: "bg-accent-soft text-accent",
-        ai: "bg-ai-soft text-ai",
-        outline: "border border-border text-foreground",
+        neutral: "bg-surface-muted text-foreground-2 ring-border-strong/70",
+        primary: "bg-primary-soft text-foreground ring-border-strong/70",
+        success: "bg-success-soft text-success ring-success/15",
+        warning: "bg-warning-soft text-warning ring-warning/15",
+        danger: "bg-danger-soft text-danger ring-danger/15",
+        info: "bg-info-soft text-info ring-info/15",
+        accent: "bg-accent-soft text-accent ring-accent/15",
+        ai: "bg-ai-soft text-ai ring-ai/15",
+        outline: "bg-surface text-foreground ring-border-strong",
       },
     },
     defaultVariants: { tone: "neutral" },

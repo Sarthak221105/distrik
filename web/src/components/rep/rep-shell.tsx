@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { LogoMark } from "@/components/marketing/logo";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, CalendarClock, CloudOff, CloudUpload, LayoutDashboard, ListTodo, LogOut, RefreshCw, Users, Wifi } from "lucide-react";
@@ -112,24 +113,24 @@ export function RepShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <a href="#rep-main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-surface focus:p-2">
+    <div className="app-canvas flex min-h-dvh flex-col">
+      <a href="#rep-main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-warm">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur pt-[env(safe-area-inset-top)]">
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/80 backdrop-blur-md pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex h-14 w-full max-w-lg items-center gap-2 px-3">
           <span
             aria-hidden
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface shadow-warm ring-1 ring-border"
           >
-            D
+            <LogoMark className="size-5" />
           </span>
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold">{titleFor(pathname)}</h1>
+          <h1 className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold tracking-tight">{titleFor(pathname)}</h1>
 
           <span
             className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-              online ? "bg-success-soft text-success" : "bg-warning-soft text-warning",
+              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
+              online ? "bg-success-soft text-success ring-success/15" : "bg-warning-soft text-warning ring-warning/15",
             )}
             role="status"
             aria-live="polite"
@@ -159,7 +160,7 @@ export function RepShell({ children }: { children: ReactNode }) {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-surface-muted"
+                className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-surface-muted"
                 aria-label="Account menu"
               >
                 <Avatar name={viewer.fullName ?? viewer.email} />
@@ -203,7 +204,7 @@ export function RepShell({ children }: { children: ReactNode }) {
 
       <nav
         aria-label="Rep sections"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/90 shadow-[0_-8px_24px_-16px_rgba(120,50,10,0.25)] backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
       >
         <ul className="mx-auto grid w-full max-w-lg grid-cols-4">
           {TABS.map((tab) => {
@@ -217,10 +218,10 @@ export function RepShell({ children }: { children: ReactNode }) {
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium",
-                    active ? "text-primary" : "text-muted-foreground hover:text-foreground",
+                    active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <span className={cn("relative rounded-full px-3 py-0.5", active && "bg-primary-soft")}>
+                  <span className={cn("relative rounded-full px-4 py-1 transition-colors", active && "bg-accent-soft text-accent")}>
                     <Icon className="size-5" aria-hidden />
                     {badge > 0 && (
                       <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-4 text-white">

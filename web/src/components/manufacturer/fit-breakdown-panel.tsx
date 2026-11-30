@@ -93,7 +93,7 @@ export function FitBreakdownPanel({
                     <div className="font-medium">{criterionLabel(r.criterion)}</div>
                     <div className="mt-1 h-1.5 w-full max-w-40 overflow-hidden rounded-full bg-surface-muted" aria-hidden>
                       <div
-                        className={cn("h-full", r.missing ? "bg-border" : "bg-primary")}
+                        className={cn("h-full", r.missing ? "bg-border" : "brand-fill")}
                         style={{ width: `${Math.round(r.signal * 100)}%` }}
                       />
                     </div>

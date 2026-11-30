@@ -9,7 +9,7 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof S.Ro
   return (
     <S.Root
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-border transition-colors data-[state=checked]:bg-primary disabled:opacity-50",
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-border transition-colors data-[state=checked]:bg-accent-bright disabled:opacity-50",
         className,
       )}
       {...props}
@@ -64,7 +64,7 @@ export function Progress({
   tone?: "primary" | "success" | "warning" | "danger";
   label?: string;
 }) {
-  const bar = { primary: "bg-primary", success: "bg-success", warning: "bg-warning", danger: "bg-danger" }[tone];
+  const bar = { primary: "brand-fill", success: "bg-success", warning: "bg-warning", danger: "bg-danger" }[tone];
   return (
     <P.Root
       aria-label={label}
@@ -94,7 +94,7 @@ export function Avatar({ name, className }: { name: string | null | undefined; c
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary",
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#FFE2CF] to-[#FFC9A6] text-xs font-semibold text-[#7A2A08]",
         className,
       )}
     >

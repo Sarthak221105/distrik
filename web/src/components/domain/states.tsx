@@ -21,12 +21,14 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border px-6 py-12 text-center",
+        "flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong bg-surface/60 px-6 py-12 text-center",
         className,
       )}
     >
-      <div className="text-muted-foreground [&_svg]:size-8">{icon ?? <Inbox aria-hidden />}</div>
-      <p className="font-medium">{title}</p>
+      <div className="mb-1 inline-flex size-12 items-center justify-center rounded-2xl bg-accent-soft text-accent ring-1 ring-inset ring-accent/10 [&_svg]:size-6">
+        {icon ?? <Inbox aria-hidden />}
+      </div>
+      <p className="font-display font-semibold tracking-tight">{title}</p>
       {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
@@ -49,7 +51,7 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-lg border border-danger/30 bg-danger-soft px-6 py-10 text-center",
+        "flex flex-col items-center justify-center gap-2 rounded-2xl border border-danger/20 bg-danger-soft px-6 py-10 text-center",
         className,
       )}
     >
@@ -66,7 +68,7 @@ export function ErrorState({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("skeleton rounded-md", className)} aria-hidden />;
+  return <div className={cn("skeleton rounded-xl", className)} aria-hidden />;
 }
 
 export function LoadingSkeleton({ variant = "list", rows = 6 }: { variant?: "list" | "cards" | "detail" | "table"; rows?: number }) {
@@ -115,11 +117,11 @@ export function PageHeader({
   back?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div className="grid gap-1">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div className="grid max-w-3xl gap-1.5">
         {back}
-        <h1 className="text-h4 font-medium">{title}</h1>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        <h1 className="font-display text-[28px] font-semibold leading-tight tracking-[-0.025em] sm:text-[32px]">{title}</h1>
+        {description && <p className="text-[15px] leading-6 text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

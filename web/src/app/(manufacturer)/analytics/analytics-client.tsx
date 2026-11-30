@@ -203,7 +203,7 @@ export function AnalyticsClient() {
       </div>
 
       <section aria-labelledby="reorder-h" className="grid gap-3">
-        <h2 id="reorder-h" className="text-sm font-semibold">Reorders</h2>
+        <h2 id="reorder-h" className="font-display text-lg font-semibold tracking-tight">Reorders</h2>
         <div className="grid gap-4 sm:grid-cols-3">
           <KpiCard label="Reorder rate" value={fmtPct(d.reorder?.reorder_rate_pct)} hint="Customers with 2 or more orders" icon={<Repeat aria-hidden />} />
           <KpiCard label="Customers" value={formatNumber(d.reorder?.customers ?? 0)} />
@@ -213,7 +213,7 @@ export function AnalyticsClient() {
 
       <section aria-labelledby="ai-h" className="grid gap-3">
         <div>
-          <h2 id="ai-h" className="text-sm font-semibold">AI health · last 30 days</h2>
+          <h2 id="ai-h" className="font-display text-lg font-semibold tracking-tight">AI health · last 30 days</h2>
           <p className="text-xs text-muted-foreground">{formatNumber(d.ai?.turns ?? 0)} completed AI turns</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
