@@ -4,43 +4,56 @@
    laptops): landing scenes tighten their vertical spacing to fit one screen. */
 @custom-variant short (@media (min-width: 1024px) and (max-height: 860px));
 
-/* Single warm, editorial theme matching the SecondoBrain aesthetic.
-   No dark mode: warm linen cream background, deep charcoal ink,
-   and warm terracotta accents. */
+/* One warm theme for the whole product, taken from the landing page (Distrik
+   brand site): cream grounds, ink text, and the orange gradient. No dark mode.
+   Text colours are darkened from the brand orange where needed so small text
+   stays at 4.5:1 on white and on the soft tints. */
 :root {
-  --background: #FAF7F2;
+  --background: #FFFAF6;
   --surface: #FFFFFF;
-  --surface-muted: #F3EFEA;
-  --foreground: #181614;
-  --muted-foreground: #6B655F;
-  --border: #E8E2D8;
-  --ring: #181614;
+  --surface-muted: #FFF3EA;
+  --cream: #F8EFE6;
+  --foreground: #0B0D12;
+  --foreground-2: #2A2E37;
+  --muted-foreground: #626776;
+  --border: #F0E3D8;
+  --border-strong: #E8D6C7;
+  --ring: #FF5A19;
 
-  /* Primary button: matte black pill with white text */
-  --primary: #181614;
+  /* Primary button: ink pill with white text, as on the landing page */
+  --primary: #0B0D12;
   --primary-foreground: #FFFFFF;
-  --primary-soft: #F0EAE1;
+  --primary-soft: #FFF0E5;
 
-  /* Accent: signature warm terracotta/burnt sienna */
-  --accent: #BF532C;
-  --accent-soft: #FAECE5;
-  --brand-periwinkle: #BF532C;
-  --brand-navy: #181614;
-  --band: #181614;
+  /* Accent: the brand orange. --accent is dark enough for text; the gradient
+     is for fills (main buttons, active marks, chart highlights). */
+  --accent: #D2380C;
+  --accent-bright: #FF3A0A;
+  --accent-soft: #FFEDE3;
+  --brand-gradient: linear-gradient(135deg, #FF3A0A 0%, #FF6A1F 55%, #FF9A3C 100%);
+  --brand-periwinkle: #D2380C;
+  --brand-navy: #0B0D12;
+  --band: #0B0D12;
 
-  --success: #2E7D32;
-  --success-soft: #E8F5E9;
-  --warning: #B45309;
-  --warning-soft: #FEF3C7;
-  --danger: #C2410C;
-  --danger-soft: #FFEDD5;
-  --info: #BF532C;
-  --info-soft: #FAECE5;
+  --success: #13774A;
+  --success-soft: #E3F6EA;
+  --warning: #955800;
+  --warning-soft: #FFF1DC;
+  --danger: #BF3418;
+  --danger-soft: #FDE6E1;
+  --info: #2F5BD3;
+  --info-soft: #E8EEFC;
 
-  --ai: #BF532C;
-  --ai-soft: #FAECE5;
+  --ai: #C8350B;
+  --ai-soft: #FFEDE3;
 
-  --radius: 14px;
+  /* Charts: brand orange for the main series, a lighter orange and a warm
+     neutral for the series behind it. */
+  --chart-1: #F2541B;
+  --chart-2: #FFA866;
+  --chart-3: #E8D6C7;
+
+  --radius: 16px;
 
   /* Spacing scale */
   --space-xs: 5px;
@@ -49,8 +62,57 @@
   --space-lg: 27px;
   --space-xl: 96px;
 
-  /* Soft warm sepia shadows */
-  --shadow-color: 50 40 30;
+  /* Warm shadows, as on the landing page */
+  --shadow-color: 90 40 10;
+}
+
+/* ------------------------------------------------------------------
+   Product app surfaces (dashboards). Same language as the landing page:
+   a warm glow behind the work area, white cards on cream, and the
+   orange gradient reserved for the one thing that matters on a screen.
+   ------------------------------------------------------------------ */
+.app-canvas {
+  background:
+    radial-gradient(900px 420px at 100% -80px, rgba(255, 120, 50, 0.13), transparent 65%),
+    radial-gradient(700px 360px at -10% -120px, rgba(255, 190, 140, 0.18), transparent 60%),
+    var(--background);
+  background-attachment: fixed;
+}
+.brand-fill {
+  background-image: var(--brand-gradient);
+  color: #FFFFFF;
+}
+.brand-text {
+  background-image: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* The main call to action in the app: the landing page's gradient pill. */
+.brand-button {
+  background-image: var(--brand-gradient);
+  color: #FFFFFF;
+  box-shadow: 0 8px 20px -8px rgba(255, 70, 15, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 200ms var(--ease-base), box-shadow 200ms var(--ease-base), filter 200ms var(--ease-base);
+}
+.brand-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px -10px rgba(255, 70, 15, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-button, .brand-button:hover { transform: none; }
+}
+/* Grid children in the app may shrink below their content, so a wide table
+   scrolls inside its card instead of pushing the whole page sideways.
+   In the base layer, so a min-w-* utility on an element still wins. */
+@layer base {
+  .app-canvas main .grid > * {
+    min-width: 0;
+  }
+}
+.app-canvas ::selection {
+  background: #FF6A1F;
+  color: #FFFFFF;
 }
 
 @theme inline {
@@ -66,6 +128,10 @@
   --color-primary-soft: var(--primary-soft);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-bright: var(--accent-bright);
+  --color-cream: var(--cream);
+  --color-foreground-2: var(--foreground-2);
+  --color-border-strong: var(--border-strong);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -80,7 +146,7 @@
   --color-navy: var(--brand-navy);
   --color-band: var(--band);
   --radius-lg: var(--radius);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-geist), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   /* Systematic typography scale (75% proportional refinement) */
@@ -99,6 +165,8 @@
 
   --spacing-section: var(--space-xl);
 
+  --shadow-warm: 0 1px 2px rgba(60, 30, 10, 0.04), 0 12px 40px -12px rgba(120, 50, 10, 0.14);
+  --shadow-warm-lg: 0 2px 6px rgba(60, 30, 10, 0.05), 0 40px 80px -24px rgba(160, 60, 10, 0.25);
   --shadow-sm: 0 1px 2px rgb(var(--shadow-color) / 0.04), 0 1px 3px rgb(var(--shadow-color) / 0.06);
   --shadow-md: 0 4px 16px -2px rgb(var(--shadow-color) / 0.08), 0 2px 6px -2px rgb(var(--shadow-color) / 0.04);
   --shadow-lg: 0 14px 36px -8px rgb(var(--shadow-color) / 0.1), 0 6px 12px -4px rgb(var(--shadow-color) / 0.04);
@@ -367,7 +435,7 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: 16px;
-  font-weight: 450;
+  font-weight: 400;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -375,8 +443,8 @@ body {
 @layer base {
   h1, h2, h3, h4 {
     font-family: var(--font-display);
-    font-weight: 550;
-    letter-spacing: -0.025em;
+    font-weight: 600;
+    letter-spacing: -0.02em;
     color: var(--foreground);
   }
 }

@@ -182,12 +182,12 @@ export function AdsView() {
         />
       ) : (
         <Card>
-          <Table>
+          <Table className="min-w-[1240px]">
             <THead>
               <TR>
-                <TH>Campaign</TH>
+                <TH className="min-w-56">Campaign</TH>
                 <TH>Status</TH>
-                <TH>Meta</TH>
+                <TH className="min-w-40">Meta</TH>
                 <TH className="text-right">Daily budget</TH>
                 <TH className="text-right">Today</TH>
                 <TH className="text-right">7 days</TH>

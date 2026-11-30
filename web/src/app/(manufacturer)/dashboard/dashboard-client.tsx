@@ -143,7 +143,7 @@ export function DashboardClient() {
         title={`Namaste${viewer.fullName ? `, ${viewer.fullName.split(" ")[0]}` : ""}`}
         description="What needs you today, and how your markets are moving."
         actions={
-          <Button asChild>
+          <Button asChild variant="brand" size="lg">
             <Link href="/campaigns/new">
               <Plus aria-hidden /> Start Sales
             </Link>
@@ -152,71 +152,85 @@ export function DashboardClient() {
       />
 
       {kpis.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7" aria-busy="true" aria-label="Loading">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-busy="true" aria-label="Loading">
           {Array.from({ length: 7 }).map((_, i) => (
-            <Skeleton key={i} className="h-24" />
+            <Skeleton key={i} className="h-32" />
           ))}
         </div>
       ) : kpis.error ? (
         <ErrorState title="Could not load your numbers" error={kpis.error} onRetry={() => kpis.refetch()} />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          <KpiCard
-            label="Pending approvals"
-            value={formatNumber(kpis.data!.pending)}
-            hint={kpis.data!.pending ? "Waiting for your decision" : "All clear"}
-            icon={<BadgeCheck aria-hidden />}
-            href="/approvals"
-            tone={kpis.data!.pending ? "attention" : "default"}
-          />
-          <KpiCard
-            label="Leads awaiting review"
-            value={awaiting.isLoading ? "…" : awaiting.error ? "–" : formatNumber(awaiting.data ?? 0)}
-            hint={awaiting.error ? "Could not load" : awaiting.data ? "Approve or reject in Lead Review" : "Nothing waiting"}
-            icon={<ClipboardCheck aria-hidden />}
-            href="/leads"
-            tone={awaiting.data ? "attention" : "default"}
-          />
-          <KpiCard
-            label="Live campaigns"
-            value={formatNumber(kpis.data!.live)}
-            icon={<Megaphone aria-hidden />}
-            href="/campaigns"
-          />
-          <KpiCard
-            label="Conversations today"
-            value={formatNumber(kpis.data!.conversationsToday)}
-            hint="With a message in or out today"
-            icon={<MessageSquare aria-hidden />}
-            href="/pipeline"
-          />
-          <KpiCard
-            label="Quotes awaiting PO"
-            value={formatNumber(kpis.data!.quotesAwaiting)}
-            icon={<FileText aria-hidden />}
-            href="/quotations"
-          />
-          <KpiCard
-            label="Revenue this month"
-            value={formatINRCompact(kpis.data!.revenueMonth)}
-            hint={`${formatNumber(kpis.data!.ordersMonth)} orders`}
-            icon={<IndianRupee aria-hidden />}
-            href="/analytics"
-          />
-          <KpiCard
-            label="Reorders due"
-            value={formatNumber(kpis.data!.reordersDue)}
-            hint="Due or overdue accounts"
-            icon={<RefreshCcw aria-hidden />}
-            href="/orders"
-          />
+        <div className="grid gap-6">
+          <section aria-labelledby="dash-needs" className="grid gap-3">
+            <h2 id="dash-needs" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Needs you
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-3">
+            <KpiCard
+              label="Pending approvals"
+              value={formatNumber(kpis.data!.pending)}
+              hint={kpis.data!.pending ? "Waiting for your decision" : "All clear"}
+              icon={<BadgeCheck aria-hidden />}
+              href="/approvals"
+              tone={kpis.data!.pending ? "attention" : "default"}
+            />
+            <KpiCard
+              label="Leads awaiting review"
+              value={awaiting.isLoading ? "…" : awaiting.error ? "–" : formatNumber(awaiting.data ?? 0)}
+              hint={awaiting.error ? "Could not load" : awaiting.data ? "Approve or reject in Lead Review" : "Nothing waiting"}
+              icon={<ClipboardCheck aria-hidden />}
+              href="/leads"
+              tone={awaiting.data ? "attention" : "default"}
+            />
+            <KpiCard
+              label="Reorders due"
+              value={formatNumber(kpis.data!.reordersDue)}
+              hint="Due or overdue accounts"
+              icon={<RefreshCcw aria-hidden />}
+              href="/orders"
+            />
+            </div>
+          </section>
+          <section aria-labelledby="dash-moving" className="grid gap-3">
+            <h2 id="dash-moving" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              How your markets are moving
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label="Live campaigns"
+              value={formatNumber(kpis.data!.live)}
+              icon={<Megaphone aria-hidden />}
+              href="/campaigns"
+            />
+            <KpiCard
+              label="Conversations today"
+              value={formatNumber(kpis.data!.conversationsToday)}
+              hint="With a message in or out today"
+              icon={<MessageSquare aria-hidden />}
+              href="/pipeline"
+            />
+            <KpiCard
+              label="Quotes awaiting PO"
+              value={formatNumber(kpis.data!.quotesAwaiting)}
+              icon={<FileText aria-hidden />}
+              href="/quotations"
+            />
+            <KpiCard
+              label="Revenue this month"
+              value={formatINRCompact(kpis.data!.revenueMonth)}
+              hint={`${formatNumber(kpis.data!.ordersMonth)} orders`}
+              icon={<IndianRupee aria-hidden />}
+              href="/analytics"
+            />
+            </div>
+          </section>
         </div>
       )}
 
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <section aria-labelledby="dash-approvals" className="grid content-start gap-3">
           <div className="flex items-center justify-between">
-            <h2 id="dash-approvals" className="text-sm font-semibold">
+            <h2 id="dash-approvals" className="font-display text-lg font-semibold tracking-tight">
               Approvals waiting
             </h2>
             <Button asChild variant="link" size="sm">

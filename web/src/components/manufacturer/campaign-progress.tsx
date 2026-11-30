@@ -66,7 +66,7 @@ export function CampaignProgress({
               <div
                 className={cn(
                   "h-1.5 rounded-full",
-                  done ? "bg-primary" : stalled ? "bg-danger" : active ? "bg-primary/50" : "bg-surface-muted",
+                  done ? "brand-fill" : stalled ? "bg-danger" : active ? "bg-accent-bright/40" : "bg-surface-muted",
                 )}
                 aria-hidden
               />

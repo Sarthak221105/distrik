@@ -47,15 +47,15 @@ function pctOf(n: number, d: number) {
 export function FunnelBars({ counts, className }: { counts: FunnelCounts; className?: string }) {
   const top = Math.max(counts.identified, 1);
   return (
-    <ol className={cn("grid gap-2", className)} aria-label="Sales funnel">
+    <ol className={cn("grid gap-2.5", className)} aria-label="Sales funnel">
       {FUNNEL_STEPS.map((s, i) => {
         const v = counts[s.key];
         const prev = i === 0 ? null : counts[FUNNEL_STEPS[i - 1]!.key];
         return (
-          <li key={s.key} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 text-sm">
+          <li key={s.key} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3 py-0.5 text-sm">
             <span className="text-muted-foreground">{s.label}</span>
             <span className="h-2.5 overflow-hidden rounded-full bg-surface-muted" aria-hidden>
-              <span className="block h-full rounded-full bg-primary" style={{ width: `${(v / top) * 100}%` }} />
+              <span className="brand-fill block h-full rounded-full" style={{ width: `${Math.max((v / top) * 100, v > 0 ? 2 : 0)}%` }} />
             </span>
             <span className="w-24 text-right tabular">
               <strong>{formatNumber(v)}</strong>
@@ -81,7 +81,7 @@ function ChartTooltipBox({
 }) {
   if (!active) return null;
   return (
-    <div className="rounded-md border border-border bg-surface px-3 py-2 text-xs shadow-md">
+    <div className="rounded-xl border border-border bg-surface px-3 py-2 text-xs shadow-warm">
       {label && <p className="mb-1 font-medium">{label}</p>}
       {rows.map((r) => (
         <p key={r.name} className="tabular">
@@ -117,7 +117,7 @@ export function FunnelChart({ counts }: { counts: FunnelCounts }) {
                 />
               )}
             />
-            <Bar dataKey="value" fill="var(--primary)" radius={[0, 4, 4, 0]}>
+            <Bar dataKey="value" fill="var(--chart-1)" radius={[0, 6, 6, 0]}>
               <LabelList dataKey="value" position="right" fill="var(--foreground)" fontSize={12} />
             </Bar>
           </BarChart>
@@ -163,7 +163,7 @@ export function RevenueChart({ data }: { data: RevenuePoint[] }) {
                 );
               }}
             />
-            <Bar dataKey="revenue_paise" fill="var(--primary)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="revenue_paise" fill="var(--chart-1)" radius={[6, 6, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -210,21 +210,21 @@ export function CityChart({ data }: { data: CityPoint[] }) {
                 );
               }}
             />
-            <Bar dataKey="prospects" name="Prospects" fill="var(--border)" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="qualified" name="Qualified" fill="var(--info)" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="customers" name="Customers" fill="var(--primary)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="prospects" name="Prospects" fill="var(--chart-3)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="qualified" name="Qualified" fill="var(--chart-2)" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="customers" name="Customers" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
       <ul className="flex flex-wrap gap-4 text-xs text-muted-foreground" aria-hidden>
         <li className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-border" /> Prospects
+          <span className="size-2.5 rounded-sm bg-[var(--chart-3)]" /> Prospects
         </li>
         <li className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-info" /> Qualified
+          <span className="size-2.5 rounded-sm bg-[var(--chart-2)]" /> Qualified
         </li>
         <li className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-primary" /> Customers
+          <span className="size-2.5 rounded-sm bg-[var(--chart-1)]" /> Customers
         </li>
       </ul>
       <figcaption className="sr-only">
@@ -252,7 +252,7 @@ export function TrendLine({ data, dataKey, label }: { data: Record<string, numbe
               />
             )}
           />
-          <Line type="monotone" dataKey={dataKey} stroke="var(--primary)" strokeWidth={2} dot={{ r: 3 }} />
+          <Line type="monotone" dataKey={dataKey} stroke="var(--chart-1)" strokeWidth={2.5} dot={{ r: 3, fill: "var(--chart-1)" }} />
         </LineChart>
       </ResponsiveContainer>
     </div>
@@ -293,7 +293,7 @@ export function AdSpendChart({ data }: { data: AdSpendPoint[] }) {
                 );
               }}
             />
-            <Bar dataKey="spend_paise" fill="var(--primary)" radius={[3, 3, 0, 0]} />
+            <Bar dataKey="spend_paise" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
