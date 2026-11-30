@@ -14,6 +14,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, NativeSelect } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ManufacturerSelect } from "@/components/system/admin-utils";
+import { AdReviewQueue } from "@/components/system/ad-review-queue";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
@@ -57,12 +58,13 @@ type OverviewRow = {
 const STATUS_FILTERS: { value: string; label: string; match: (s: string) => boolean }[] = [
   { value: "", label: "All statuses", match: () => true },
   { value: "running", label: "Running", match: (s) => s === "active" || s === "approved" },
-  { value: "waiting", label: "Awaiting approval", match: (s) => s === "pending_approval" },
+  { value: "review", label: "With Distrik for review", match: (s) => s === "pending_review" },
+  { value: "waiting", label: "Awaiting the manufacturer", match: (s) => s === "pending_approval" },
   { value: "paused", label: "Paused", match: (s) => s === "paused" || s === "paused_low_balance" },
   { value: "closed", label: "Ended or rejected", match: (s) => ["ended", "rejected", "rejected_by_meta"].includes(s) },
 ];
 
-export function AdsView() {
+export function AdsView({ focus }: { focus?: string }) {
   const supabase = getSupabaseBrowser();
   const [tenant, setTenant] = useState("");
   const [status, setStatus] = useState("");
@@ -148,6 +150,8 @@ export function AdsView() {
           </>
         }
       />
+
+      <AdReviewQueue focus={focus} invalidate={[KEY, OPS]} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard label="Spend today" value={formatINRCompact(totals.today)} />

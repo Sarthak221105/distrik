@@ -8,6 +8,7 @@ import { format, addDays } from "date-fns";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/domain/states";
 import { AdPreview, parseRupees } from "@/components/domain/ads";
+import { factsFor, fillCopy } from "@/lib/ad-fill";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/misc";
@@ -60,6 +61,15 @@ export function NewAdCampaignView() {
   const active = (templates.data ?? []).filter((t) => t.status === "active");
   const template = active.find((t) => t.id === v.template);
   const image = useCreativeUrl(template?.image_paths[0]);
+  // Placeholders filled as at launch: company, city and the first product (its price and MOQ are added at launch).
+  const firstProduct = (catalogue.data ?? []).find((p) => products.includes(p.id));
+  const filled = template
+    ? fillCopy(
+        template,
+        v.language,
+        factsFor(firstProduct ? { name: firstProduct.name } : null, (assets.data ?? []).find((a) => a.manufacturer_id === v.mid)?.manufacturer_name ?? null, v.city || null),
+      )
+    : null;
   const budgetPaise = parseRupees(v.budget);
   const wallet = (wallets.data ?? []).find((w) => w.manufacturer_id === v.mid);
   const short = useMemo(() => (Number.isFinite(budgetPaise) ? shortfall(wallet, budgetPaise) : 0), [wallet, budgetPaise]);
@@ -135,7 +145,7 @@ export function NewAdCampaignView() {
             <NativeSelect id="new-template" value={v.template} onChange={(e) => set("template", e.target.value)}>
               <option value="">Choose…</option>
               {active.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}{t.image_paths.length ? "" : " (no image)"}</option>
+                <option key={t.id} value={t.id}>{t.name}{t.image_slot === "fixed" && !t.image_paths.length ? " (no image)" : ""}</option>
               ))}
             </NativeSelect>
           </Field>
@@ -217,7 +227,13 @@ export function NewAdCampaignView() {
 
         <div className="grid content-start gap-4">
           {template ? (
-            <AdPreview headline={template.headline} body={template.body} prefilledText={template.prefilled_text} imageUrl={image.data} consentPhrase={template.consent_phrase} />
+            <AdPreview
+              headline={filled!.headline}
+              body={filled!.body}
+              prefilledText={filled!.prefilled_text}
+              imageUrl={image.data}
+              consentPhrase={template.consent_phrase}
+            />
           ) : (
             <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Choose a template to preview the ad.</p>
           )}

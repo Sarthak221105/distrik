@@ -144,6 +144,8 @@ export interface RankInput {
   language?: Lang | null;
   productId?: string | null;
   city?: string | null;
+  /** Only this template (duplicating an ad, or opening one from the library). */
+  templateId?: string | null;
   /** template_id -> 0..1 results score (phase 4). */
   performance?: Record<string, { score: number; label?: string }>;
 }
@@ -160,7 +162,8 @@ export function rankTemplates(ctx: CreativeContext, input: RankInput, limit = 3)
   const out: Suggestion[] = [];
 
   for (const t of ctx.templates) {
-    if (!inSeason(t.season_start, t.season_end, ctx.today)) continue;
+    if (input.templateId && t.id !== input.templateId) continue;
+    if (!input.templateId && !inSeason(t.season_start, t.season_end, ctx.today)) continue;
     const langs = languagesOf(t);
     const lang = input.language && langs.includes(input.language) ? input.language : langs[0];
     const product = bestProduct(t, ctx.products, input.productId);

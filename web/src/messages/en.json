@@ -78,6 +78,7 @@
   },
   "adStatus": {
     "draft": "Draft",
+    "pending_review": "With Distrik",
     "pending_approval": "Awaiting approval",
     "approved": "Approved",
     "active": "Running",

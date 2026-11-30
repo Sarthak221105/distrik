@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CheckCircle2, Megaphone, PauseCircle, PlayCircle, Wallet, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, Hourglass, Megaphone, PauseCircle, PlayCircle, Plus, Wallet, XCircle } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
@@ -59,6 +59,11 @@ export type AdRow = {
   orders: number;
   revenue_paise: number;
   image_paths: string[] | null;
+  origin: "admin" | "manufacturer";
+  template_id: string;
+  product_id: string | null;
+  goal: string | null;
+  review_note: string | null;
 };
 
 type ChangeRow = {
@@ -126,7 +131,8 @@ export function AdsClient({ focus }: { focus?: string }) {
 
   const rows = useMemo(() => overview.data ?? [], [overview.data]);
   const pending = rows.filter((r) => r.status === "pending_approval");
-  const live = rows.filter((r) => r.status !== "pending_approval" && !CLOSED.includes(r.status));
+  const inReview = rows.filter((r) => r.status === "pending_review");
+  const live = rows.filter((r) => !["pending_approval", "pending_review"].includes(r.status) && !CLOSED.includes(r.status));
   const closed = rows.filter((r) => CLOSED.includes(r.status));
   const names = Object.fromEntries(rows.map((r) => [r.ad_campaign_id, r.name]));
 
@@ -151,7 +157,9 @@ export function AdsClient({ focus }: { focus?: string }) {
         title="Ads"
         description="Click to WhatsApp ads on your Page and number. Shop owners who tap an ad message you, and your agent replies straight away."
         actions={
-          approver && anyRunning ? (
+          approver ? (
+            <div className="flex flex-wrap gap-2">
+              {anyRunning && (
             <ConfirmDialog
               trigger={
                 <Button variant="outline">
@@ -164,6 +172,13 @@ export function AdsClient({ focus }: { focus?: string }) {
               variant="danger"
               onConfirm={() => pauseAll.mutateAsync(undefined)}
             />
+              )}
+              <Button variant="brand" asChild>
+                <Link href="/ads/new">
+                  <Plus aria-hidden /> Create an ad
+                </Link>
+              </Button>
+            </div>
           ) : null
         }
       />
@@ -172,7 +187,16 @@ export function AdsClient({ focus }: { focus?: string }) {
         <EmptyState
           icon={<Megaphone aria-hidden />}
           title="No ad campaigns yet"
-          description="The Distrik team proposes campaigns for your cities and products. You approve each one before it spends anything."
+          description="Pick a tested ad, fill it with your product and city, and Distrik checks it before it runs. The Distrik team can also propose campaigns for you to approve."
+          action={
+            approver ? (
+              <Button variant="brand" asChild>
+                <Link href="/ads/new">
+                  <Plus aria-hidden /> Create your first ad
+                </Link>
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -208,6 +232,34 @@ export function AdsClient({ focus }: { focus?: string }) {
         </section>
       )}
 
+      {inReview.length > 0 && (
+        <section className="grid gap-3" aria-labelledby="ads-review">
+          <h2 id="ads-review" className="text-base font-semibold">
+            With Distrik for review
+          </h2>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {inReview.map((r) => (
+              <Card key={r.ad_campaign_id} id={`ad-${r.ad_campaign_id}`} className={cn("grid gap-3 p-4", focus === r.ad_campaign_id && "ring-2 ring-primary")}>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="grid gap-0.5">
+                    <span className="font-semibold">{r.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {r.city}, {r.radius_km} km · {formatINR(r.daily_budget_paise, { whole: true })} a day · <Schedule row={r} />
+                    </span>
+                  </div>
+                  <AdStatusBadge status={r.status} />
+                </div>
+                <CampaignAdPreview row={r} />
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Hourglass className="size-3.5" aria-hidden /> Distrik checks every ad before it goes to Meta, usually within a working day.
+                  Nothing is spent until it runs.
+                </p>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
       {(changes.data ?? []).length > 0 && (
         <section className="grid gap-3" aria-labelledby="ads-changes">
           <h2 id="ads-changes" className="text-base font-semibold">
@@ -238,7 +290,7 @@ export function AdsClient({ focus }: { focus?: string }) {
           </h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {live.map((r) => (
-              <CampaignCard key={r.ad_campaign_id} row={r} canManage={approver} focused={focus === r.ad_campaign_id} />
+              <CampaignCard key={r.ad_campaign_id} row={r} canManage={approver} canCreate={approver} focused={focus === r.ad_campaign_id} />
             ))}
           </div>
         </section>
@@ -253,7 +305,7 @@ export function AdsClient({ focus }: { focus?: string }) {
           </h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {closed.map((r) => (
-              <CampaignCard key={r.ad_campaign_id} row={r} canManage={false} focused={focus === r.ad_campaign_id} />
+              <CampaignCard key={r.ad_campaign_id} row={r} canManage={false} canCreate={approver} focused={focus === r.ad_campaign_id} />
             ))}
           </div>
         </section>
@@ -325,7 +377,10 @@ function CampaignAdPreview({ row }: { row: AdRow }) {
     queryKey: ["ad-creative", path],
     enabled: Boolean(path),
     staleTime: 4 * 60_000,
-    queryFn: async () => (await getSupabaseBrowser().storage.from("ad-creatives").createSignedUrl(path!, 300)).data?.signedUrl ?? null,
+    // Studio uploads and template images are in ad-creatives; product photos in catalogues.
+    queryFn: async () =>
+      (await getSupabaseBrowser().storage.from(/^(ads|templates)\//.test(path!) ? "ad-creatives" : "catalogues").createSignedUrl(path!, 300)).data
+        ?.signedUrl ?? null,
   });
   return <AdPreview headline={row.headline} body={row.body} prefilledText={row.prefilled_text} imageUrl={image.data} />;
 }
@@ -472,7 +527,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: s
   );
 }
 
-function CampaignCard({ row, canManage, focused }: { row: AdRow; canManage: boolean; focused: boolean }) {
+function CampaignCard({ row, canManage, canCreate, focused }: { row: AdRow; canManage: boolean; canCreate: boolean; focused: boolean }) {
   const supabase = getSupabaseBrowser();
   const [editing, setEditing] = useState(false);
   const toggle = useRpc(
@@ -505,8 +560,8 @@ function CampaignCard({ row, canManage, focused }: { row: AdRow; canManage: bool
       )}
       {row.status === "approved" && <p className="text-xs text-muted-foreground">Approved. The Distrik team is launching it on Meta.</p>}
       {row.rejection_reason && (
-        <p className="text-xs text-muted-foreground">
-          {row.status === "rejected_by_meta" ? "Meta's reason" : "Reason"}: {row.rejection_reason}
+        <p className={cn("text-xs", row.origin === "manufacturer" && row.status === "rejected" ? "rounded-md bg-warning-soft p-2 text-warning" : "text-muted-foreground")}>
+          {row.status === "rejected_by_meta" ? "Meta's reason" : row.origin === "manufacturer" ? "Sent back by Distrik" : "Reason"}: {row.rejection_reason}
         </p>
       )}
       <dl className="grid grid-cols-3 gap-3 text-sm sm:grid-cols-6">
@@ -530,6 +585,16 @@ function CampaignCard({ row, canManage, focused }: { row: AdRow; canManage: bool
           ) : null}
           <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
             Change budget or end date
+          </Button>
+        </div>
+      )}
+      {canCreate && (
+        <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+          <Button size="sm" variant={row.status === "rejected" && row.origin === "manufacturer" ? "brand" : "outline"} asChild>
+            <Link href={`/ads/new?from=${row.ad_campaign_id}`}>
+              <Copy aria-hidden />
+              {row.status === "rejected" && row.origin === "manufacturer" ? "Edit and send again" : "Duplicate for another city or product"}
+            </Link>
           </Button>
         </div>
       )}

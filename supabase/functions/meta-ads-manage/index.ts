@@ -12,7 +12,7 @@
 
 import { getAdsProvider, AdsProviderError, type AdCampaignSpec } from "../_shared/ads/provider.ts";
 import { locate as locateCity, UnknownCityError } from "../_shared/ads/location.ts";
-import { fillCopy, type TemplateCopy } from "../_shared/ads/fill.ts";
+import { factsFor, fillCopy, type TemplateCopy } from "../_shared/ads/fill.ts";
 import { errorMessage } from "../_shared/log.ts";
 import { rpc } from "../_shared/supabase.ts";
 import { type JobContext, PermanentError, serveWorker } from "../_shared/worker.ts";
@@ -39,11 +39,20 @@ interface Loaded {
     updated_at: string;
   };
   template:
-    | { headline: string; body: string; prefilled_text: string; image_paths: string[]; languages: string[]; variants: Record<string, TemplateCopy> | null }
+    | {
+        headline: string;
+        body: string;
+        prefilled_text: string;
+        image_paths: string[];
+        image_slot: "product_photo" | "fixed";
+        languages: string[];
+        variants: Record<string, TemplateCopy> | null;
+      }
     | null;
   assets: { ad_account_id: string | null; page_id: string | null; token_ref: string | null } | null;
   whatsapp_display_number: string | null;
   manufacturer_name: string | null;
+  product: { name: string; unit: string; distributor_price_paise: number | null; moq: number; image_paths: string[] } | null;
 }
 
 /**
@@ -51,10 +60,10 @@ interface Loaded {
  * the template is filled with the company and city. Anything still holding a
  * placeholder or bracket would run as "{product}" on Meta, so it stops here.
  */
-function finalCopy(l: Pick<Loaded, "campaign" | "template" | "manufacturer_name">): TemplateCopy {
+function finalCopy(l: Pick<Loaded, "campaign" | "template" | "manufacturer_name" | "product">): TemplateCopy {
   const t = l.template!;
   const o = l.campaign.creative_overrides ?? {};
-  const filled = fillCopy(t, l.campaign.language ?? "en", { brand: l.manufacturer_name, city: l.campaign.city });
+  const filled = fillCopy(t, l.campaign.language ?? "en", factsFor(l.product, l.manufacturer_name, l.campaign.city));
   const copy = {
     headline: o.headline ?? filled.headline,
     body: o.body ?? filled.body,
@@ -96,8 +105,17 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
       if (!t) throw new PermanentError("The campaign's template is missing");
       const copy = finalCopy(loaded);
       const hashes: string[] = [];
-      for (const path of t.image_paths ?? []) {
-        const { data, error } = await svc.storage.from("ad-creatives").download(path);
+      // The manufacturer's chosen image (an upload or a product photo) wins.
+      const paths = c.creative_overrides?.image_path
+        ? [c.creative_overrides.image_path]
+        : t.image_slot === "product_photo"
+          ? (loaded.product?.image_paths ?? []).slice(0, 1)
+          : t.image_paths ?? [];
+      if (!paths.length) throw new PermanentError("The ad has no image; Meta needs one");
+      for (const path of paths) {
+        // Studio uploads and template images live in ad-creatives; product photos in catalogues.
+        const bucket = /^(ads|templates)\//.test(path) ? "ad-creatives" : "catalogues";
+        const { data, error } = await svc.storage.from(bucket).download(path);
         if (error || !data) throw new Error(`Could not read creative ${path}: ${error?.message ?? "missing"}`);
         hashes.push(await provider.uploadImage(loaded.assets.ad_account_id, new Uint8Array(await data.arrayBuffer()), path.split("/").pop()!));
       }

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 const AD_STATUS_TONE: Record<string, BadgeTone> = {
   draft: "neutral",
+  pending_review: "info",
   pending_approval: "warning",
   approved: "info",
   active: "success",
@@ -174,6 +175,7 @@ export function AdPreview({
   prefilledText,
   imageUrl,
   consentPhrase,
+  stacked = false,
 }: {
   headline: string;
   body: string;
@@ -181,10 +183,12 @@ export function AdPreview({
   imageUrl?: string | null;
   /** Highlighted in the message, so reviewers see the line that opts buyers in. */
   consentPhrase?: string | null;
+  /** One column, for narrow cards. */
+  stacked?: boolean;
 }) {
   const at = consentPhrase ? prefilledText.toLowerCase().indexOf(consentPhrase.toLowerCase()) : -1;
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className={cn("grid gap-3", !stacked && "sm:grid-cols-2")}>
       <div className="overflow-hidden rounded-lg border border-border bg-surface">
         <p className="px-3 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Ad · Facebook and Instagram</p>
         <p className="px-3 pt-2 text-sm">{body}</p>
@@ -194,8 +198,8 @@ export function AdPreview({
         ) : (
           <div className="mt-2 grid aspect-[2/1] place-items-center bg-surface-muted text-xs text-muted-foreground">No image yet</div>
         )}
-        <div className="flex items-center justify-between gap-2 p-3">
-          <p className="font-semibold leading-snug">{headline}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+          <p className="min-w-[9rem] flex-1 font-semibold leading-snug">{headline}</p>
           <span className="shrink-0 rounded-md bg-success px-3 py-1.5 text-xs font-medium text-white">Send WhatsApp message</span>
         </div>
       </div>
