@@ -47,6 +47,8 @@ export type Database = {
           status: string
           template_id: string
           updated_at: string
+          waiting_reason: string | null
+          waiting_since: string | null
         }
         Insert: {
           approved_at?: string | null
@@ -85,6 +87,8 @@ export type Database = {
           status?: string
           template_id: string
           updated_at?: string
+          waiting_reason?: string | null
+          waiting_since?: string | null
         }
         Update: {
           approved_at?: string | null
@@ -123,6 +127,8 @@ export type Database = {
           status?: string
           template_id?: string
           updated_at?: string
+          waiting_reason?: string | null
+          waiting_since?: string | null
         }
         Relationships: [
           {
@@ -1010,6 +1016,54 @@ export type Database = {
           },
           {
             foreignKeyName: "campaigns_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      connection_checks: {
+        Row: {
+          checked_at: string
+          details: Json
+          id: string
+          manufacturer_id: string | null
+          reason: string
+          sandbox: boolean
+          service: string
+          state: string
+        }
+        Insert: {
+          checked_at?: string
+          details?: Json
+          id?: string
+          manufacturer_id?: string | null
+          reason: string
+          sandbox?: boolean
+          service: string
+          state: string
+        }
+        Update: {
+          checked_at?: string
+          details?: Json
+          id?: string
+          manufacturer_id?: string | null
+          reason?: string
+          sandbox?: boolean
+          service?: string
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "connection_checks_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "connection_checks_manufacturer_id_fkey"
             columns: ["manufacturer_id"]
             isOneToOne: false
             referencedRelation: "v_ai_health"
@@ -2234,6 +2288,8 @@ export type Database = {
           amount_spent_paise: number | null
           business_verification: string
           dataset_id: string | null
+          go_live: Json | null
+          go_live_passed_at: string | null
           health: Json
           insights_synced_at: string | null
           last_checked_at: string | null
@@ -2252,6 +2308,8 @@ export type Database = {
           amount_spent_paise?: number | null
           business_verification?: string
           dataset_id?: string | null
+          go_live?: Json | null
+          go_live_passed_at?: string | null
           health?: Json
           insights_synced_at?: string | null
           last_checked_at?: string | null
@@ -2270,6 +2328,8 @@ export type Database = {
           amount_spent_paise?: number | null
           business_verification?: string
           dataset_id?: string | null
+          go_live?: Json | null
+          go_live_passed_at?: string | null
           health?: Json
           insights_synced_at?: string | null
           last_checked_at?: string | null
@@ -4619,6 +4679,7 @@ export type Database = {
         Returns: undefined
       }
       ad_creative_context: { Args: never; Returns: Json }
+      ad_launch_issues: { Args: { p_ad_campaign: string }; Returns: Json }
       ad_min_price: { Args: { p_product: string }; Returns: number }
       ad_op_created: {
         Args: {
@@ -4646,6 +4707,10 @@ export type Database = {
         Args: { p_ad_campaign: string; p_reason?: string; p_review: string }
         Returns: undefined
       }
+      ad_op_waiting: {
+        Args: { p_ad_campaign: string; p_reason: string }
+        Returns: undefined
+      }
       ad_placeholders: { Args: never; Returns: string[] }
       ad_record_account_sync: {
         Args: {
@@ -4655,6 +4720,10 @@ export type Database = {
           p_manufacturer: string
           p_spend_cap_paise?: number
         }
+        Returns: undefined
+      }
+      ad_set_waiting: {
+        Args: { p_ad_campaign: string; p_reason: string }
         Returns: undefined
       }
       ad_spend_cap_target: {
@@ -4713,6 +4782,7 @@ export type Database = {
           status: string
           template_id: string
           template_name: string
+          waiting_since: string
         }[]
       }
       ads_spend_by_day: {
@@ -4786,6 +4856,7 @@ export type Database = {
         Args: { p_override_reason?: string; p_po: string }
         Returns: string
       }
+      connection_targets: { Args: never; Returns: Json }
       consent_status_for: {
         Args: {
           p_channel?: Database["public"]["Enums"]["channel"]
@@ -4922,6 +4993,7 @@ export type Database = {
           tier_qty_from: number
         }[]
       }
+      expire_waiting_conversions: { Args: never; Returns: number }
       finish_ai_turn: {
         Args: { p_error?: string; p_status: string; p_turn: string }
         Returns: undefined
@@ -5116,6 +5188,10 @@ export type Database = {
         Args: { p_drop: string; p_keep: string; p_note?: string }
         Returns: string
       }
+      meta_assets_missing: {
+        Args: { p_manufacturer: string }
+        Returns: string[]
+      }
       negotiate_offer: {
         Args: {
           p_by_party?: string
@@ -5154,6 +5230,7 @@ export type Database = {
         }
         Returns: number
       }
+      notify_waiting_ads_ready: { Args: never; Returns: undefined }
       open_negotiation: {
         Args: { p_conversation: string; p_product: string; p_qty: number }
         Returns: string
@@ -5222,6 +5299,17 @@ export type Database = {
         }
         Returns: Json
       }
+      record_connection_check: {
+        Args: {
+          p_details?: Json
+          p_manufacturer: string
+          p_reason: string
+          p_sandbox?: boolean
+          p_service: string
+          p_state: string
+        }
+        Returns: string
+      }
       record_conversion_event: {
         Args: {
           p_event: string
@@ -5230,6 +5318,10 @@ export type Database = {
           p_value_paise?: number
         }
         Returns: string
+      }
+      record_go_live: {
+        Args: { p_manufacturer: string; p_result: Json }
+        Returns: undefined
       }
       refresh_review_status: {
         Args: { p_prospect: string }
@@ -5292,6 +5384,14 @@ export type Database = {
         Returns: Json
       }
       resume_ai: { Args: { p_conversation: string }; Returns: undefined }
+      resume_failed_ad_ops: {
+        Args: { p_manufacturer: string }
+        Returns: number
+      }
+      resume_waiting_conversions: {
+        Args: { p_manufacturer: string }
+        Returns: number
+      }
       review_prospects: {
         Args: { p_decision: string; p_ids: string[]; p_reason?: string }
         Returns: Json
@@ -5428,6 +5528,8 @@ export type Database = {
           meta_sync_error: string
           meta_sync_pending: boolean
           meta_synced_at: string
+          waiting_reason: string
+          waiting_since: string
         }[]
       }
       sysadmin_ad_review_queue: {
@@ -5514,6 +5616,7 @@ export type Database = {
         Args: { p_manufacturer: string }
         Returns: Json
       }
+      sysadmin_confirm_waiting_ad: { Args: { p_id: string }; Returns: Json }
       sysadmin_connect_whatsapp: {
         Args: {
           p_display_number?: string
@@ -5534,6 +5637,7 @@ export type Database = {
           pending: number
           sent_30d: number
           skipped_30d: number
+          waiting: number
         }[]
       }
       sysadmin_dead_letters: {
@@ -5702,6 +5806,21 @@ export type Database = {
         Returns: string
       }
       sysadmin_users: { Args: never; Returns: string[] }
+      sysadmin_waiting_ads: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          city: string
+          daily_budget_paise: number
+          ends_on: string
+          issues: Json
+          manufacturer_name: string
+          name: string
+          starts_on: string
+          waiting_reason: string
+          waiting_since: string
+        }[]
+      }
       sysadmin_wallet_ledger: {
         Args: { p_limit?: number; p_manufacturer: string }
         Returns: {
@@ -5804,6 +5923,7 @@ export type Database = {
         Returns: Json
       }
       waitlist_position: { Args: { p_email: string }; Returns: number }
+      wake_connections: { Args: never; Returns: boolean }
       wake_worker: {
         Args: { p_function: string; p_queue: string }
         Returns: boolean

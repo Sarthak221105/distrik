@@ -15,13 +15,21 @@
 //   page_welcome_message that fills in the buyer's first message.
 // - Insights revise for up to 28 days; conversations started are the
 //   onsite_conversion.messaging_conversation_started_7d action.
+// - Tokens (checked 2026-12-24, v27.0): GET /{user-id}/permissions lists
+//   {permission, status}. Meta documents it for users; it does not say whether
+//   system users may read it, so a refusal is reported as "could not confirm".
+//   Codes 190 and 102 mean a bad or expired token; 10 and 200-299 a missing
+//   permission.
+// - Page fields (checked 2026-12-24): has_whatsapp_business_number and
+//   whatsapp_number show the WhatsApp number linked to the Page.
+// - test_event_code sits beside data in the Conversions API body. Meta
+//   documents it for the API in general, not for business messaging.
 // - Limits: 4 budget changes per ad set per hour, 10 spend cap changes per
 //   account per day.
 //
 // Everything is created PAUSED and switched on as the last step, and a
 // partial create is deleted, so a retry never leaves a second campaign.
 
-import { env } from "../env.ts";
 import { paiseToRupeeString, rupeeStringToPaise } from "./money.ts";
 import {
   type AccountState,
@@ -35,6 +43,7 @@ import {
   type CreatedCampaign,
   type HealthReport,
   type ReviewStatus,
+  type TokenReport,
 } from "./provider.ts";
 
 export const GRAPH_VERSION = "v27.0";
@@ -53,6 +62,12 @@ interface GraphError {
   error_subcode?: number;
   error_user_msg?: string;
   fbtrace_id?: string;
+}
+
+/** Meta can quote a malformed token back in its error message; it must not reach logs or the console. */
+export function redactToken(text: string, token = ""): string {
+  const out = token.length >= 8 ? text.replaceAll(token, "[token]") : text;
+  return out.replace(/\bEAA[A-Za-z0-9]{12,}/g, "[token]");
 }
 
 export function graphError(status: number, body: unknown): AdsProviderError {
@@ -195,10 +210,13 @@ export class MetaMarketingApi implements AdsProvider {
     try {
       res = await this.fetchFn(url, init);
     } catch (e) {
-      throw new AdsProviderError("network", `Meta unreachable: ${e instanceof Error ? e.message : String(e)}`, true);
+      throw new AdsProviderError("network", `Meta unreachable: ${redactToken(e instanceof Error ? e.message : String(e), this.token)}`, true);
     }
     const body = await res.json().catch(() => null);
-    if (!res.ok || (body as { error?: unknown } | null)?.error) throw graphError(res.status, body);
+    if (!res.ok || (body as { error?: unknown } | null)?.error) {
+      const err = graphError(res.status, body);
+      throw new AdsProviderError(err.code, redactToken(err.message, this.token), err.retryable);
+    }
     return (body ?? {}) as Json;
   }
 
@@ -249,7 +267,7 @@ export class MetaMarketingApi implements AdsProvider {
         targeting: targetingFor(spec),
         ...(startsLater ? { start_time: istTime(spec.startsOn) } : {}),
         ...(spec.endsOn ? { end_time: istTime(spec.endsOn, true) } : {}),
-        status: "ACTIVE", // delivery is held by the paused campaign
+        status: spec.allPaused ? "PAUSED" : "ACTIVE", // delivery is held by the paused campaign
       });
       const adsetId = String(adset.id);
 
@@ -264,7 +282,7 @@ export class MetaMarketingApi implements AdsProvider {
           name: `${spec.name} · ${label}`,
           adset_id: adsetId,
           creative: { creative_id: String(creative.id) },
-          status: "ACTIVE",
+          status: spec.allPaused ? "PAUSED" : "ACTIVE",
         });
         ads.push({ metaAdId: String(ad.id), label });
       }
@@ -278,6 +296,25 @@ export class MetaMarketingApi implements AdsProvider {
 
   async setCampaignActive(metaCampaignId: string, active: boolean): Promise<void> {
     await this.call("POST", metaCampaignId, { status: active ? "ACTIVE" : "PAUSED" });
+  }
+
+  /** Removes the campaign with its ad sets and ads. */
+  async deleteCampaign(metaCampaignId: string): Promise<void> {
+    await this.call("DELETE", metaCampaignId);
+  }
+
+  async tokenReport(): Promise<TokenReport> {
+    const me = await this.call("GET", "me", { fields: "id,name" });
+    const id = String(me.id ?? "");
+    let permissions: string[] | null = null;
+    try {
+      const res = await this.call("GET", `${id}/permissions`);
+      permissions = ((res.data ?? []) as { permission?: string; status?: string }[])
+        .filter((p) => p.status === "granted" && p.permission).map((p) => p.permission!);
+    } catch (e) {
+      if (e instanceof AdsProviderError && (e.retryable || e.code === "token_invalid")) throw e;
+    }
+    return { id, name: typeof me.name === "string" ? me.name : null, permissions };
   }
 
   async updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void> {
@@ -362,16 +399,21 @@ export class MetaMarketingApi implements AdsProvider {
     }
   }
 
-  async sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
+  async sendConversion(
+    datasetId: string,
+    wabaId: string,
+    event: ConversionEvent,
+    testEventCode: string | null = null,
+  ): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
     if (!/^\d+$/.test(datasetId)) throw new AdsProviderError("invalid_dataset", `Bad dataset id ${datasetId}`);
     if (!/^\d+$/.test(wabaId)) throw new AdsProviderError("invalid_waba", `Bad WhatsApp Business Account id ${wabaId}`);
-    const res = await this.call("POST", `${datasetId}/events`, conversionPayload(wabaId, event, env("META_CAPI_TEST_EVENT_CODE") || null));
+    const res = await this.call("POST", `${datasetId}/events`, conversionPayload(wabaId, event, testEventCode));
     const received = Number(res.events_received ?? 0);
     if (received < 1) throw new AdsProviderError("event_not_received", `Meta received no event: ${JSON.stringify(res).slice(0, 300)}`);
     return { eventsReceived: received, fbtraceId: typeof res.fbtrace_id === "string" ? res.fbtrace_id : null };
   }
 
-  async health(adAccountId: string, pageId: string | null): Promise<HealthReport> {
+  async health(adAccountId: string, pageId: string | null, whatsappNumber?: string | null): Promise<HealthReport> {
     const checks: HealthReport["checks"] = [];
     try {
       const a = await this.call("GET", this.act(adAccountId), { fields: "name,account_status,currency,timezone_name,disable_reason" });
@@ -383,8 +425,23 @@ export class MetaMarketingApi implements AdsProvider {
     }
     if (pageId) {
       try {
-        const p = await this.call("GET", pageId, { fields: "name" });
+        const p = await this.call("GET", pageId, { fields: "name,has_whatsapp_business_number,whatsapp_number" });
         checks.push({ key: "page", ok: true, detail: String(p.name ?? pageId) });
+        if (whatsappNumber) {
+          // Compare the last 10 digits: Meta and the console format numbers differently.
+          const last10 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-10);
+          const linked = last10(p.whatsapp_number);
+          const ok = linked.length === 10 && linked === last10(whatsappNumber);
+          checks.push({
+            key: "whatsapp_link",
+            ok,
+            detail: ok
+              ? "The Page is linked to this WhatsApp number"
+              : linked || p.has_whatsapp_business_number
+                ? "The Page is linked to a different WhatsApp number"
+                : "The Page has no WhatsApp number linked; link it in the Page's settings",
+          });
+        }
       } catch (e) {
         checks.push({ key: "page", ok: false, detail: e instanceof Error ? e.message : String(e) });
       }

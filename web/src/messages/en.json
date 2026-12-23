@@ -26,7 +26,7 @@
     "leadReview": "Lead Review",
     "health": "Platform health",
     "ads": "Ads",
-    "meta": "Meta assets",
+    "meta": "Meta setup",
     "wallets": "Ad wallets",
     "integrations": "Integrations"
   },
@@ -80,6 +80,7 @@
     "draft": "Draft",
     "pending_review": "With Distrik",
     "pending_approval": "Awaiting approval",
+    "waiting_connection": "Waiting for Meta connection",
     "approved": "Approved",
     "active": "Running",
     "paused": "Paused",

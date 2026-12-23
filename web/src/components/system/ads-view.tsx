@@ -33,6 +33,8 @@ type Ops = {
   meta_synced_at: string | null;
   meta_sync_error: string | null;
   ads: number;
+  waiting_since: string | null;
+  waiting_reason: string | null;
 };
 
 type OverviewRow = {
@@ -85,7 +87,10 @@ export function AdsView({ focus }: { focus?: string }) {
   const opsById = useMemo(() => new Map((ops.data ?? []).map((o) => [o.ad_campaign_id, o])), [ops.data]);
   const launch = useRpc(async (id: string) => unwrap(await supabase.rpc("sysadmin_launch_ad_campaign", { p_id: id })), {
     invalidate: [KEY, OPS],
-    success: "Launching on Meta. It goes into Meta's ad review in a minute.",
+    success: (r) =>
+      (r as { waiting?: boolean } | null)?.waiting
+        ? "Meta is not connected yet, so the ad is waiting. Nothing is spent."
+        : "Launching on Meta. It goes into Meta's ad review in a minute.",
   });
 
   const rows = useMemo(() => {
@@ -181,7 +186,7 @@ export function AdsView({ focus }: { focus?: string }) {
           description={
             (list.data ?? []).length
               ? "Change the filters to see more."
-              : "Set up a manufacturer's Page and ad account in Meta assets, fund the wallet, then propose a campaign."
+              : "Set up a manufacturer's Page and ad account in Meta setup, fund the wallet, then propose a campaign."
           }
         />
       ) : (
@@ -214,7 +219,7 @@ export function AdsView({ focus }: { focus?: string }) {
                       {r.ends_on ? ` to ${formatDate(r.ends_on)}` : ""}
                     </div>
                   </TD>
-                  <TD><AdStatusBadge status={r.status} /></TD>
+                  <TD><AdStatusBadge status={r.status} waiting={Boolean(opsById.get(r.ad_campaign_id)?.waiting_since)} /></TD>
                   <TD className="text-xs">
                     <MetaCell op={opsById.get(r.ad_campaign_id)} status={r.status} />
                   </TD>
@@ -229,7 +234,12 @@ export function AdsView({ focus }: { focus?: string }) {
                   <TD className="text-right tabular">{formatINRCompact(r.revenue_paise)}</TD>
                   <TD className="text-right">
                     <div className="flex justify-end gap-1">
-                      {r.status === "approved" && !opsById.get(r.ad_campaign_id)?.meta_campaign_id && (
+                      {r.status === "approved" && opsById.get(r.ad_campaign_id)?.waiting_since && (
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href="/system/meta">Meta setup</Link>
+                        </Button>
+                      )}
+                      {r.status === "approved" && !opsById.get(r.ad_campaign_id)?.meta_campaign_id && !opsById.get(r.ad_campaign_id)?.waiting_since && (
                         <ConfirmDialog
                           trigger={
                             <Button size="sm" loading={launch.isPending && launch.variables === r.ad_campaign_id}>
@@ -350,6 +360,8 @@ function MetaCell({ op, status }: { op?: Ops; status: string }) {
     <div className="grid gap-1">
       {op.meta_campaign_id ? (
         <MetaReviewBadge status={op.meta_review_status} />
+      ) : op.waiting_since && status === "approved" ? (
+        <span className="max-w-48 text-muted-foreground">{op.waiting_reason ?? "Waiting for the Meta connection"}</span>
       ) : op.launch_requested_at ? (
         <span className="text-muted-foreground">Launching…</span>
       ) : (

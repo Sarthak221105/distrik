@@ -113,6 +113,11 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
       });
       log.info("ad_sync_done", { provider: provider.name, days: days.length, rows: recorded, cap: decision.reason });
     } catch (e) {
+      // Nothing is connected: skip quietly, there is nothing to alert about.
+      if (e instanceof AdsProviderError && e.code === "token_missing") {
+        log.info("ad_sync_not_connected");
+        return;
+      }
       await rpc(svc, "ad_record_account_sync", { p_manufacturer: mid, p_error: errorMessage(e) }).catch(() => undefined);
       if (e instanceof AdsProviderError && !e.retryable) throw new PermanentError(errorMessage(e));
       throw e;

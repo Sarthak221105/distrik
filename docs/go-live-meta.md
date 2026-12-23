@@ -1,0 +1,82 @@
+# Going live on Meta and Claude
+
+Everything is built and waits for keys. Adding them needs **no code change and no deploy**, and **the order doesn't matter**: whatever is still missing shows as "Not connected" on **System → Meta setup**, and work waits until it is there.
+
+Until the go-live test passes for a manufacturer, its live path is **not yet tested with a real account**. Our tests use made-up answers shaped like Meta's documentation.
+
+## Before you start: how to enter a secret safely
+- Easiest: **Supabase dashboard → Edge Functions → Secrets**. Add the name and value and save.
+- With the CLI, **run it from an empty folder, never from inside this repo**. Inside the repo, `supabase secrets set` also pushes every secret listed in `supabase/config.toml` and overwrites the ones already live.
+
+```powershell
+supabase secrets set --project-ref YOUR_PROJECT_REF NAME=value
+```
+
+- Check that the number of secrets it reports matches what you set.
+- Leave a secret out if you don't have it yet. Text such as `PASTE_HERE` counts as not set.
+
+## 1. Secrets (once for the whole platform)
+
+| Secret | Where to find it | Needed for |
+|---|---|---|
+| `META_ADS_PROVIDER` | Set it to `meta` | Live ads. On a hosted project this is also the default |
+| `META_SYSTEM_USER_TOKEN` | Meta Business Settings → Users → System users → your system user → Generate token | Ads, spend, conversions |
+| `WHATSAPP_PROVIDER` | Set it to `meta_cloud` | Live messages |
+| `WHATSAPP_ACCESS_TOKEN` | A system user token with WhatsApp messaging permission; it can be the same token | Sending messages |
+| `WHATSAPP_APP_SECRET` | Meta for Developers → your app → App settings → Basic | Proving incoming messages are from Meta |
+| `WHATSAPP_VERIFY_TOKEN` | Make one up; enter the same text in the app's webhook settings | Webhook setup |
+| `ANTHROPIC_API_KEY` | Claude Console → API keys | Ad picks, copy, WhatsApp replies. Rules are used without it |
+
+`META_CAPI_TEST_EVENT_CODE` is optional. The go-live test uses it when you don't type a code on the page. Real conversions never carry it.
+
+### Permissions for the Meta token
+- **Ads:** `ads_management`, `pages_manage_ads`, `pages_read_engagement`, `pages_show_list`
+- **Conversions:** `whatsapp_business_management`, `whatsapp_business_manage_events`
+- **Messages, if you use one token for everything:** `whatsapp_business_messaging`
+- Meta says reading a Page with a business system user may also need `business_management`.
+
+The conversion permissions need Meta's app review (its higher access level). Ask for them early.
+
+## 2. Ids (for each manufacturer)
+Enter these with **Edit** on System → Meta setup. They are not secret.
+
+| Id | Where to find it |
+|---|---|
+| Facebook Page id | Page → About → Page transparency, or Business Settings → Pages |
+| Ad account id | Business Settings → Ad accounts, in the form `act_1234567890`. Currency INR, time zone Asia/Kolkata; neither can be changed later |
+| WhatsApp Business Account id | Business Settings → WhatsApp accounts |
+| Dataset id | Events Manager → the dataset linked to the WhatsApp account |
+
+Also:
+- Give the system user access to the Page, ad account and WhatsApp account in Business Settings.
+- Connect the WhatsApp number under **System → Tenants**.
+- **Link that same number to the Page** in the Page's settings. The check compares the two.
+- Fund the manufacturer's ad wallet.
+- Add a product photo, or an image for each ad.
+
+## 3. Check it
+1. Open **System → Meta setup** and choose **Test connections**. Each service shows Connected, Not connected or Needs fixing, with the reason.
+2. Choose **Send a test message** on the Claude card. It makes one small paid call and shows which model answered.
+3. For one manufacturer, open **Go-live test**. Copy the code from Events Manager → your dataset → Test events, then run it. It:
+   - checks the token, ad account, currency, time zone, Page and WhatsApp link;
+   - creates a campaign, ad set, creative and ad, **all paused, with a start date a month away**, and deletes them;
+   - sends one test conversion.
+
+   If the delete step fails, it names the campaign to delete by hand in Ads Manager.
+
+## 4. What happens by itself, and what doesn't
+- **Conversion events** that waited are sent once the check passes, if they are less than 7 days old. Meta refuses older ones, so they expire.
+- **Pauses and edits** to ads already on Meta that failed during an outage are sent again.
+- **Waiting ads never launch by themselves.** They are listed under Waiting ads. Dates, prices, wallet and template are checked again, and you confirm each one.
+- New secrets are noticed within 15 minutes while something is waiting, or at once with Test connections.
+
+## 5. First live campaign
+1. One manufacturer, one ad, a small daily budget.
+2. After a day, compare the wallet charge with Ads Manager's spend, and the account spend limit with the wallet.
+3. Tap the ad on your own phone, send the message, and check the lead arrives and a `LeadSubmitted` event shows in Events Manager.
+
+## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
+The go-live test is what settles these:
+- Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
+- Whether test event codes work for WhatsApp conversions. Meta documents them for the Conversions API in general.
+- Whether Meta accepts the made-up click id in the test conversion. If it refuses, tap a real ad and check the event there.

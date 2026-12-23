@@ -1,9 +1,14 @@
 // Environment access. Secrets exist only inside Edge Functions.
 
+// Left over from setup, not a value: an unresolved config.toml reference, or
+// the marker in a secrets file nobody filled in. Using one as a key would turn
+// "not connected" into a confusing "refused".
+const PLACEHOLDER = /^(env\([A-Z0-9_]+\)|PASTE_HERE)$/;
+
 export function env(name: string, fallback = ""): string {
   try {
-    const v = Deno.env.get(name);
-    return v === undefined || v === null ? fallback : v.trim();
+    const v = Deno.env.get(name)?.trim();
+    return v === undefined || PLACEHOLDER.test(v) ? fallback : v;
   } catch {
     return fallback;
   }
@@ -40,8 +45,23 @@ export function anonKey(): string {
   return key;
 }
 
+/** True on a hosted Supabase project (production or a hosted staging project), false on localhost. */
+export function isHosted(): boolean {
+  return /^https:\/\/[a-z0-9]+\.supabase\.(co|in)$/i.test(env("SUPABASE_URL").replace(/\/$/, ""));
+}
+
+/**
+ * A provider that was never chosen is the sandbox on localhost only. On a
+ * hosted project it is the live one, which then reports "not connected":
+ * made-up spend or deliveries must never look real. Setting "sandbox"
+ * explicitly still works, and the console labels it.
+ */
+function provider(name: string, live: string): string {
+  return env(name) || (isHosted() ? live : "sandbox");
+}
+
 export const config = {
-  whatsappProvider: () => env("WHATSAPP_PROVIDER", "sandbox") || "sandbox",
+  whatsappProvider: () => provider("WHATSAPP_PROVIDER", "meta_cloud"),
   whatsappAppSecret: () => env("WHATSAPP_APP_SECRET"),
   whatsappAccessToken: () => env("WHATSAPP_ACCESS_TOKEN"),
   whatsappVerifyToken: () => env("WHATSAPP_VERIFY_TOKEN"),
@@ -56,6 +76,6 @@ export const config = {
   appUrl: () => env("APP_URL", "http://localhost:3000").replace(/\/$/, ""),
   googlePlacesKey: () => env("GOOGLE_PLACES_API_KEY"),
   researchWebSearch: () => env("RESEARCH_WEB_SEARCH") === "true",
-  /** sandbox (default, no network) or meta (Marketing API, phase 2). */
-  metaAdsProvider: () => env("META_ADS_PROVIDER", "sandbox") || "sandbox",
+  /** sandbox (no network; the default on localhost) or meta (Marketing API). */
+  metaAdsProvider: () => provider("META_ADS_PROVIDER", "meta"),
 };

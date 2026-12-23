@@ -23,6 +23,8 @@ export interface AdCampaignSpec {
   /** Hashes from uploadImage; one ad is created per image. */
   imageHashes: string[];
   prefilledText: string;
+  /** Go-live test: the ad set and ads are created paused too, so nothing can ever deliver. */
+  allPaused?: boolean;
 }
 
 export interface CreatedCampaign {
@@ -64,6 +66,13 @@ export interface AdsetChanges {
 
 export type ReviewStatus = "in_review" | "approved" | "rejected" | "with_issues";
 
+/** Who a token belongs to and what it may do. `permissions` is null when Meta would not list them. */
+export interface TokenReport {
+  id: string;
+  name: string | null;
+  permissions: string[] | null;
+}
+
 export interface HealthReport {
   ok: boolean;
   checks: { key: string; ok: boolean; detail: string }[];
@@ -89,8 +98,17 @@ export interface AdsProvider {
   review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }>;
   account(adAccountId: string): Promise<AccountState>;
   setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void>;
-  health(adAccountId: string, pageId: string | null): Promise<HealthReport>;
-  sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }>;
+  tokenReport(): Promise<TokenReport>;
+  /** With whatsappNumber (display form), also checks the Page is linked to that number. */
+  health(adAccountId: string, pageId: string | null, whatsappNumber?: string | null): Promise<HealthReport>;
+  deleteCampaign(metaCampaignId: string): Promise<void>;
+  /** testEventCode is for the go-live test only; real events never carry one. */
+  sendConversion(
+    datasetId: string,
+    wabaId: string,
+    event: ConversionEvent,
+    testEventCode?: string | null,
+  ): Promise<{ eventsReceived: number; fbtraceId: string | null }>;
 }
 
 export class AdsProviderError extends Error {
@@ -98,6 +116,14 @@ export class AdsProviderError extends Error {
     super(message);
     this.name = "AdsProviderError";
   }
+}
+
+/**
+ * Errors that mean "the connection is not there yet" rather than "this job is
+ * wrong": the work waits and resumes once the connection check passes.
+ */
+export function isConnectionError(e: unknown): e is AdsProviderError {
+  return e instanceof AdsProviderError && ["token_missing", "token_invalid", "permission_denied"].includes(e.code);
 }
 
 /** Small deterministic hash so the sandbox returns the same numbers for the same campaign and day. */
@@ -188,12 +214,24 @@ export class SandboxAds implements AdsProvider {
     this.caps.set(adAccountId, spendCapPaise);
     return Promise.resolve();
   }
-  sendConversion(datasetId: string, wabaId: string, event: ConversionEvent): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
+  sendConversion(
+    datasetId: string,
+    wabaId: string,
+    event: ConversionEvent,
+    _testEventCode?: string | null,
+  ): Promise<{ eventsReceived: number; fbtraceId: string | null }> {
     this.calls.push({ op: "sendConversion", args: [datasetId, wabaId, event] });
     return Promise.resolve({ eventsReceived: 1, fbtraceId: `sbx-${event.eventId}` });
   }
+  tokenReport(): Promise<TokenReport> {
+    return Promise.resolve({ id: "sandbox", name: "Sandbox", permissions: null });
+  }
+  deleteCampaign(metaCampaignId: string): Promise<void> {
+    this.calls.push({ op: "deleteCampaign", args: [metaCampaignId] });
+    return Promise.resolve();
+  }
 
-  health(_adAccountId: string, pageId: string | null): Promise<HealthReport> {
+  health(_adAccountId: string, pageId: string | null, _whatsappNumber?: string | null): Promise<HealthReport> {
     const checks = [
       { key: "account", ok: true, detail: "Sandbox ad account" },
       { key: "page", ok: Boolean(pageId), detail: pageId ? "Sandbox page" : "No Page id" },

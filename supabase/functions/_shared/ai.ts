@@ -59,6 +59,29 @@ export async function createMessage(args: CreateArgs): Promise<Anthropic.Message
   return res as Anthropic.Message;
 }
 
+/** Asks Anthropic about the model in use: proves the key works, costs nothing. */
+export async function verifyAnthropicKey(): Promise<string> {
+  return (await claude().models.retrieve(aiModel())).id;
+}
+
+/** One small real call. Returns the model that answered. */
+export async function anthropicTestCall(): Promise<{ model: string; reply: string }> {
+  const msg = await createMessage({ maxTokens: 512, effort: "low", messages: [{ role: "user", content: "Reply with the single word: ready" }] });
+  if (msg.stop_reason === "refusal") throw new Error("Claude declined the test message");
+  return { model: msg.model, reply: textOf(msg).slice(0, 80) };
+}
+
+/** Why a Claude call failed, in plain words. */
+export function explainAiError(e: unknown): string {
+  if (e instanceof Anthropic.AuthenticationError) return "Anthropic refused the key. Check it was copied whole and is still active.";
+  if (e instanceof Anthropic.PermissionDeniedError) return "The key is valid but may not use this model or workspace.";
+  if (e instanceof Anthropic.NotFoundError) return `The model ${aiModel()} is not available to this key. Check AI_MODEL.`;
+  if (e instanceof Anthropic.RateLimitError) return "Anthropic is rate limiting this key. Try again in a minute.";
+  if (e instanceof Anthropic.APIConnectionError) return "Anthropic could not be reached. Try again.";
+  if (e instanceof Anthropic.APIError) return `Anthropic answered with an error (${e.status ?? "no status"}): ${e.message.slice(0, 200)}`;
+  return e instanceof Error ? e.message : String(e);
+}
+
 export function textOf(msg: Anthropic.Message): string {
   return msg.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")

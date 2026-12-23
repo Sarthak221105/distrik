@@ -90,7 +90,7 @@ function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boo
       unwrap(await supabase.rpc("sysadmin_review_ad_campaign", { p_id: row.ad_campaign_id, p_decision: v.decision, p_note: v.note })),
     {
       invalidate: [REVIEW_KEY, ...invalidate],
-      success: (d) => (d === "approved" ? "Approved and launching on Meta" : "Sent back to the manufacturer"),
+      success: (d) => (d === "approved" ? "Approved. It launches now, or waits if Meta is not connected." : "Sent back to the manufacturer"),
     },
   );
 
@@ -141,9 +141,9 @@ function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boo
             ? `Wallet short by ${formatINR(short, { whole: true })}; approving will be refused until they top up.`
             : `Wallet covers about ${days} day${days === 1 ? "" : "s"} with this ad (balance ${formatINR(w.balance_paise, { whole: true })}).`}
         </li>
-        <li className={cn("flex items-start gap-2", row.assets_ready ? "text-success" : "text-danger")}>
+        <li className={cn("flex items-start gap-2", row.assets_ready ? "text-success" : "text-warning")}>
           {row.assets_ready ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden /> : <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />}
-          {row.assets_ready ? "Page, ad account and WhatsApp number connected." : "Connect the Page, ad account and WhatsApp number in Meta assets first."}
+          {row.assets_ready ? "Page, ad account and WhatsApp number connected." : "Page, ad account or WhatsApp number not connected: if you approve, the ad waits in Meta setup until they are."}
         </li>
       </ul>
       <p className="text-xs text-muted-foreground">Also check by eye: the image suits the product, and nothing in the copy is misleading.</p>
@@ -174,11 +174,11 @@ function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boo
         <div className="flex flex-wrap gap-2">
           <Button
             variant="success"
-            disabled={short > 0 || !row.assets_ready}
+            disabled={short > 0}
             loading={review.isPending}
             onClick={() => review.mutate({ decision: "approve" })}
           >
-            <CheckCircle2 aria-hidden /> Approve and launch
+            <CheckCircle2 aria-hidden /> {row.assets_ready ? "Approve and launch" : "Approve"}
           </Button>
           <Button variant="outline" onClick={() => setSending(true)}>
             <CornerUpLeft aria-hidden /> Send back

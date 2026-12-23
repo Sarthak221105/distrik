@@ -499,3 +499,7 @@ verify_jwt = false
 
 [functions.meta-conversions]
 verify_jwt = false
+
+# Signed-in system admins, or pg_cron with the worker secret; checked inside the function.
+[functions.connections]
+verify_jwt = false

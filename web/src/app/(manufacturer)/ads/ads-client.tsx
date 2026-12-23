@@ -64,6 +64,7 @@ export type AdRow = {
   product_id: string | null;
   goal: string | null;
   review_note: string | null;
+  waiting_since: string | null;
 };
 
 type ChangeRow = {
@@ -545,7 +546,7 @@ function CampaignCard({ row, canManage, canCreate, focused }: { row: AdRow; canM
           <span className="text-xs text-muted-foreground">“{row.headline}”</span>
         </div>
         <div className="flex flex-wrap justify-end gap-1">
-          <AdStatusBadge status={row.status} />
+          <AdStatusBadge status={row.status} waiting={Boolean(row.waiting_since)} />
           {row.status !== "rejected_by_meta" && <MetaReviewBadge status={row.meta_review_status} />}
         </div>
       </div>
@@ -558,7 +559,13 @@ function CampaignCard({ row, canManage, canCreate, focused }: { row: AdRow; canM
           .
         </p>
       )}
-      {row.status === "approved" && <p className="text-xs text-muted-foreground">Approved. The Distrik team is launching it on Meta.</p>}
+      {row.status === "approved" && (
+        <p className="text-xs text-muted-foreground">
+          {row.waiting_since
+            ? "Approved. It is waiting for the Distrik team to finish connecting Meta, and nothing is spent until it runs."
+            : "Approved. The Distrik team is launching it on Meta."}
+        </p>
+      )}
       {row.rejection_reason && (
         <p className={cn("text-xs", row.origin === "manufacturer" && row.status === "rejected" ? "rounded-md bg-warning-soft p-2 text-warning" : "text-muted-foreground")}>
           {row.status === "rejected_by_meta" ? "Meta's reason" : row.origin === "manufacturer" ? "Sent back by Distrik" : "Reason"}: {row.rejection_reason}

@@ -7,10 +7,14 @@
 //              switch the campaign on
 //   activate - should run: push budget, end date and radius, switch on
 //   pause    - should not run (paused, low balance, ended): switch off
+// A launch with no token, a refused token or missing assets is not a failure:
+// the campaign waits (ad_op_waiting) and an admin confirms it once Meta is
+// connected. Pausing or changing a campaign already on Meta still alerts,
+// because that money is being spent.
 // The job is idempotent; ad_op_done requeues it if the campaign changed while
 // Meta was being called.
 
-import { getAdsProvider, AdsProviderError, type AdCampaignSpec } from "../_shared/ads/provider.ts";
+import { getAdsProvider, AdsProviderError, isConnectionError, type AdCampaignSpec } from "../_shared/ads/provider.ts";
 import { locate as locateCity, UnknownCityError } from "../_shared/ads/location.ts";
 import { factsFor, fillCopy, type TemplateCopy } from "../_shared/ads/fill.ts";
 import { errorMessage } from "../_shared/log.ts";
@@ -94,12 +98,17 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
     return;
   }
   const c = loaded.campaign;
+  const waiting = async (reason: string) => {
+    await rpc(svc, "ad_op_waiting", { p_ad_campaign: c.id, p_reason: reason });
+    log.info("ad_launch_waiting");
+  };
   if (!loaded.assets?.ad_account_id || !loaded.assets.page_id) {
+    if (loaded.action === "create") return await waiting("Not connected yet: ad account or Facebook Page");
     throw new PermanentError("The manufacturer's ad account or Page is missing");
   }
-  const provider = await getAdsProvider(loaded.assets.token_ref);
 
   try {
+    const provider = await getAdsProvider(loaded.assets.token_ref);
     if (loaded.action === "create") {
       const t = loaded.template;
       if (!t) throw new PermanentError("The campaign's template is missing");
@@ -173,6 +182,9 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
     const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: loaded.action, p_seen_updated_at: c.updated_at });
     log.info("ad_campaign_synced", { provider: provider.name, action: loaded.action, outcome });
   } catch (e) {
+    if (loaded.action === "create" && isConnectionError(e)) {
+      return await waiting(e.code === "token_missing" ? "Not connected yet: Meta token" : errorMessage(e));
+    }
     const permanent = e instanceof PermanentError || (e instanceof AdsProviderError && !e.retryable);
     const final = permanent || ctx.readCt >= MAX_ATTEMPTS;
     await rpc(svc, "ad_op_failed", { p_ad_campaign: c.id, p_error: errorMessage(e), p_final: final }).catch(() => undefined);
@@ -192,7 +204,12 @@ async function healthJob(manufacturerId: string, ctx: JobContext) {
     const provider = await getAdsProvider(assets.token_ref);
     report = { ...(await provider.health(assets.ad_account_id, assets.page_id)), provider: provider.name };
   } catch (e) {
-    report = { ok: false, checks: [{ key: "token", ok: false, detail: errorMessage(e) }] };
+    const missing = e instanceof AdsProviderError && e.code === "token_missing";
+    report = {
+      ok: false,
+      ...(missing ? { state: "not_connected" } : {}),
+      checks: [{ key: "token", ok: false, detail: missing ? "Meta is not connected yet" : errorMessage(e) }],
+    };
   }
   await rpc(svc, "ad_record_account_sync", {
     p_manufacturer: manufacturerId,

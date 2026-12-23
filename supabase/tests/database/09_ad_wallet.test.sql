@@ -77,31 +77,31 @@ select throws_ok($$ select request_ad_change((select v from k where key = 'c1'),
 -- Spend and revisions: the total charged always equals Meta's latest figure
 -- ---------------------------------------------------------------------------
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000001', 'owner', '11111111-1111-4111-8111-111111111111');
-select throws_ok($$ select record_ad_spend((select v from k where key = 'c1'), '2026-11-20', 50000) $$,
+select throws_ok($$ select record_ad_spend((select v from k where key = 'c1'), (current_date - 12), 50000) $$,
   '42501', null, 'a manufacturer cannot record spend');
 
 select pg_temp.as_service();
-select is((record_ad_spend((select v from k where key = 'c1'), '2026-11-20', 50000) ->> 'charged')::bigint, 57080::bigint,
+select is((record_ad_spend((select v from k where key = 'c1'), (current_date - 12), 50000) ->> 'charged')::bigint, 57080::bigint,
   'spend 500 + 12% fee + 18% GST on the fee');
-select is((record_ad_spend((select v from k where key = 'c1'), '2026-11-20', 50000) ->> 'charged')::bigint, 0::bigint,
+select is((record_ad_spend((select v from k where key = 'c1'), (current_date - 12), 50000) ->> 'charged')::bigint, 0::bigint,
   'replaying the same figure charges nothing');
 select is((select count(*) from ad_wallet_ledger where ad_campaign_id = (select v from k where key = 'c1'))::int, 3,
   'and writes no new rows');
 
-select record_ad_spend((select v from k where key = 'c1'), '2026-11-20', 80000);
-select is(pg_temp.charged((select v from k where key = 'c1'), '2026-11-20', 'spend'), 80000::bigint,
+select record_ad_spend((select v from k where key = 'c1'), (current_date - 12), 80000);
+select is(pg_temp.charged((select v from k where key = 'c1'), (current_date - 12), 'spend'), 80000::bigint,
   'after a revision up the spend charged equals the new figure');
-select is(pg_temp.charged((select v from k where key = 'c1'), '2026-11-20', 'fee'), 9600::bigint, 'the fee follows it');
-select is(pg_temp.charged((select v from k where key = 'c1'), '2026-11-20', 'fee_gst'), 1728::bigint, 'and the GST');
+select is(pg_temp.charged((select v from k where key = 'c1'), (current_date - 12), 'fee'), 9600::bigint, 'the fee follows it');
+select is(pg_temp.charged((select v from k where key = 'c1'), (current_date - 12), 'fee_gst'), 1728::bigint, 'and the GST');
 
-select record_ad_spend((select v from k where key = 'c1'), '2026-11-20', 30000);
-select is(pg_temp.charged((select v from k where key = 'c1'), '2026-11-20', 'spend'), 30000::bigint,
+select record_ad_spend((select v from k where key = 'c1'), (current_date - 12), 30000);
+select is(pg_temp.charged((select v from k where key = 'c1'), (current_date - 12), 'spend'), 30000::bigint,
   'after a revision down the spend charged equals the new figure');
-select is(pg_temp.charged((select v from k where key = 'c1'), '2026-11-20', 'fee') +
-          pg_temp.charged((select v from k where key = 'c1'), '2026-11-20', 'fee_gst'), 4248::bigint,
+select is(pg_temp.charged((select v from k where key = 'c1'), (current_date - 12), 'fee') +
+          pg_temp.charged((select v from k where key = 'c1'), (current_date - 12), 'fee_gst'), 4248::bigint,
   'fee and GST are credited back too');
 select is((select debited_paise from ad_spend_daily where ad_campaign_id = (select v from k where key = 'c1')
-           and day = '2026-11-20'), 30000::bigint, 'the day records what was charged');
+           and day = (current_date - 12)), 30000::bigint, 'the day records what was charged');
 select is((select balance_paise from ad_wallets where manufacturer_id = '11111111-1111-4111-8111-111111111111'),
   965752::bigint, 'the balance is 10,000 less 342.48');
 select is((select max(revision) from ad_wallet_ledger where ad_campaign_id = (select v from k where key = 'c1')
@@ -115,12 +115,12 @@ select throws_ok($$ delete from ad_wallet_ledger where kind = 'spend' $$,
 -- ---------------------------------------------------------------------------
 -- Arrears: the balance never goes negative; campaigns pause
 -- ---------------------------------------------------------------------------
-select record_ad_spend((select v from k where key = 'c1'), '2026-11-21', 2000000);
+select record_ad_spend((select v from k where key = 'c1'), (current_date - 11), 2000000);
 select is((select balance_paise from ad_wallets where manufacturer_id = '11111111-1111-4111-8111-111111111111'),
   0::bigint, 'the balance stops at zero');
 select is((select arrears_paise from ad_wallets where manufacturer_id = '11111111-1111-4111-8111-111111111111'),
   1317448::bigint, 'the rest is arrears');
-select is(pg_temp.charged((select v from k where key = 'c1'), '2026-11-21', 'spend'), 2000000::bigint,
+select is(pg_temp.charged((select v from k where key = 'c1'), (current_date - 11), 'spend'), 2000000::bigint,
   'the full spend is still charged');
 select is((select status from ad_campaigns where id = (select v from k where key = 'c1')), 'paused_low_balance',
   'the campaign pauses');

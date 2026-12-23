@@ -3,10 +3,11 @@
 // optimises the ads toward buyers who qualify and order, not just chat.
 //
 // Events older than 7 days are rejected by Meta, so they are marked expired
-// instead of retried forever. Without a dataset id the event is skipped; the
-// system admin sees the count on the Integrations page.
+// instead of retried forever. Without a dataset, WhatsApp Business Account or
+// working token the event waits; the connections function queues it again once
+// the check passes, if it is still young enough.
 
-import { AdsProviderError, type ConversionEvent, getAdsProvider } from "../_shared/ads/provider.ts";
+import { AdsProviderError, type ConversionEvent, getAdsProvider, isConnectionError } from "../_shared/ads/provider.ts";
 import { errorMessage } from "../_shared/log.ts";
 import { rpc } from "../_shared/supabase.ts";
 import { PermanentError, serveWorker } from "../_shared/worker.ts";
@@ -42,14 +43,14 @@ serveWorker<{ event_id?: string }>({
     const result = (status: string, error?: string, response?: unknown) =>
       rpc(svc, "conversion_event_result", { p_id: e.id, p_status: status, p_error: error ?? null, p_response: response ?? null });
 
-    if (!load.dataset_id || !load.waba_id) {
-      await result("skipped", !load.dataset_id ? "No Conversions API dataset for this manufacturer" : "No WhatsApp Business Account id");
-      log.info("conversion_skipped");
-      return;
-    }
     const eventTime = new Date(e.event_time);
     if (Date.now() - eventTime.getTime() > MAX_AGE_MS) {
       await result("expired", "Older than 7 days; Meta no longer accepts it");
+      return;
+    }
+    if (!load.dataset_id || !load.waba_id) {
+      await result("waiting", !load.dataset_id ? "Not connected yet: Conversions API dataset" : "Not connected yet: WhatsApp Business Account id");
+      log.info("conversion_waiting");
       return;
     }
 
@@ -65,6 +66,11 @@ serveWorker<{ event_id?: string }>({
       await result("sent", undefined, { events_received: r.eventsReceived, fbtrace_id: r.fbtraceId, provider: provider.name });
       log.info("conversion_sent", { provider: provider.name });
     } catch (err) {
+      if (isConnectionError(err)) {
+        await result("waiting", err.code === "token_missing" ? "Not connected yet: Meta token" : errorMessage(err));
+        log.info("conversion_waiting", { code: err.code });
+        return;
+      }
       const retryable = err instanceof AdsProviderError ? err.retryable : true;
       await result("failed", errorMessage(err)).catch(() => undefined);
       log.warn("conversion_failed", { error: errorMessage(err), retryable });

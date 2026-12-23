@@ -491,6 +491,13 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 ### Feedback to Meta
 - For buyers who came from an ad, LeadSubmitted, QualifiedLead and one Purchase per order (with its value) go to the manufacturer's Conversions API dataset with the click id, so Meta optimises toward buyers who order. Meta accepts only its standard event names and events from the last 7 days, and does not deduplicate them, so each event is recorded once by key and expired ones are not retried.
 
+### Connections and going live
+- One shared check per service (Meta token, each manufacturer's Meta assets, conversions, WhatsApp, Claude, images) answers not connected, connected or error, with a plain reason. A secret's value is never returned or logged. The system admin sees them on Meta setup with what is missing and where to get it.
+- A missing key is never a failure. An approved ad waits for the Meta connection (its budget stays reserved), conversion events wait up to Meta's 7 days, and spend sync skips. The admin is told once.
+- When a check passes, waiting conversion events are sent. Waiting ads are only listed: dates, prices, wallet and template are checked again and the admin confirms each launch.
+- A hosted project never falls back to the sandbox, and sandbox results are labelled.
+- The go-live test creates one fully paused ad, deletes it and sends one test conversion. Until it passes, the live path is marked as not yet tested with a real account.
+
 ### Reporting
 - Ads page: spend, conversations, qualified leads, quotations, orders and cost per order per campaign, best cities and products, and a plain language summary.
 - Analytics, Lead sources: for leads that arrived in a period, by first source: how many talked, qualified and bought, revenue, ad cost (the wallet charge), cost per customer and median time to first response.
@@ -504,6 +511,5 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - No ad reaches Meta without the template's consent line in its WhatsApp message, with a price below the price rules, with an unfilled placeholder, or beyond what the wallet can fund; a manufacturer's own ad is reviewed by Distrik first.
 
 ### Going live
-- Edge Function secrets: META_ADS_PROVIDER=meta, META_SYSTEM_USER_TOKEN (permissions for ads management, whatsapp_business_management and whatsapp_business_manage_events), INDIAMART_PROVIDER=live, and optionally META_CAPI_TEST_EVENT_CODE while testing events.
-- Per manufacturer on Meta assets: Page, ad account (INR, Asia/Kolkata), WhatsApp Business Account id, the WhatsApp number linked to the Page, and the dataset id (GET /{waba_id}/dataset returns it).
-- Start with one small campaign, check that the spend cap and the wallet charges match Meta's figures, and send a test conversion with a test event code.
+- Follow docs/go-live-meta.md: secrets, permissions, ids per manufacturer, the go-live test and the first small campaign. INDIAMART_PROVIDER=live switches IndiaMART on.
+- Start with one small campaign and check that the spend cap and the wallet charges match Meta's figures.

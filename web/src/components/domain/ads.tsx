@@ -21,7 +21,15 @@ const AD_STATUS_TONE: Record<string, BadgeTone> = {
   ended: "neutral",
 };
 
-export function AdStatusBadge({ status, className }: { status: string; className?: string }) {
+/** `waiting`: approved, but Meta is not connected yet, so nothing has launched. */
+export function AdStatusBadge({ status, waiting = false, className }: { status: string; waiting?: boolean; className?: string }) {
+  if (waiting && status === "approved") {
+    return (
+      <Badge tone="warning" className={className}>
+        {t("adStatus.waiting_connection")}
+      </Badge>
+    );
+  }
   return (
     <Badge tone={AD_STATUS_TONE[status] ?? "neutral"} className={className}>
       {t(`adStatus.${status}`)}

@@ -2,6 +2,7 @@
 // Graph v21.0, usually through a BSP), and stubs for SMS (needs DLT
 // registration), email and voice (phase 2).
 
+import { redactToken } from "../ads/meta.ts";
 import { config } from "../env.ts";
 import { parseMetaInbound, parseMetaStatus, verifyMetaSignature } from "./meta_format.ts";
 import {
@@ -114,6 +115,22 @@ export class MetaCloudWhatsApp implements ChannelAdapter {
     const id = body?.messages?.[0]?.id;
     if (!id) throw new ChannelError("meta_no_id", "WhatsApp API returned no message id", true, res.status);
     return { providerMessageId: String(id) };
+  }
+
+  /** Reads the number's own record: proves the token can use it. Sends nothing. */
+  async numberInfo(phoneNumberId: string): Promise<{ display: string | null; name: string | null }> {
+    if (!this.token) throw new ChannelError("not_configured", "WHATSAPP_ACCESS_TOKEN is not set", false);
+    const res = await this.fetchFn(`${GRAPH}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, {
+      headers: { Authorization: `Bearer ${this.token}` },
+    });
+    const body = await res.json().catch(() => null) as
+      | { display_phone_number?: string; verified_name?: string; error?: { code?: number; message?: string } }
+      | null;
+    if (!res.ok || body?.error) {
+      throw new ChannelError(`meta_${body?.error?.code ?? res.status}`,
+        redactToken(`WhatsApp refused the number check: ${body?.error?.message ?? `HTTP ${res.status}`}`, this.token), res.status >= 500, res.status);
+    }
+    return { display: body?.display_phone_number ?? null, name: body?.verified_name ?? null };
   }
 
   parseInbound(payload: unknown): InboundMessage[] {

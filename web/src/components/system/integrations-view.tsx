@@ -46,6 +46,7 @@ type ConvRow = {
   failed: number;
   pending: number;
   skipped_30d: number;
+  waiting: number;
   last_sent_at: string | null;
   last_error: string | null;
 };
@@ -155,9 +156,10 @@ export function IntegrationsView() {
                   <TH>Manufacturer</TH>
                   <TH>Dataset</TH>
                   <TH className="text-right">Sent (30 days)</TH>
-                  <TH className="text-right">Waiting</TH>
+                  <TH className="text-right">Sending</TH>
+                  <TH className="text-right">Waiting for Meta</TH>
                   <TH className="text-right">Failed</TH>
-                  <TH className="text-right">Skipped (30 days)</TH>
+                  <TH className="text-right">Expired (30 days)</TH>
                   <TH>Last sent</TH>
                   <TH>Last error</TH>
                 </TR>
@@ -169,6 +171,7 @@ export function IntegrationsView() {
                     <TD className="font-mono text-xs">{r.dataset_id ?? <Badge tone="warning">Not set</Badge>}</TD>
                     <TD className="tabular text-right">{r.sent_30d}</TD>
                     <TD className="tabular text-right">{r.pending}</TD>
+                    <TD className="tabular text-right">{r.waiting}</TD>
                     <TD className={r.failed > 0 ? "tabular text-right text-danger" : "tabular text-right"}>{r.failed}</TD>
                     <TD className="tabular text-right">{r.skipped_30d}</TD>
                     <TD className="text-xs">{r.last_sent_at ? timeAgo(r.last_sent_at) : "–"}</TD>
