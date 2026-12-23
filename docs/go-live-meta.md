@@ -76,7 +76,10 @@ Also:
 3. Tap the ad on your own phone, send the message, and check the lead arrives and a `LeadSubmitted` event shows in Events Manager.
 
 ## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
-The go-live test is what settles these:
+The go-live test settles the first three; the first real ad settles the rest:
 - Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
 - Whether test event codes work for WhatsApp conversions. Meta documents them for the Conversions API in general.
 - Whether Meta accepts the made-up click id in the test conversion. If it refuses, tap a real ad and check the event there.
+- Whether tapping a question sends that question's text. We decide opt-in only from the message that arrives, so a surprise here means fewer opt-ins, never a wrong one.
+- The limits on how many questions an ad may have and how long they may be. We allow three, up to 80 characters each.
+- Meta's smallest ad image. We ask for at least 800 × 800.

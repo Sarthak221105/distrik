@@ -27,10 +27,13 @@ export interface TemplateCopy {
   headline: string;
   body: string;
   prefilled_text: string;
+  quick_replies?: string[];
 }
 
 export interface TemplateLike extends TemplateCopy {
   languages: string[];
+  /** "questions": up to three questions to tap replace the prefilled message. */
+  greeting?: string;
   variants?: Partial<Record<string, TemplateCopy>> | null;
 }
 
@@ -99,6 +102,16 @@ export function languagesOf(t: TemplateLike): Lang[] {
 export function copyFor(t: TemplateLike, lang: string): TemplateCopy {
   const v = t.variants?.[lang];
   return v && v.headline && v.body && v.prefilled_text ? v : { headline: t.headline, body: t.body, prefilled_text: t.prefilled_text };
+}
+
+/**
+ * The questions a buyer can tap, or none when the ad fills in a message.
+ * Mirrors ad_questions() in the database.
+ */
+export function questionsFor(t: TemplateLike, lang: string): string[] {
+  if (t.greeting !== "questions") return [];
+  const own = t.variants?.[lang]?.quick_replies;
+  return (own?.length ? own : t.quick_replies ?? []).slice(0, 3);
 }
 
 export interface FilledCopy extends TemplateCopy {

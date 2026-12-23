@@ -3,6 +3,7 @@ import { aggregateInsights, conversionPayload, graphError, linkDataFor, MetaMark
 import { paiseToRupeeString, rupeeStringToPaise, shouldUpdateSpendCap, SPEND_CAP_MIN_INTERVAL_MS } from "../_shared/ads/money.ts";
 import { lastDaysIst, locate, UnknownCityError } from "../_shared/ads/location.ts";
 import { AdsProviderError, SandboxAds } from "../_shared/ads/provider.ts";
+import { questionsFor } from "../_shared/ads/fill.ts";
 
 // A fake Graph API: answers by "METHOD path" and records every call.
 type Route = (body: Record<string, unknown> | null, url: URL) => { status?: number; json: unknown };
@@ -312,4 +313,60 @@ Deno.test("the sandbox accepts conversions without a network", async () => {
   const s = new SandboxAds();
   assertEquals((await s.sendConversion("1", "2", PURCHASE)).eventsReceived, 1);
   assertEquals(s.calls.at(-1)?.op, "sendConversion");
+});
+
+// ---------------------------------------------------------------------------
+// Greeting and age (Meta docs checked 2026-12-24, v27.0)
+// ---------------------------------------------------------------------------
+type Greeting = { page_welcome_message: { text_format: { customer_action_type: string; message: Record<string, unknown> } } };
+
+Deno.test("greeting: a prefilled message or tappable questions, never both", () => {
+  const filled = (linkDataFor(SPEC, "H") as unknown as Greeting).page_welcome_message.text_format;
+  assertEquals(filled.customer_action_type, "autofill_message");
+  assertEquals("ice_breakers" in filled.message, false);
+  const asked = (linkDataFor({ ...SPEC, questions: ["Send me rates and offers", "Minimum order?", "Delivery?", "A fourth"] }, "H") as unknown as Greeting)
+    .page_welcome_message.text_format;
+  assertEquals(asked.customer_action_type, "ice_breakers");
+  assertEquals(asked.message.ice_breakers, [{ title: "Send me rates and offers" }, { title: "Minimum order?" }, { title: "Delivery?" }]);
+  assertEquals("autofill_message" in asked.message, false);
+});
+
+Deno.test("greeting: questions follow the ad's language and only when the template uses them", () => {
+  const t = {
+    headline: "h", body: "b", prefilled_text: "p", languages: ["en"], greeting: "questions", quick_replies: ["Send me rates and offers"],
+    variants: { hi: { headline: "h", body: "b", prefilled_text: "p", quick_replies: ["Rates: send me rates and offers"] }, hinglish: { headline: "h", body: "b", prefilled_text: "p" } },
+  };
+  assertEquals(questionsFor(t, "hi"), ["Rates: send me rates and offers"]);
+  assertEquals(questionsFor(t, "hinglish"), ["Send me rates and offers"]);
+  assertEquals(questionsFor({ ...t, greeting: "prefilled" }, "en"), []);
+  assertEquals(questionsFor({ ...t, greeting: undefined }, "en"), []);
+});
+
+Deno.test("targeting uses the template's age, never below 18", () => {
+  const at = { latitude: 23.2, longitude: 77.4, radiusKm: 10 };
+  assertEquals(targetingFor({ ...at, ageMin: 25 }).age_min, 25);
+  assertEquals(targetingFor(at).age_min, 21);
+  assertEquals(targetingFor({ ...at, ageMin: 13 }).age_min, 18);
+  assertEquals(targetingFor({ ...at, ageMin: 90 }).age_min, 65);
+});
+
+Deno.test("an ad set gets a changed age even when its radius is the same", async () => {
+  const adset = (age: number) => fakeGraph({
+    "GET SET1": () => ({ json: { daily_budget: "50000", targeting: { age_min: age, geo_locations: { custom_locations: [{ radius: 10 }] } } } }),
+    "POST SET1": () => ({ json: { success: true } }),
+  });
+  const change = { dailyBudgetPaise: 50000, endsOn: null, radiusKm: 10, latitude: 23.2, longitude: 77.4, ageMin: 25 };
+  const old = adset(21);
+  await new MetaMarketingApi("tok", old.fetchFn).updateAdset("SET1", change);
+  assertEquals((old.calls.at(-1)?.body?.targeting as Record<string, unknown>).age_min, 25);
+  const same = adset(25);
+  await new MetaMarketingApi("tok", same.fetchFn).updateAdset("SET1", change);
+  assertEquals(same.calls.filter((c) => c.method === "POST").length, 0, "nothing to change, nothing sent");
+});
+
+Deno.test("sandbox spend is split over the campaign's real ads and adds up", async () => {
+  const [d] = await new SandboxAds().insights("act_1", [{ metaCampaignId: "c", dailyBudgetPaise: 100_000, adIds: ["x", "y", "z"] }], ["2026-12-20"]);
+  assertEquals(Object.keys(d.perAd), ["x", "y", "z"]);
+  assertEquals(Object.values(d.perAd).reduce((s, a) => s + a.spend_paise, 0), d.spendPaise);
+  assertEquals(Object.values(d.perAd).reduce((s, a) => s + a.conversations, 0), d.conversationsStarted);
 });

@@ -61,6 +61,8 @@ export type AdTemplate = {
   image_slot: "product_photo" | "fixed";
   variants: Partial<Record<string, TemplateCopy>>;
   quick_replies: string[];
+  greeting: "prefilled" | "questions";
+  default_targeting: { radius_km?: number; age_min?: number } | null;
 };
 
 const STATUS_TONE: Record<string, BadgeTone> = { draft: "neutral", active: "success", archived: "outline" };
@@ -192,7 +194,8 @@ function TemplateCard({ t, onEdit }: { t: AdTemplate; onEdit: () => void }) {
   );
 }
 
-type CopyKey = keyof TemplateCopy;
+type CopyKey = "headline" | "body" | "prefilled_text";
+const cleanQuestions = (q: string[] | undefined) => (q ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 3);
 const EMPTY_COPY: TemplateCopy = { headline: "", body: "", prefilled_text: "" };
 const DEFAULT_EDITABLE: EditableFields = { headline: { max_length: 40 }, body: { max_length: 300 }, offer: { max_length: 40 }, image: {} };
 const EDITABLE_LABEL: Record<EditableKey, string> = { headline: "Headline", body: "Ad text", offer: "Offer", image: "Image" };
@@ -211,7 +214,8 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
     season_start: template?.season_start ?? "",
     season_end: template?.season_end ?? "",
     image_slot: template?.image_slot ?? "product_photo",
-    quick_replies: (template?.quick_replies ?? []).join(", "),
+    greeting: template?.greeting ?? "prefilled",
+    age_min: String(template?.default_targeting?.age_min ?? 21),
   });
   const [audience, setAudience] = useState<string[]>(template?.audience ?? ["kirana"]);
   const initialLangs = (template ? [...template.languages, ...Object.keys(template.variants ?? {})] : ["en"]).filter(
@@ -222,7 +226,7 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
     const out: Partial<Record<Lang, TemplateCopy>> = {};
     const base = initialLangs[0] ?? "en";
     out[base] = template
-      ? { headline: template.headline, body: template.body, prefilled_text: template.prefilled_text }
+      ? { headline: template.headline, body: template.body, prefilled_text: template.prefilled_text, quick_replies: template.quick_replies }
       : { headline: "", body: "", prefilled_text: "Hi, please send me rates and offers." };
     for (const [l, c] of Object.entries(template?.variants ?? {})) if (c) out[l as Lang] = c;
     return out;
@@ -249,6 +253,8 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
     return fillCopy({ ...base, languages: langs, variants }, tab, factsFor(sample.product, sample.brand, sample.city, withOffer ? SAMPLE_OFFER : null));
   }, [copy, langs, baseLang, tab, sample, withOffer]);
   const phrase = v.consent_phrase.trim();
+  const own = cleanQuestions(copy[tab]?.quick_replies);
+  const questionsShown = own.length ? own : cleanQuestions(copy[baseLang]?.quick_replies);
   const phraseOkIn = (l: Lang) => phrase.length > 0 && (copy[l]?.prefilled_text ?? "").toLowerCase().includes(phrase.toLowerCase());
 
   function insert(token: string) {
@@ -281,12 +287,16 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
       season_end: v.season_end || null,
       image_slot: v.image_slot,
       consent_phrase: phrase,
-      quick_replies: v.quick_replies.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 3),
+      greeting: v.greeting,
+      quick_replies: cleanQuestions(base.quick_replies),
+      default_targeting: { ...(template?.default_targeting ?? { radius_km: 15 }), age_min: Number(v.age_min) || 21 },
       headline: base.headline,
       body: base.body,
       prefilled_text: base.prefilled_text,
       languages: langs,
-      variants: Object.fromEntries(langs.slice(1).map((l) => [l, copy[l] ?? EMPTY_COPY])),
+      variants: Object.fromEntries(
+        langs.slice(1).map((l) => [l, { ...(copy[l] ?? EMPTY_COPY), quick_replies: cleanQuestions(copy[l]?.quick_replies) }]),
+      ),
       editable_fields: editable,
       image_paths: paths,
     };
@@ -325,7 +335,21 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
         setTab(l);
         break;
       }
+      const asked = cleanQuestions(c.quick_replies);
+      if (v.greeting === "questions" && (l === baseLang || asked.length)) {
+        const wrong = !asked.length
+          ? "add at least one question"
+          : !asked[0].toLowerCase().includes(phrase.toLowerCase())
+            ? `the first question must contain the consent line “${phrase}”`
+            : null;
+        if (wrong) {
+          next.quick_replies = `${label}: ${wrong}`;
+          setTab(l);
+          break;
+        }
+      }
     }
+    if (!(Number(v.age_min) >= 18 && Number(v.age_min) <= 65)) next.age_min = "Between 18 and 65";
     if (Boolean(v.season_start) !== Boolean(v.season_end)) next.season = "Give both a start and an end, or neither";
     if (v.status === "active" && v.image_slot === "fixed" && images.length === 0) next.status = "Add at least one image before making it active";
     setErrors(next);
@@ -411,6 +435,7 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
           prefilledText={filled.prefilled_text}
           imageUrl={preview.data}
           consentPhrase={phraseOkIn(tab) ? phrase : null}
+          questions={v.greeting === "questions" ? questionsShown : null}
         />
         {filled.missing.length > 0 && (
           <p className="text-xs text-warning">
@@ -480,6 +505,9 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
                 <span className="text-muted-foreground">to</span>
                 <Input aria-label="Season end" placeholder="11-15" value={v.season_end} onChange={(e) => set("season_end", e.target.value)} className="w-28" />
               </div>
+            </Field>
+            <Field label="Youngest age to show it to" htmlFor="tpl-age" error={errors.age_min} hint="18 to 65. Older suits distributors.">
+              <Input id="tpl-age" type="number" min={18} max={65} value={v.age_min} onChange={(e) => set("age_min", e.target.value)} className="w-28" />
             </Field>
             <Field label="Image" htmlFor="tpl-slot">
               <NativeSelect id="tpl-slot" value={v.image_slot} onChange={(e) => set("image_slot", e.target.value)}>
@@ -565,9 +593,28 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
           >
             <Input id="tpl-consent" value={v.consent_phrase} onChange={(e) => set("consent_phrase", e.target.value)} aria-invalid={!phraseOkIn(tab)} />
           </Field>
-          <Field label="Quick replies" htmlFor="tpl-qr" hint="Up to three, comma separated">
-            <Input id="tpl-qr" value={v.quick_replies} onChange={(e) => set("quick_replies", e.target.value)} />
+          <Field label="When the chat opens" htmlFor="tpl-greeting" hint="Meta allows one or the other in an ad, not both.">
+            <NativeSelect id="tpl-greeting" value={v.greeting} onChange={(e) => set("greeting", e.target.value)}>
+              <option value="prefilled">Fill in the message for the buyer</option>
+              <option value="questions">Show questions to tap</option>
+            </NativeSelect>
           </Field>
+          {v.greeting === "questions" && (
+            <Field
+              label={`Questions to tap, ${tr(`adLanguage.${tab}`)}`}
+              htmlFor="tpl-qr"
+              error={errors.quick_replies}
+              hint={`One per line, up to three. The first must contain the consent line, for example “Send me rates and offers”: tapping it opts the buyer in, tapping another does not.${tab === baseLang ? "" : " Leave empty to use the main language's."}`}
+            >
+              <Textarea
+                id="tpl-qr"
+                rows={3}
+                lang={tab === "hi" ? "hi" : "en"}
+                value={(cur.quick_replies ?? []).join("\n")}
+                onChange={(e) => setCopy((s) => ({ ...s, [tab]: { ...(s[tab] ?? EMPTY_COPY), quick_replies: e.target.value.split("\n").slice(0, 3) } }))}
+              />
+            </Field>
+          )}
         </fieldset>
 
         <fieldset className="grid gap-3 rounded-2xl border border-border p-4">

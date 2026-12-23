@@ -7,7 +7,7 @@ import { LayoutTemplate, Megaphone, PauseCircle, Plus, Rocket } from "lucide-rea
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
-import { AdStatusBadge, costPer, MetaReviewBadge } from "@/components/domain/ads";
+import { AdStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge } from "@/components/domain/ads";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -71,6 +71,13 @@ export function AdsView({ focus }: { focus?: string }) {
   const [tenant, setTenant] = useState("");
   const [status, setStatus] = useState("");
   const [mapping, setMapping] = useState<OverviewRow | null>(null);
+  const [showing, setShowing] = useState<OverviewRow | null>(null);
+  const creatives = useQuery({
+    queryKey: qk.system("ad-creatives"),
+    refetchInterval: 60_000,
+    queryFn: async () => (unwrap(await supabase.rpc("sysadmin_ad_creative_results")) ?? []) as CreativeResult[],
+  });
+  const creativesOf = (id: string) => (creatives.data ?? []).filter((c) => c.ad_campaign_id === id);
 
   const list = useQuery({
     queryKey: KEY,
@@ -252,6 +259,11 @@ export function AdsView({ focus }: { focus?: string }) {
                           onConfirm={() => launch.mutateAsync(r.ad_campaign_id)}
                         />
                       )}
+                      {creativesOf(r.ad_campaign_id).length > 0 && (
+                        <Button size="sm" variant="ghost" onClick={() => setShowing(r)}>
+                          Per image
+                        </Button>
+                      )}
                       <Button size="sm" variant="outline" onClick={() => setMapping(r)}>
                         Map ad
                       </Button>
@@ -267,6 +279,11 @@ export function AdsView({ focus }: { focus?: string }) {
         Spend columns are Meta&apos;s figures before the management fee and GST. Conversations are the last 30 days; leads, orders and revenue
         count every lead the campaign brought.
       </p>
+      <Dialog open={!!showing} onOpenChange={(o) => !o && setShowing(null)}>
+        <DialogContent title="Results per image" description={showing ? `${showing.manufacturer_name}, ${showing.name}. Buyers who tapped several of its ads count for the first.` : undefined}>
+          {showing && <CreativeResults rows={creativesOf(showing.ad_campaign_id)} />}
+        </DialogContent>
+      </Dialog>
       <MapAdDialog row={mapping} onClose={() => setMapping(null)} />
     </div>
   );

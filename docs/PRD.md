@@ -457,9 +457,15 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 
 ### Click to WhatsApp ads (agency model)
 - Distrik runs each manufacturer's ads from an ad account in Distrik's Business Portfolio, on the manufacturer's own Facebook Page and WhatsApp number. The system admin builds campaigns from a template library; the owner (or a sales head with the approve_ads permission) approves each campaign and each budget change; the admin launches.
-- Templates carry a consent line in the prefilled message. A buyer whose first message still contains it is opted in to offers; an edited message counts as engagement only.
+- An ad opens the chat with either a prefilled message or up to three questions to tap; Meta's docs show one or the other. With questions, the first carries the consent line, so tapping it opts the buyer in and tapping another does not. The template also sets the youngest age (18 to 65). Templates carry a consent line in the prefilled message. A buyer whose first message still contains it is opted in to offers; an edited message counts as engagement only.
 - The ad_lead_reply rule decides what happens next: the AI answers at once, the lead waits in Lead Review, or a rep takes it.
 - Campaigns are created paused and switched on last; a failed create is cleaned up so a retry cannot leave a second campaign spending.
+
+### Product photos and products from a photo
+- Owners and sales heads add up to 6 photos per product (JPG or PNG, at least 800 × 800, up to 8 MB). The first is the one ads use. A path is accepted only if it is a real image in the company's own folder. Removing a photo keeps the original file, because a running ad may use it.
+- One photo makes one product, many at once. The browser says at once if a photo is too dark or blurred and what to retake; Claude also flags a cut-off pack or hidden label. Claude copies the name, brand, pack size, category and MRP from the label. Fields it is unsure of are flagged, unreadable ones stay empty, and an MRP is taken only from a printed MRP line. Without a key the same form opens empty.
+- The product stays a draft until the manufacturer confirms it with a trade price and minimum order; the database refuses to activate it before that. MRP is per unit of sale, so the form offers to turn one piece's MRP into the carton's and refuses a trade price above MRP.
+- The system admin can see a product photo only while an ad using it is under review.
 
 ### Ad creative studio
 - Manufacturers can also write their own ads at Ads → Create an ad. They pick a goal (new retailers, distributors, festive, launch, hotels and caterers, first order, reorders) and an optional sentence. They get three finished ads filled with their own products, prices, photos and city, each with a one-line reason. They can also browse every template for that goal.
@@ -500,6 +506,7 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 
 ### Reporting
 - Ads page: spend, conversations, qualified leads, quotations, orders and cost per order per campaign, best cities and products, and a plain language summary.
+- Each image of a campaign shows its own spend, conversations, qualified leads and orders, to the manufacturer and the system admin. A buyer who tapped several of a campaign's ads counts for the first.
 - Analytics, Lead sources: for leads that arrived in a period, by first source: how many talked, qualified and bought, revenue, ad cost (the wallet charge), cost per customer and median time to first response.
 - System console: ads and wallets across manufacturers, IndiaMART connection health and Conversions API delivery, all as counts; the admin never reads buyers or conversations.
 

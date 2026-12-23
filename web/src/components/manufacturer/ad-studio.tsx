@@ -13,8 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { useAdImage } from "@/hooks/use-ad-image";
 import { invokeFn } from "@/lib/edge";
-import { factsFor, fillCopy, type Lang, type TemplateCopy } from "@/lib/ad-fill";
+import { factsFor, fillCopy, type Lang, questionsFor, type TemplateCopy } from "@/lib/ad-fill";
 import { formatINR } from "@/lib/format";
 import { t as tr } from "@/lib/i18n";
 import { can } from "@/lib/permissions";
@@ -50,6 +51,7 @@ type StudioTemplate = TemplateCopy & {
   image_slot: "product_photo" | "fixed";
   image_paths: string[];
   quick_replies: string[];
+  greeting: string;
   default_targeting: { radius_km?: number } | null;
 };
 type Suggestion = { draft: Draft; reason: string; template: StudioTemplate };
@@ -88,19 +90,6 @@ const GOAL_HINT: Record<string, string> = {
 const GOALS = Object.keys(GOAL_ICON);
 const STEPS = ["Goal", "Pick an ad", "Edit", "Budget"] as const;
 const OVERVIEW = qk.ads("overview");
-
-function bucketOf(path: string) {
-  return /^(ads|templates)\//.test(path) ? "ad-creatives" : "catalogues";
-}
-
-function useImageUrl(path: string | null | undefined) {
-  return useQuery({
-    queryKey: ["ad-image", path],
-    enabled: Boolean(path),
-    staleTime: 4 * 60_000,
-    queryFn: async () => (await getSupabaseBrowser().storage.from(bucketOf(path!)).createSignedUrl(path!, 600)).data?.signedUrl ?? null,
-  });
-}
 
 function languagesOf(t: StudioTemplate): Lang[] {
   const all = [...t.languages, ...Object.keys(t.variants ?? {})];
@@ -495,7 +484,7 @@ function Stepper({ step, onStep }: { step: number; onStep: (i: number) => void }
 }
 
 function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
-  const img = useImageUrl(s.draft.image_path);
+  const img = useAdImage(s.draft.image_path);
   return (
     <Card className="flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -511,6 +500,7 @@ function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
         prefilledText={s.draft.prefilled_text}
         imageUrl={img.data}
         consentPhrase={s.template.consent_phrase}
+        questions={questionsFor(s.template, s.draft.language)}
         stacked
       />
       <Button className="mt-auto" onClick={onPick}>
@@ -521,7 +511,7 @@ function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
 }
 
 function LivePreview({ draft, template }: { draft: Draft; template: StudioTemplate }) {
-  const img = useImageUrl(draft.image_path);
+  const img = useAdImage(draft.image_path);
   return (
     <Card className="grid gap-3 p-4">
       <p className="text-sm font-medium">Preview</p>
@@ -531,10 +521,8 @@ function LivePreview({ draft, template }: { draft: Draft; template: StudioTempla
         prefilledText={draft.prefilled_text}
         imageUrl={img.data}
         consentPhrase={template.consent_phrase}
+        questions={questionsFor(template, draft.language)}
       />
-      {template.quick_replies.length > 0 && (
-        <p className="text-xs text-muted-foreground">Quick replies on WhatsApp: {template.quick_replies.join(" · ")}</p>
-      )}
     </Card>
   );
 }
@@ -583,6 +571,7 @@ function Editor({
 }) {
   const ed = template.editable_fields ?? {};
   const langs = languagesOf(template);
+  const questions = questionsFor(template, draft.language);
   const product = products.find((p) => p.id === draft.product_id) ?? null;
   const [uploading, setUploading] = useState(false);
   const [city, setCity] = useState(draft.city);
@@ -683,11 +672,14 @@ function Editor({
 
       <div className="grid gap-1.5">
         <span className="flex items-center gap-1.5 text-sm font-medium">
-          <Lock className="size-3.5 text-muted-foreground" aria-hidden /> Message the buyer sends on WhatsApp
+          <Lock className="size-3.5 text-muted-foreground" aria-hidden />{" "}
+          {questions.length ? "Questions the buyer can tap on WhatsApp" : "Message the buyer sends on WhatsApp"}
         </span>
-        <p className="rounded-xl border border-dashed border-border bg-surface-muted/60 px-3 py-2 text-sm">{draft.prefilled_text}</p>
+        {(questions.length ? questions : [draft.prefilled_text]).map((q) => (
+          <p key={q} className="rounded-xl border border-dashed border-border bg-surface-muted/60 px-3 py-2 text-sm">{q}</p>
+        ))}
         <p className="text-xs text-muted-foreground">
-          Locked. It asks for “{template.consent_phrase}”, which is how buyers agree to receive your offers.
+          Locked. {questions.length ? "The first one asks" : "It asks"} for “{template.consent_phrase}”, which is how buyers agree to receive your offers.
         </p>
         <Errors messages={errorsFor("prefilled_text")} />
       </div>
@@ -718,7 +710,7 @@ function Editor({
 }
 
 function Thumb({ path, selected, onSelect }: { path: string; selected: boolean; onSelect: () => void }) {
-  const url = useImageUrl(path);
+  const url = useAdImage(path);
   return (
     <button
       type="button"

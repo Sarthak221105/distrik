@@ -108,6 +108,10 @@ export function MetaView() {
                         <IdLine label="Ad account" value={a.ad_account_id} />
                         <IdLine label="WhatsApp acct" value={a.waba_id} />
                         <IdLine label="Dataset" value={a.dataset_id} />
+                        <IdLine
+                          label="Photos"
+                          value={c && c.products_with_photo > 0 ? `${c.products_with_photo} of ${c.products} products` : c ? null : "…"}
+                        />
                       </dl>
                     </TD>
                     <TD className="align-top text-xs">

@@ -51,6 +51,8 @@ interface Stored {
 interface Target extends ManufacturerAssets {
   waiting_events: number;
   waiting_ads: number;
+  products: number;
+  products_with_photo: number;
   go_live: unknown;
   go_live_passed_at: string | null;
 }
@@ -123,6 +125,7 @@ async function runChecks(force: boolean) {
     const show = ({ before: _b, ...c }: Shown & { before: string }) => c;
     manufacturers.push({
       id: m.id, name: m.name, waiting_ads: m.waiting_ads, waiting_events: m.waiting_events,
+      products: m.products, products_with_photo: m.products_with_photo,
       go_live: m.go_live, go_live_passed_at: m.go_live_passed_at,
       meta_assets: show(assets), conversions: show(conversions), whatsapp: show(whatsapp),
     });

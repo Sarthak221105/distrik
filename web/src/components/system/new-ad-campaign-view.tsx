@@ -8,7 +8,7 @@ import { format, addDays } from "date-fns";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/domain/states";
 import { AdPreview, parseRupees } from "@/components/domain/ads";
-import { factsFor, fillCopy } from "@/lib/ad-fill";
+import { factsFor, fillCopy, questionsFor } from "@/lib/ad-fill";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/misc";
@@ -233,6 +233,7 @@ export function NewAdCampaignView() {
               prefilledText={filled!.prefilled_text}
               imageUrl={image.data}
               consentPhrase={template.consent_phrase}
+              questions={questionsFor(template, v.language)}
             />
           ) : (
             <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Choose a template to preview the ad.</p>

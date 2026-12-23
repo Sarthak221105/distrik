@@ -26,6 +26,8 @@ export type ManufacturerConnections = {
   name: string;
   waiting_ads: number;
   waiting_events: number;
+  products: number;
+  products_with_photo: number;
   go_live: GoLive | null;
   go_live_passed_at: string | null;
   meta_assets: Check;

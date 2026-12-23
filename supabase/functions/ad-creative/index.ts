@@ -98,6 +98,7 @@ function templateForEditor(t: AdTemplate) {
     image_slot: t.image_slot,
     image_paths: t.image_paths,
     quick_replies: t.quick_replies,
+    greeting: t.greeting ?? "prefilled",
     default_targeting: t.default_targeting,
   };
 }

@@ -14,6 +14,7 @@ import { qk } from "@/lib/query-keys";
 import { formatDate, formatINR, timeAgo } from "@/lib/format";
 import { t as tr } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { useAdImage } from "@/hooks/use-ad-image";
 import { useRpc } from "@/hooks/use-rpc";
 
 export const REVIEW_KEY = qk.system("ad-review");
@@ -34,7 +35,7 @@ type ReviewRow = {
   template_name: string;
   goal: string | null;
   product_name: string | null;
-  creative: { headline: string; body: string; prefilled_text: string; offer?: string | null; image_path?: string | null; consent_phrase?: string };
+  creative: { headline: string; body: string; prefilled_text: string; offer?: string | null; image_path?: string | null; consent_phrase?: string; questions?: string[] };
   check_result: { ok: boolean; errors: { field: string; message: string }[]; checked_at?: string; method?: string } | null;
   wallet: Wallet;
   assets_ready: boolean;
@@ -68,20 +69,9 @@ export function AdReviewQueue({ focus, invalidate }: { focus?: string; invalidat
   );
 }
 
-function useImage(path: string | null | undefined) {
-  return useQuery({
-    queryKey: ["ad-image", path],
-    enabled: Boolean(path),
-    staleTime: 4 * 60_000,
-    queryFn: async () =>
-      (await getSupabaseBrowser().storage.from(/^(ads|templates)\//.test(path!) ? "ad-creatives" : "catalogues").createSignedUrl(path!, 300)).data
-        ?.signedUrl ?? null,
-  });
-}
-
 function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boolean; invalidate: readonly (readonly unknown[])[] }) {
   const supabase = getSupabaseBrowser();
-  const img = useImage(row.creative.image_path);
+  const img = useAdImage(row.creative.image_path);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | undefined>();
@@ -125,6 +115,7 @@ function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boo
         prefilledText={row.creative.prefilled_text}
         imageUrl={img.data}
         consentPhrase={row.creative.consent_phrase}
+        questions={row.creative.questions}
       />
       {row.creative.offer && <p className="text-xs">Offer: {row.creative.offer}</p>}
 

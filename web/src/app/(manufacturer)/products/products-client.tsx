@@ -20,6 +20,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { StatusBadge } from "@/components/domain/badges";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { ProductForm } from "@/components/manufacturer/product-form";
+import { AddProductDialog, photoDraft, PhotoThumb, ProductPhotos } from "@/components/manufacturer/product-photos";
 import { openStoredFile, safeFileName } from "@/components/manufacturer/files";
 import { unwrapList, useTrackScreen } from "@/components/manufacturer/hooks";
 import type { Tables } from "@/lib/database.types";
@@ -34,6 +35,9 @@ export function ProductsClient() {
   useTrackScreen("products");
   const [editing, setEditing] = useState<ProductRow | "new" | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  /** Photo drafts still to confirm, one after the other. */
+  const [queue, setQueue] = useState<string[]>([]);
 
   const products = useQuery({
     queryKey: qk.products(),
@@ -53,6 +57,14 @@ export function ProductsClient() {
       ),
   });
 
+  async function openDraft(ids: string[]) {
+    const [first, ...rest] = ids;
+    setQueue(rest);
+    if (!first) return setEditing(null);
+    const { data } = await supabase.from("products").select("*, discount_rules(id)").eq("id", first).maybeSingle();
+    setEditing((data as unknown as ProductRow) ?? null);
+  }
+
   useRealtime({ table: "documents", invalidate: [["documents"]] });
 
   return (
@@ -65,7 +77,7 @@ export function ProductsClient() {
             <Button variant="outline" onClick={() => setUploadOpen(true)}>
               <FileUp aria-hidden /> Upload catalogue
             </Button>
-            <Button onClick={() => setEditing("new")}>
+            <Button onClick={() => setAdding(true)}>
               <Plus aria-hidden /> Add product
             </Button>
           </>
@@ -80,11 +92,11 @@ export function ProductsClient() {
         <EmptyState
           icon={<Package aria-hidden />}
           title="No products yet"
-          description="Upload a catalogue PDF and confirm what the AI extracts, or add a product by hand."
+          description="Take a photo of each pack and confirm the details, upload a catalogue PDF, or add a product by hand."
           action={
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setUploadOpen(true)}>Upload catalogue</Button>
-              <Button onClick={() => setEditing("new")}>Add product</Button>
+              <Button onClick={() => setAdding(true)}>Add product</Button>
             </div>
           }
         />
@@ -110,8 +122,24 @@ export function ProductsClient() {
               {products.data!.map((p) => (
                 <TR key={p.id}>
                   <TD>
-                    <div className="font-medium">{p.name}</div>
-                    <div className="font-mono text-xs text-muted-foreground">{p.sku}{p.category ? ` · ${p.category}` : ""}</div>
+                    <div className="flex items-center gap-3">
+                      <PhotoThumb path={p.image_paths[0]} alt="" />
+                      <div className="min-w-0">
+                        <div className="font-medium">{p.name}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{p.sku}{p.category ? ` · ${p.category}` : ""}</div>
+                        {photoDraft(p) ? (
+                          <button type="button" className="text-left text-xs font-medium text-accent hover:underline" onClick={() => setEditing(p)}>
+                            Confirm the details to sell it
+                          </button>
+                        ) : (
+                          p.status === "active" && p.image_paths.length === 0 && (
+                            <button type="button" className="text-left text-xs text-warning hover:underline" onClick={() => setEditing(p)}>
+                              Add a photo to run ads for this product
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
                   </TD>
                   <TD>{p.unit}</TD>
                   <TD className="text-right tabular">{formatINR(p.mrp_paise)}</TD>
@@ -184,15 +212,36 @@ export function ProductsClient() {
 
       <Sheet
         open={editing !== null}
-        onOpenChange={(o) => !o && setEditing(null)}
-        title={editing === "new" ? "Add product" : `Edit ${editing?.name ?? "product"}`}
+        onOpenChange={(o) => {
+          if (o) return;
+          setQueue([]);
+          setEditing(null);
+        }}
+        title={
+          editing === "new"
+            ? "Add product"
+            : photoDraft(editing)
+              ? `Confirm product${queue.length ? ` (${queue.length} more after this)` : ""}`
+              : `Edit ${editing?.name ?? "product"}`
+        }
         description="Prices in rupees, excluding GST."
       >
         {editing !== null && (
-          <ProductForm key={editing === "new" ? "new" : editing.id} product={editing === "new" ? null : editing} onDone={() => setEditing(null)} />
+          <div className="grid gap-6">
+            {editing !== "new" && (
+              <ProductPhotos key={editing.id} product={editing} onChange={(p) => setEditing((cur) => (cur && cur !== "new" ? { ...cur, ...p } : cur))} />
+            )}
+            <ProductForm
+              // A fresh read of the pack fills the form again; adding a photo does not.
+              key={editing === "new" ? "new" : `${editing.id}:${JSON.stringify(photoDraft(editing))}`}
+              product={editing === "new" ? null : editing}
+              onDone={() => openDraft(queue)}
+            />
+          </div>
         )}
       </Sheet>
 
+      <AddProductDialog open={adding} onOpenChange={setAdding} onManual={() => setEditing("new")} onCreated={openDraft} />
       <UploadCatalogueDialog open={uploadOpen} onOpenChange={setUploadOpen} manufacturerId={viewer.manufacturerId} userId={viewer.userId} />
     </div>
   );

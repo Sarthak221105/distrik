@@ -236,6 +236,7 @@ export type Database = {
         Row: {
           ad_campaign_id: string
           created_at: string
+          image_path: string | null
           label: string | null
           manufacturer_id: string
           meta_ad_id: string
@@ -244,6 +245,7 @@ export type Database = {
         Insert: {
           ad_campaign_id: string
           created_at?: string
+          image_path?: string | null
           label?: string | null
           manufacturer_id: string
           meta_ad_id: string
@@ -252,6 +254,7 @@ export type Database = {
         Update: {
           ad_campaign_id?: string
           created_at?: string
+          image_path?: string | null
           label?: string | null
           manufacturer_id?: string
           meta_ad_id?: string
@@ -356,6 +359,7 @@ export type Database = {
           default_targeting: Json
           editable_fields: Json
           goal: string
+          greeting: string
           headline: string
           id: string
           image_paths: string[]
@@ -382,6 +386,7 @@ export type Database = {
           default_targeting?: Json
           editable_fields?: Json
           goal?: string
+          greeting?: string
           headline: string
           id?: string
           image_paths?: string[]
@@ -408,6 +413,7 @@ export type Database = {
           default_targeting?: Json
           editable_fields?: Json
           goal?: string
+          greeting?: string
           headline?: string
           id?: string
           image_paths?: string[]
@@ -2961,6 +2967,7 @@ export type Database = {
           moq: number
           mrp_paise: number | null
           name: string
+          photo_read: Json | null
           sku: string
           source_document_id: string | null
           specs: Json
@@ -2983,6 +2990,7 @@ export type Database = {
           moq?: number
           mrp_paise?: number | null
           name: string
+          photo_read?: Json | null
           sku: string
           source_document_id?: string | null
           specs?: Json
@@ -3005,6 +3013,7 @@ export type Database = {
           moq?: number
           mrp_paise?: number | null
           name?: string
+          photo_read?: Json | null
           sku?: string
           source_document_id?: string | null
           specs?: Json
@@ -4678,7 +4687,39 @@ export type Database = {
         }
         Returns: undefined
       }
+      ad_check_questions: {
+        Args: { p_lang: string; p_phrase: string; p_questions: string[] }
+        Returns: undefined
+      }
       ad_creative_context: { Args: never; Returns: Json }
+      ad_creative_results: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          conversations: number
+          image_path: string
+          label: string
+          leads: number
+          meta_ad_id: string
+          orders: number
+          qualified: number
+          spend_paise: number
+        }[]
+      }
+      ad_creative_totals: {
+        Args: { p_manufacturer: string }
+        Returns: {
+          ad_campaign_id: string
+          conversations: number
+          image_path: string
+          label: string
+          leads: number
+          meta_ad_id: string
+          orders: number
+          qualified: number
+          spend_paise: number
+        }[]
+      }
       ad_launch_issues: { Args: { p_ad_campaign: string }; Returns: Json }
       ad_min_price: { Args: { p_product: string }; Returns: number }
       ad_op_created: {
@@ -4712,6 +4753,13 @@ export type Database = {
         Returns: undefined
       }
       ad_placeholders: { Args: never; Returns: string[] }
+      ad_questions: {
+        Args: {
+          p_lang: string
+          p_template: Database["public"]["Tables"]["ad_templates"]["Row"]
+        }
+        Returns: string[]
+      }
       ad_record_account_sync: {
         Args: {
           p_amount_spent_paise?: number
@@ -4769,6 +4817,7 @@ export type Database = {
           prefilled_text: string
           product_id: string
           qualified: number
+          questions: string[]
           quoted: number
           radius_km: number
           rejection_reason: string
@@ -4915,6 +4964,7 @@ export type Database = {
         }
         Returns: string
       }
+      create_product_from_photo: { Args: { p_path: string }; Returns: string }
       create_prospect_from_raw: { Args: { p_raw: string }; Returns: string }
       create_quotation: {
         Args: {
@@ -5247,6 +5297,7 @@ export type Database = {
         Args: { p_manufacturer: string; p_permission: string }
         Returns: string[]
       }
+      photo_under_review: { Args: { p_name: string }; Returns: boolean }
       pick_rep: { Args: { p_manufacturer: string }; Returns: string }
       process_approval_timers: { Args: never; Returns: number }
       process_due_followups: { Args: never; Returns: number }
@@ -5532,6 +5583,20 @@ export type Database = {
           waiting_since: string
         }[]
       }
+      sysadmin_ad_creative_results: {
+        Args: never
+        Returns: {
+          ad_campaign_id: string
+          conversations: number
+          image_path: string
+          label: string
+          leads: number
+          meta_ad_id: string
+          orders: number
+          qualified: number
+          spend_paise: number
+        }[]
+      }
       sysadmin_ad_review_queue: {
         Args: never
         Returns: {
@@ -5567,6 +5632,7 @@ export type Database = {
           default_targeting: Json
           editable_fields: Json
           goal: string
+          greeting: string
           headline: string
           id: string
           image_paths: string[]

@@ -8,7 +8,7 @@ import { CheckCircle2, Copy, Hourglass, Megaphone, PauseCircle, PlayCircle, Plus
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
-import { AdPreview, AdStatusBadge, ChangeStatusBadge, costPer, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
+import { AdPreview, AdStatusBadge, ChangeStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
 import { AdSpendChart, type AdSpendPoint } from "@/components/manufacturer/charts";
 import { useTrackScreen } from "@/components/manufacturer/hooks";
 import { useViewer } from "@/components/providers";
@@ -23,6 +23,7 @@ import { qk } from "@/lib/query-keys";
 import { can } from "@/lib/permissions";
 import { formatDate, formatINR, formatINRCompact, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAdImage } from "@/hooks/use-ad-image";
 import { useRpc } from "@/hooks/use-rpc";
 
 const OVERVIEW = qk.ads("overview");
@@ -65,6 +66,7 @@ export type AdRow = {
   goal: string | null;
   review_note: string | null;
   waiting_since: string | null;
+  questions: string[] | null;
 };
 
 type ChangeRow = {
@@ -129,6 +131,11 @@ export function AdsClient({ focus }: { focus?: string }) {
       ) ?? []) as unknown as ChangeRow[],
   });
   const wallet = useWalletProjection();
+  const creatives = useQuery({
+    queryKey: qk.ads("creatives"),
+    queryFn: async () => (unwrap(await supabase.rpc("ad_creative_results")) ?? []) as CreativeResult[],
+  });
+  const creativesOf = (id: string) => (creatives.data ?? []).filter((c) => c.ad_campaign_id === id);
 
   const rows = useMemo(() => overview.data ?? [], [overview.data]);
   const pending = rows.filter((r) => r.status === "pending_approval");
@@ -291,7 +298,7 @@ export function AdsClient({ focus }: { focus?: string }) {
           </h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {live.map((r) => (
-              <CampaignCard key={r.ad_campaign_id} row={r} canManage={approver} canCreate={approver} focused={focus === r.ad_campaign_id} />
+              <CampaignCard key={r.ad_campaign_id} row={r} creatives={creativesOf(r.ad_campaign_id)} canManage={approver} canCreate={approver} focused={focus === r.ad_campaign_id} />
             ))}
           </div>
         </section>
@@ -306,7 +313,7 @@ export function AdsClient({ focus }: { focus?: string }) {
           </h2>
           <div className="grid gap-4 lg:grid-cols-2">
             {closed.map((r) => (
-              <CampaignCard key={r.ad_campaign_id} row={r} canManage={false} canCreate={approver} focused={focus === r.ad_campaign_id} />
+              <CampaignCard key={r.ad_campaign_id} row={r} creatives={creativesOf(r.ad_campaign_id)} canManage={false} canCreate={approver} focused={focus === r.ad_campaign_id} />
             ))}
           </div>
         </section>
@@ -373,17 +380,8 @@ function WalletKpi({ projection }: { projection?: Projection }) {
 
 /** The campaign's ad with its first creative (signed URL; managers can read their templates' images). */
 function CampaignAdPreview({ row }: { row: AdRow }) {
-  const path = row.image_paths?.[0];
-  const image = useQuery({
-    queryKey: ["ad-creative", path],
-    enabled: Boolean(path),
-    staleTime: 4 * 60_000,
-    // Studio uploads and template images are in ad-creatives; product photos in catalogues.
-    queryFn: async () =>
-      (await getSupabaseBrowser().storage.from(/^(ads|templates)\//.test(path!) ? "ad-creatives" : "catalogues").createSignedUrl(path!, 300)).data
-        ?.signedUrl ?? null,
-  });
-  return <AdPreview headline={row.headline} body={row.body} prefilledText={row.prefilled_text} imageUrl={image.data} />;
+  const image = useAdImage(row.image_paths?.[0]);
+  return <AdPreview headline={row.headline} body={row.body} prefilledText={row.prefilled_text} imageUrl={image.data} questions={row.questions} />;
 }
 
 function Schedule({ row }: { row: AdRow }) {
@@ -528,7 +526,7 @@ function Metric({ label, value, hint }: { label: string; value: string; hint?: s
   );
 }
 
-function CampaignCard({ row, canManage, canCreate, focused }: { row: AdRow; canManage: boolean; canCreate: boolean; focused: boolean }) {
+function CampaignCard({ row, creatives, canManage, canCreate, focused }: { row: AdRow; creatives: CreativeResult[]; canManage: boolean; canCreate: boolean; focused: boolean }) {
   const supabase = getSupabaseBrowser();
   const [editing, setEditing] = useState(false);
   const toggle = useRpc(
@@ -579,6 +577,16 @@ function CampaignCard({ row, canManage, canCreate, focused }: { row: AdRow; canM
         <Metric label="Qualified" value={formatNumber(row.qualified)} hint={`${formatNumber(row.quoted)} quoted`} />
         <Metric label="Orders" value={formatNumber(row.orders)} hint={`${costPer(row.spend_total_paise, row.orders)} each`} />
       </dl>
+      {creatives.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer text-xs font-medium text-accent hover:underline">
+            Results per image ({creatives.length})
+          </summary>
+          <div className="mt-2">
+            <CreativeResults rows={creatives} />
+          </div>
+        </details>
+      )}
       {canManage && (
         <div className="flex flex-wrap gap-2">
           {row.status === "paused" ? (

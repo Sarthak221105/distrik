@@ -27,6 +27,7 @@ interface Targets {
     ends_on: string | null;
     status: string;
     meta_review_status: string | null;
+    ad_ids: string[];
   }[];
 }
 
@@ -59,7 +60,7 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
       const byMeta = new Map(t.campaigns.map((c) => [c.meta_campaign_id, c]));
       const rows = await provider.insights(
         t.ad_account_id,
-        t.campaigns.map((c) => ({ metaCampaignId: c.meta_campaign_id, dailyBudgetPaise: c.daily_budget_paise })),
+        t.campaigns.map((c) => ({ metaCampaignId: c.meta_campaign_id, dailyBudgetPaise: c.daily_budget_paise, adIds: c.ad_ids })),
         days,
       );
       let recorded = 0;

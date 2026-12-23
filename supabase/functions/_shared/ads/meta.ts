@@ -12,7 +12,13 @@
 //   billing_event IMPRESSIONS, promoted_object.page_id (the WhatsApp number
 //   must be linked to the Page). Radius targeting 1-80 km.
 // - Creative: link_data with call_to_action WHATSAPP_MESSAGE and a
-//   page_welcome_message that fills in the buyer's first message.
+//   page_welcome_message that fills in the buyer's first message, or offers
+//   questions to tap (checked 2026-12-24, v27.0). customer_action_type is one
+//   of autofill_message and ice_breakers; Meta's docs never combine them.
+//   They give no limit on the number or length of questions (we allow three)
+//   and don't say that a tap sends the question's text, so consent is judged
+//   only on the message that arrives.
+// - age_min defaults to 18 and may be 13 to 65 (checked 2026-12-24).
 // - Insights revise for up to 28 days; conversations started are the
 //   onsite_conversion.messaging_conversation_started_7d action.
 // - Tokens (checked 2026-12-24, v27.0): GET /{user-id}/permissions lists
@@ -88,8 +94,15 @@ function todayIst(now = new Date()): string {
   return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 }
 
+/** Trade buyers are adults: never below 18, whatever a template says. */
+function ageMin(v: number | undefined): number {
+  return Number.isFinite(v) ? Math.min(65, Math.max(18, Math.round(v!))) : DEFAULT_AGE_MIN;
+}
+
 /** Ad set targeting: a radius around the city centre, adults, in India. */
-export function targetingFor(c: { latitude: number; longitude: number; radiusKm: number }): Json {
+export const DEFAULT_AGE_MIN = 21;
+
+export function targetingFor(c: { latitude: number; longitude: number; radiusKm: number; ageMin?: number }): Json {
   return {
     geo_locations: {
       custom_locations: [{
@@ -100,12 +113,13 @@ export function targetingFor(c: { latitude: number; longitude: number; radiusKm:
       }],
       location_types: ["home", "recent"],
     },
-    age_min: 21,
+    age_min: ageMin(c.ageMin),
   };
 }
 
-/** The ad's link_data: the WhatsApp button and the message it fills in for the buyer. */
-export function linkDataFor(spec: Pick<AdCampaignSpec, "headline" | "body" | "prefilledText">, imageHash: string): Json {
+/** The ad's link_data: the WhatsApp button and either the message it fills in or the questions to tap. */
+export function linkDataFor(spec: Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions">, imageHash: string): Json {
+  const questions = (spec.questions ?? []).slice(0, 3);
   return {
     message: spec.body,
     name: spec.headline,
@@ -117,10 +131,15 @@ export function linkDataFor(spec: Pick<AdCampaignSpec, "headline" | "body" | "pr
       version: 2,
       landing_screen_type: "welcome_message",
       media_type: "text",
-      text_format: {
-        customer_action_type: "autofill_message",
-        message: { text: "Hi! Tap send and we'll reply on WhatsApp.", autofill_message: { content: spec.prefilledText } },
-      },
+      text_format: questions.length
+        ? {
+          customer_action_type: "ice_breakers",
+          message: { text: "Hi! Tap a question and we'll reply on WhatsApp.", ice_breakers: questions.map((title) => ({ title })) },
+        }
+        : {
+          customer_action_type: "autofill_message",
+          message: { text: "Hi! Tap send and we'll reply on WhatsApp.", autofill_message: { content: spec.prefilledText } },
+        },
     },
   };
 }
@@ -330,7 +349,8 @@ export class MetaMarketingApi implements AdsProvider {
     const loc = ((current.targeting as Json | undefined)?.geo_locations as Json | undefined)?.custom_locations as
       | { radius?: number }[]
       | undefined;
-    if (!loc?.[0] || Number(loc[0].radius) !== Math.round(changes.radiusKm)) params.targeting = targetingFor(changes);
+    const age = Number((current.targeting as Json | undefined)?.age_min);
+    if (!loc?.[0] || Number(loc[0].radius) !== Math.round(changes.radiusKm) || (Number.isFinite(age) && age !== ageMin(changes.ageMin))) params.targeting = targetingFor(changes);
     if (Object.keys(params).length) await this.call("POST", metaAdsetId, params);
   }
 

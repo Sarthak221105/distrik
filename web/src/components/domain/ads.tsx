@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useAdImage } from "@/hooks/use-ad-image";
 import { Megaphone, QrCode, Store, Users, MessageCircle, CalendarDays, Search } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -183,6 +184,7 @@ export function AdPreview({
   prefilledText,
   imageUrl,
   consentPhrase,
+  questions,
   stacked = false,
 }: {
   headline: string;
@@ -191,6 +193,8 @@ export function AdPreview({
   imageUrl?: string | null;
   /** Highlighted in the message, so reviewers see the line that opts buyers in. */
   consentPhrase?: string | null;
+  /** Tappable questions, shown instead of the prefilled message. */
+  questions?: string[] | null;
   /** One column, for narrow cards. */
   stacked?: boolean;
 }) {
@@ -212,7 +216,25 @@ export function AdPreview({
         </div>
       </div>
       <div className="rounded-lg border border-border bg-[#e7ddd3] p-3 dark:bg-[#1f2c33]">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-[#54656f] dark:text-[#aebac1]">Message the buyer sends</p>
+        <p className="text-[11px] font-medium uppercase tracking-wide text-[#54656f] dark:text-[#aebac1]">
+          {questions?.length ? "Questions the buyer can tap" : "Message the buyer sends"}
+        </p>
+        {questions?.length ? (
+          <ul className="mt-2 grid justify-items-end gap-1.5">
+            {questions.map((q, i) => (
+              <li
+                key={q}
+                className="max-w-[90%] rounded-lg border border-[#25a56a]/40 bg-white px-3 py-1.5 text-sm font-medium text-[#0b7a4b] dark:bg-[#1f2c33] dark:text-[#7fe0b0]"
+              >
+                {i === 0 && consentPhrase && q.toLowerCase().includes(consentPhrase.toLowerCase()) ? (
+                  <mark className="rounded bg-[#ffe08a] px-0.5 text-inherit dark:bg-[#8a6d00]">{q}</mark>
+                ) : (
+                  q
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
         <div className="mt-2 ml-auto max-w-[90%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-3 py-2 text-sm text-[#111b21] shadow-sm dark:bg-[#005c4b] dark:text-[#e9edef]">
           {at >= 0 && consentPhrase ? (
             <>
@@ -224,8 +246,11 @@ export function AdPreview({
             prefilledText
           )}
         </div>
+        )}
         <p className="mt-2 text-[11px] text-[#54656f] dark:text-[#aebac1]">
-          Buyers who keep the request for rates and offers are opted in to offers. The agent replies to everyone.
+          {questions?.length
+            ? "Buyers who tap the first question are opted in to offers. The agent replies to everyone."
+            : "Buyers who keep the request for rates and offers are opted in to offers. The agent replies to everyone."}
         </p>
       </div>
     </div>
@@ -242,4 +267,64 @@ const REVIEW: Record<string, { tone: BadgeTone; label: string }> = {
 export function MetaReviewBadge({ status }: { status: string | null | undefined }) {
   if (!status || !REVIEW[status]) return null;
   return <Badge tone={REVIEW[status].tone}>{REVIEW[status].label}</Badge>;
+}
+
+export type CreativeResult = {
+  ad_campaign_id: string;
+  meta_ad_id: string;
+  label: string | null;
+  image_path: string | null;
+  spend_paise: number;
+  conversations: number;
+  leads: number;
+  qualified: number;
+  orders: number;
+};
+
+/** How each image of a campaign did, judged on qualified leads and orders rather than clicks. */
+export function CreativeResults({ rows }: { rows: CreativeResult[] }) {
+  return (
+    <Table className="min-w-[460px] text-xs [&_td]:px-2 [&_th]:px-2">
+      <caption className="sr-only">Results per creative</caption>
+      <THead>
+        <TR>
+          <TH>Creative</TH>
+          <TH className="text-right">Spend</TH>
+          <TH className="text-right">Chats</TH>
+          <TH className="text-right">Qualified</TH>
+          <TH className="text-right">Orders</TH>
+          <TH className="text-right">Per qualified</TH>
+        </TR>
+      </THead>
+      <TBody>
+        {rows.map((r) => (
+          <TR key={r.meta_ad_id}>
+            <TD className="py-2">
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <CreativeThumb path={r.image_path} />
+                {r.label ?? "Ad"}
+              </span>
+            </TD>
+            <TD className="tabular py-2 text-right">{formatINR(r.spend_paise, { whole: true })}</TD>
+            <TD className="tabular py-2 text-right">{r.conversations}</TD>
+            <TD className="tabular py-2 text-right">{r.qualified}</TD>
+            <TD className="tabular py-2 text-right">{r.orders}</TD>
+            <TD className="tabular py-2 text-right">{costPer(r.spend_paise, r.qualified)}</TD>
+          </TR>
+        ))}
+      </TBody>
+    </Table>
+  );
+}
+
+function CreativeThumb({ path }: { path: string | null }) {
+  const url = useAdImage(path);
+  return (
+    <span className="size-9 shrink-0 overflow-hidden rounded-md border border-border bg-surface-muted">
+      {url.data && (
+        // eslint-disable-next-line @next/next/no-img-element -- short lived signed URL
+        <img src={url.data} alt="" className="size-full object-cover" />
+      )}
+    </span>
+  );
 }

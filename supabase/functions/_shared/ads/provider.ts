@@ -23,6 +23,10 @@ export interface AdCampaignSpec {
   /** Hashes from uploadImage; one ad is created per image. */
   imageHashes: string[];
   prefilledText: string;
+  /** Tappable questions, shown instead of the prefilled message. Empty for a prefilled ad. */
+  questions?: string[];
+  /** From the template's targeting. */
+  ageMin?: number;
   /** Go-live test: the ad set and ads are created paused too, so nothing can ever deliver. */
   allPaused?: boolean;
 }
@@ -36,6 +40,8 @@ export interface CreatedCampaign {
 export interface CampaignRef {
   metaCampaignId: string;
   dailyBudgetPaise: number;
+  /** Lets the sandbox split its made-up spend over the campaign's real ads. */
+  adIds?: string[];
 }
 
 export interface CampaignDayInsight {
@@ -62,6 +68,7 @@ export interface AdsetChanges {
   radiusKm: number;
   latitude: number;
   longitude: number;
+  ageMin?: number;
 }
 
 export type ReviewStatus = "in_review" | "approved" | "rejected" | "with_issues";
@@ -180,9 +187,21 @@ export class SandboxAds implements AdsProvider {
       const r = unit(`${id}:${day}`);
       const spendPaise = Math.round(c.dailyBudgetPaise * (0.6 + 0.6 * r));
       const conversationsStarted = Math.max(0, Math.round(spendPaise / 4500 * (0.7 + 0.6 * unit(`c:${day}`))));
-      const splitA = Math.round(spendPaise * (0.4 + 0.2 * unit(`a:${id}`)));
-      const convA = Math.round(conversationsStarted * (splitA / Math.max(1, spendPaise)));
       const short = id.replace(/^sbx-cmp-/, "");
+      const ads = c.adIds?.length ? c.adIds : [`sbx-ad-${short}-a`, `sbx-ad-${short}-b`];
+      // Uneven shares, the last ad taking what rounding leaves, so they add up exactly.
+      const weights = ads.map((ad) => 0.5 + unit(`w:${ad}`));
+      const total = weights.reduce((a, b) => a + b, 0);
+      const perAd: Record<string, { spend_paise: number; conversations: number }> = {};
+      let restSpend = spendPaise, restConv = conversationsStarted;
+      ads.forEach((ad, i) => {
+        const last = i === ads.length - 1;
+        const s = last ? restSpend : Math.min(restSpend, Math.round(spendPaise * weights[i] / total));
+        const n = last ? restConv : Math.min(restConv, Math.round(conversationsStarted * weights[i] / total));
+        perAd[ad] = { spend_paise: s, conversations: n };
+        restSpend -= s;
+        restConv -= n;
+      });
       return {
         metaCampaignId: id,
         day,
@@ -190,10 +209,7 @@ export class SandboxAds implements AdsProvider {
         impressions: Math.round(spendPaise / 100 * (55 + 30 * r)),
         clicks: Math.round(conversationsStarted * 1.6),
         conversationsStarted,
-        perAd: {
-          [`sbx-ad-${short}-a`]: { spend_paise: splitA, conversations: convA },
-          [`sbx-ad-${short}-b`]: { spend_paise: spendPaise - splitA, conversations: conversationsStarted - convA },
-        },
+        perAd,
       };
     })));
   }

@@ -16,7 +16,7 @@
 
 import { getAdsProvider, AdsProviderError, isConnectionError, type AdCampaignSpec } from "../_shared/ads/provider.ts";
 import { locate as locateCity, UnknownCityError } from "../_shared/ads/location.ts";
-import { factsFor, fillCopy, type TemplateCopy } from "../_shared/ads/fill.ts";
+import { factsFor, fillCopy, questionsFor, type TemplateCopy } from "../_shared/ads/fill.ts";
 import { errorMessage } from "../_shared/log.ts";
 import { rpc } from "../_shared/supabase.ts";
 import { type JobContext, PermanentError, serveWorker } from "../_shared/worker.ts";
@@ -51,6 +51,10 @@ interface Loaded {
         image_slot: "product_photo" | "fixed";
         languages: string[];
         variants: Record<string, TemplateCopy> | null;
+        greeting: string;
+        quick_replies: string[];
+        consent_phrase: string;
+        default_targeting: { age_min?: number } | null;
       }
     | null;
   assets: { ad_account_id: string | null; page_id: string | null; token_ref: string | null } | null;
@@ -128,6 +132,11 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         if (error || !data) throw new Error(`Could not read creative ${path}: ${error?.message ?? "missing"}`);
         hashes.push(await provider.uploadImage(loaded.assets.ad_account_id, new Uint8Array(await data.arrayBuffer()), path.split("/").pop()!));
       }
+      const questions = questionsFor(t, c.language ?? "en");
+      // Checked when the template is saved; a buyer must never lose the way to opt in.
+      if (questions.length && !questions[0].toLowerCase().includes(t.consent_phrase.toLowerCase())) {
+        throw new PermanentError("The template's first question no longer has its opt-in line");
+      }
       const spec: AdCampaignSpec = {
         adCampaignId: c.id,
         adAccountId: loaded.assets.ad_account_id,
@@ -144,6 +153,8 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         body: copy.body,
         imageHashes: hashes,
         prefilledText: copy.prefilled_text,
+        questions,
+        ageMin: loaded.template?.default_targeting?.age_min,
       };
       const created = await provider.createCampaign(spec);
       try {
@@ -151,7 +162,8 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
           p_ad_campaign: c.id,
           p_meta_campaign_id: created.metaCampaignId,
           p_meta_adset_id: created.metaAdsetId,
-          p_ads: created.ads.map((a) => ({ meta_ad_id: a.metaAdId, label: a.label })),
+          // One ad per image, in the same order, so results can be shown per image.
+          p_ads: created.ads.map((a, i) => ({ meta_ad_id: a.metaAdId, label: a.label, image_path: paths[i] ?? null })),
         });
       } catch (e) {
         // Not recorded: leave nothing running on Meta that we do not know about.
@@ -172,6 +184,7 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
           dailyBudgetPaise: c.daily_budget_paise,
           endsOn: c.ends_on,
           radiusKm: c.radius_km,
+          ageMin: loaded.template?.default_targeting?.age_min,
           ...locate(c),
         });
       }
