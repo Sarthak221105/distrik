@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { AdPreview } from "@/components/domain/ads";
 import { ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { useViewer } from "@/components/providers";
+import { CreativeStep, type Picked } from "@/components/manufacturer/creative-step";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -88,7 +89,7 @@ const GOAL_HINT: Record<string, string> = {
   reorder: "Regular buyers ordering again",
 };
 const GOALS = Object.keys(GOAL_ICON);
-const STEPS = ["Goal", "Pick an ad", "Edit", "Budget"] as const;
+const STEPS = ["Goal", "Pick an ad", "Edit", "Images", "Budget"] as const;
 const OVERVIEW = qk.ads("overview");
 
 function languagesOf(t: StudioTemplate): Lang[] {
@@ -117,6 +118,7 @@ export function AdStudio({ fromId }: { fromId?: string }) {
   // The check result for a given draft; the draft is "checking" until its own result arrives.
   const [checked, setChecked] = useState<{ key: string; result: CheckResult } | null>(null);
   const [where, setWhere] = useState({ radius_km: "15", budget: "500", starts_on: today(), ends_on: "" });
+  const [creatives, setCreatives] = useState<Picked[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const duplicated = useRef(false);
 
@@ -161,6 +163,7 @@ export function AdStudio({ fromId }: { fromId?: string }) {
   function choose(s: Suggestion) {
     setPicked(s);
     setDraft(s.draft);
+    setCreatives([]);
     setStep(2);
   }
 
@@ -171,6 +174,8 @@ export function AdStudio({ fromId }: { fromId?: string }) {
     const product = products.find((p) => p.id === merged.product_id) ?? null;
     const ed = picked.template.editable_fields ?? {};
     const filled = fillCopy(picked.template, merged.language, factsFor(product, suggest.data.brand, merged.city, ed.offer ? merged.offer : null));
+    // They show the old product, language or offer.
+    setCreatives([]);
     const productChanged = next.product_id !== undefined && next.product_id !== draft.product_id;
     setDraft({
       ...merged,
@@ -226,7 +231,7 @@ export function AdStudio({ fromId }: { fromId?: string }) {
     try {
       const res = await invokeFn<{ ad_campaign_id: string }>("ad-creative", {
         action: "submit",
-        draft,
+        draft: { ...draft, creative_ids: creatives.map((c) => c.id) },
         goal,
         campaign: {
           city: draft.city,
@@ -374,8 +379,8 @@ export function AdStudio({ fromId }: { fromId?: string }) {
               <Button variant="outline" onClick={() => setStep(1)}>
                 <ArrowLeft aria-hidden /> Other ads
               </Button>
-              <Button variant="brand" disabled={!check?.ok || checking} onClick={() => setStep(3)}>
-                Budget and dates <ArrowRight aria-hidden />
+              <Button variant="brand" disabled={!check?.ok || checking} onClick={() => setStep(picked.template.editable_fields?.image ? 3 : 4)}>
+                {picked.template.editable_fields?.image ? "Images" : "Budget and dates"} <ArrowRight aria-hidden />
               </Button>
               <CheckStatus checking={checking} check={check} />
             </div>
@@ -387,6 +392,18 @@ export function AdStudio({ fromId }: { fromId?: string }) {
       )}
 
       {step === 3 && draft && picked && (
+        <CreativeStep
+          draft={draft}
+          goal={goal}
+          hasPhoto={Boolean(products.find((p) => p.id === draft.product_id)?.image_paths.length)}
+          picked={creatives}
+          onPick={setCreatives}
+          onBack={() => setStep(2)}
+          onNext={() => setStep(4)}
+        />
+      )}
+
+      {step === 4 && draft && picked && (
         <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]" aria-labelledby="studio-where">
           <div className="grid gap-4">
             <h2 id="studio-where" className="font-display text-lg font-semibold">Where and how much</h2>
@@ -435,8 +452,8 @@ export function AdStudio({ fromId }: { fromId?: string }) {
               </div>
             )}
             <div className="flex flex-wrap gap-3">
-              <Button variant="outline" onClick={() => setStep(2)}>
-                <ArrowLeft aria-hidden /> Edit
+              <Button variant="outline" onClick={() => setStep(picked.template.editable_fields?.image ? 3 : 2)}>
+                <ArrowLeft aria-hidden /> Back
               </Button>
               <Button variant="brand" size="lg" loading={submitting} disabled={short > 0 || budgetPaise < 10000 || !check?.ok} onClick={submit}>
                 Send to Distrik for review
@@ -447,7 +464,7 @@ export function AdStudio({ fromId }: { fromId?: string }) {
             </p>
           </div>
           <div className="lg:sticky lg:top-24">
-            <LivePreview draft={draft} template={picked.template} />
+            <LivePreview draft={creatives[0] ? { ...draft, image_path: (creatives.find((c) => c.kind === "still") ?? creatives[0]).path } : draft} template={picked.template} count={creatives.length} />
           </div>
         </section>
       )}
@@ -510,11 +527,11 @@ function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
   );
 }
 
-function LivePreview({ draft, template }: { draft: Draft; template: StudioTemplate }) {
+function LivePreview({ draft, template, count = 0 }: { draft: Draft; template: StudioTemplate; count?: number }) {
   const img = useAdImage(draft.image_path);
   return (
     <Card className="grid gap-3 p-4">
-      <p className="text-sm font-medium">Preview</p>
+      <p className="text-sm font-medium">Preview{count > 1 ? ` (first of ${count} creatives)` : ""}</p>
       <AdPreview
         headline={draft.headline || "Headline"}
         body={draft.body || "Ad text"}

@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Camera, CheckCircle2, ImagePlus, Loader2, PencilLine, ScanText, Trash2, TriangleAlert, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useViewer } from "@/components/providers";
+import { EnhancedPhoto, enhancedOf, originals } from "@/components/manufacturer/enhanced-photo";
 import { safeFileName } from "@/components/manufacturer/files";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -55,9 +56,25 @@ async function inspect(blob: Blob): Promise<{ error: string | null; warning: str
   return { error: null, warning: photoWarning(measure(grey, c.width, c.height)), small: draw(1568).c.toDataURL("image/jpeg", 0.88).split(",")[1] };
 }
 
+const LONGEST = 2400; // more than twice what an ad shows, and light enough for the image worker
+
+/** Very large phone photos are made smaller, the right way up. Others are kept as they are. */
+async function fitForUpload(file: File): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const scale = LONGEST / Math.max(bmp.width, bmp.height);
+  if (scale >= 1) return file;
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  const x = c.getContext("2d")!;
+  x.imageSmoothingQuality = "high";
+  x.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((resolve) => c.toBlob((b) => resolve(b ?? file), file.type, 0.93));
+}
+
 async function uploadPhoto(file: File, manufacturerId: string): Promise<string> {
   const path = `${manufacturerId}/products/${crypto.randomUUID()}-${safeFileName(file.name)}`;
-  const { error } = await getSupabaseBrowser().storage.from("catalogues").upload(path, file, { contentType: file.type });
+  const { error } = await getSupabaseBrowser().storage.from("catalogues").upload(path, await fitForUpload(file), { contentType: file.type });
   if (error) throw new RpcError(toAppError(error));
   return path;
 }
@@ -84,7 +101,7 @@ export function PhotoThumb({ path, alt, className }: { path: string | undefined;
 export function ProductPhotos({ product, onChange }: { product: Product; onChange: (p: Product) => void }) {
   const viewer = useViewer();
   const qc = useQueryClient();
-  const [paths, setPaths] = useState<string[]>(product.image_paths);
+  const [paths, setPaths] = useState<string[]>(originals(product.image_paths));
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -93,7 +110,10 @@ export function ProductPhotos({ product, onChange }: { product: Product; onChang
   async function save(next: string[]) {
     const before = paths;
     setPaths(next);
-    const { data, error } = await getSupabaseBrowser().from("products").update({ image_paths: next }).eq("id", product.id).select("*").single();
+    // An accepted clean version stays first while its photo is still the main one.
+    const clean = enhancedOf(product);
+    const all = clean?.state === "accepted" && next[0] === clean.source_path ? [clean.path, ...next] : next;
+    const { data, error } = await getSupabaseBrowser().from("products").update({ image_paths: all }).eq("id", product.id).select("*").single();
     if (error) {
       setPaths(before);
       throw new RpcError(toAppError(error));
@@ -186,6 +206,7 @@ export function ProductPhotos({ product, onChange }: { product: Product; onChang
       <p className="text-xs text-muted-foreground">
         {paths.length === 0 ? "Add a photo to run ads for this product. " : "Ads use the main photo. "}JPG or PNG, at least 800 × 800, up to 8 MB.
       </p>
+      <EnhancedPhoto product={product} onChange={onChange} />
     </section>
   );
 }

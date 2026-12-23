@@ -37,14 +37,22 @@ export interface AdCampaignSpec {
   ageMin?: number;
   /** Set for a purchase campaign: find people likely to order, not just to chat. */
   purchase?: { datasetId: string; variant: PurchaseVariant };
+  /** Run beside the images. Refused by Meta: left out, with the reason in CreatedCampaign.refused. */
+  extras?: AdExtra[];
   /** Go-live test: the ad set and ads are created paused too, so nothing can ever deliver. */
   allPaused?: boolean;
 }
 
+export type AdExtra =
+  | { kind: "video"; videoId: string; thumbHash: string }
+  | { kind: "carousel"; cards: { imageHash: string; title: string }[] };
+
 export interface CreatedCampaign {
   metaCampaignId: string;
   metaAdsetId: string;
-  ads: { metaAdId: string; label: string }[];
+  /** Images first, in order. `extra` is the index into spec.extras. */
+  ads: { metaAdId: string; label: string; extra?: number }[];
+  refused?: { extra: number; reason: string }[];
 }
 
 export interface CampaignRef {
@@ -108,6 +116,9 @@ export interface ConversionEvent {
 export interface AdsProvider {
   readonly name: string;
   uploadImage(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string>;
+  /** Starts Meta's processing; the video can be used once videoStatus says ready. */
+  uploadVideo(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string>;
+  videoStatus(videoId: string): Promise<{ state: "ready" | "processing" | "failed"; detail: string }>;
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign>;
   setCampaignActive(metaCampaignId: string, active: boolean): Promise<void>;
   updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void>;
@@ -171,17 +182,26 @@ export class SandboxAds implements AdsProvider {
     this.calls.push({ op: "uploadImage", args: [adAccountId, filename] });
     return Promise.resolve(`sbx-img-${unit(filename).toString(36).slice(2, 10)}`);
   }
+  uploadVideo(adAccountId: string, _bytes: Uint8Array, filename: string): Promise<string> {
+    this.calls.push({ op: "uploadVideo", args: [adAccountId, filename] });
+    return Promise.resolve(`sbx-vid-${unit(filename).toString(36).slice(2, 10)}`);
+  }
+  videoStatus(_videoId: string): Promise<{ state: "ready" | "processing" | "failed"; detail: string }> {
+    return Promise.resolve({ state: "ready", detail: "Sandbox" });
+  }
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
     this.calls.push({ op: "createCampaign", args: [spec.adCampaignId, spec.purchase ?? null] });
     const short = spec.adCampaignId.replace(/-/g, "").slice(0, 10);
     // One ad per image, like Meta; two when the template has none (an A/B pair).
-    const labels = (spec.imageHashes.length ? spec.imageHashes : ["", ""]).map((_, i) => `Creative ${String.fromCharCode(65 + i)}`);
+    const images = spec.imageHashes.length || 2;
+    const labels = Array.from({ length: images + (spec.extras?.length ?? 0) }, (_, i) => `Creative ${String.fromCharCode(65 + i)}`);
     return Promise.resolve({
       metaCampaignId: `sbx-cmp-${short}`,
       metaAdsetId: `sbx-set-${short}`,
       ads: labels.map((label, i) => ({
         metaAdId: `sbx-ad-${short}-${String.fromCharCode(97 + i)}`,
         label,
+        ...(i >= images ? { extra: i - images } : {}),
       })),
     });
   }

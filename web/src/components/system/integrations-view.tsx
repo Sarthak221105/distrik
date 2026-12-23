@@ -11,6 +11,7 @@ import { unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { CreativeLimits } from "@/components/system/creative-limits";
 import { SignalHealth } from "@/components/system/signal-health";
 
 const STATUS_TONE: Record<string, BadgeTone> = {
@@ -117,6 +118,7 @@ export function IntegrationsView() {
         </Card>
       )}
 
+      <CreativeLimits />
       <SignalHealth />
     </div>
   );

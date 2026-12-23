@@ -168,7 +168,8 @@ Deno.test("go-live: everything is created paused, deleted, and nothing is ever s
   assert(r.ok && !r.sandbox);
   for (const kind of ["campaigns", "adsets", "ads"]) {
     const made = g.calls.filter((c) => c.path === `act_123/${kind}`);
-    assertEquals(made.map((c) => c.body?.status), ["PAUSED"], `${kind} is created paused`);
+    // Two ads: the image, and a carousel to see whether Meta takes one.
+    assertEquals(made.map((c) => c.body?.status), Array(kind === "ads" ? 2 : 1).fill("PAUSED"), `${kind} is created paused`);
   }
   assertFalse(g.calls.some((c) => c.body?.status === "ACTIVE"), "nothing is ever active");
   assertStringIncludes(String(g.calls.find((c) => c.path === "act_123/adsets")?.body?.start_time), "2027-01-23");
@@ -184,6 +185,14 @@ Deno.test("go-live: a failed create leaves nothing, a failed delete says what to
   const r2 = await goLiveTest(M, await checkMetaToken(() => api(graph({ "DELETE 101": () => ({ status: 500, json: { error: { message: "Down", code: 2 } } }) }))), { testEventCode: "TEST123" });
   assertEquals(step(r2, "delete").status, "fail");
   assertStringIncludes(step(r2, "delete").detail, "101");
+});
+
+Deno.test("go-live: a refused carousel is reported but does not hold up image ads", async () => {
+  let n = 0;
+  const g = graph({ "POST act_123/ads": () => ++n === 1 ? { json: { id: "900" } } : { status: 400, json: { error: { message: "Carousel not supported", code: 100 } } } });
+  const r = await goLiveTest(M, await checkMetaToken(() => api(g)), { testEventCode: "TEST123" });
+  assertEquals([step(r, "create").status, step(r, "carousel").status, r.ok], ["pass", "fail", true]);
+  assertStringIncludes(step(r, "carousel").detail, "images only");
 });
 
 Deno.test("go-live: no key, no test code, or sandbox never counts as a pass", async () => {

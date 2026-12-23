@@ -25,7 +25,7 @@ import {
   checkMetaAssets,
   checkMetaToken,
   checkWhatsApp,
-  CREATIVE_CHECK,
+  checkCreative,
   goLiveTest,
   type ManufacturerAssets,
   purchaseCheck,
@@ -103,7 +103,7 @@ async function runChecks(force: boolean) {
   const [metaToken, anthropic, creative] = await Promise.all([
     check("meta_token", null, !sandboxAds && !env(DEFAULT_REF), async () => (await tokenFor(null)).check),
     check("anthropic", null, !aiEnabled(), () => checkAnthropic(aiEnabled(), verifyAnthropicKey, explainAiError)),
-    check("creative", null, true, () => CREATIVE_CHECK),
+    check("creative", null, config.creativeProvider() === "none", () => checkCreative()),
   ]);
 
   const wa = whatsappDeps();

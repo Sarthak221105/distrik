@@ -489,6 +489,16 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - The ledger is append-only. The balance never goes negative; a shortfall becomes arrears, paid first from the next top-up. Refunds go only to the account a top-up came from; there are no transfers between manufacturers and no cash-out.
 - Ads pause by themselves when the balance reaches the low-balance mark, and resume after a top-up. Meta's account spend cap is kept at what was spent plus the wallet above the mark, so Meta cannot spend money the wallet does not hold. New budgets must fit 1.75 times the daily budget, because Meta may overspend a day's budget.
 
+### Images, carousels and video from one photo
+- **Clean photo:** every new main photo gets a clean version: background removed, cropped, centred on white with a soft shadow. The manufacturer sees before and after and picks "Use this" or "Keep original", or "Use all". A photo whose background can't be removed safely is framed whole.
+- **The pack is never redrawn.** An image service may supply a cut-out mask and an empty background, nothing else. Text is drawn by our own code, Hindi included.
+- **Studio step "Images":** four to six creatives per ad (plain, brand colour, and scenes when a service is connected; 1:1, 4:5 and 9:16; a carousel of three to five products for new retailers and launches). The manufacturer picks up to four, or asks for more like one. A tall image can become an 8-second silent video, made in the browser.
+- **Checked before anyone sees it:** pack pixels unchanged, text inside the margins and off the pack, right size, words within the price rules, and no words or logos in the background. If the background could not be checked, the reviewer is told. A failure is tried once more, then a plain layout is used.
+- **At launch:** every ad needs at least one image. A video or carousel Meta refuses is left out with the reason shown, and the images still run.
+- **Limits:** a monthly number per manufacturer and a daily cost cap for the platform. Over the cap, free plain layouts are made.
+- **AI backgrounds are labelled** in the app and inside the file.
+- Not yet tested with a real Meta account, and no image service is approved ([comparison](image-service.md)).
+
 ### IndiaMART Lead Manager
 - The owner connects with a CRM key (pull: Distrik checks about every 6 minutes, within IndiaMART's one call per 5 minutes; regular use also keeps the key from expiring) or a webhook URL (push: enquiries arrive in seconds). The key is kept in Vault; only a hash of the webhook secret is stored.
 - Each enquiry becomes a prospect with consent none: IndiaMART has no reply API and the buyer has not written on WhatsApp. The assigned rep gets a call task due in 10 minutes, with the enquiry and a click to chat link; overdue calls go to the owner and sales heads. When the buyer writes on WhatsApp, the task closes and the normal flow takes over.

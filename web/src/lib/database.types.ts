@@ -25,7 +25,9 @@ export type Database = {
           id: string
           language: string
           latitude: number | null
+          launch_notes: string | null
           launch_requested_at: string | null
+          launched_copy: Json | null
           longitude: number | null
           manufacturer_id: string
           meta_adset_id: string | null
@@ -67,7 +69,9 @@ export type Database = {
           id?: string
           language?: string
           latitude?: number | null
+          launch_notes?: string | null
           launch_requested_at?: string | null
+          launched_copy?: Json | null
           longitude?: number | null
           manufacturer_id: string
           meta_adset_id?: string | null
@@ -109,7 +113,9 @@ export type Database = {
           id?: string
           language?: string
           latitude?: number | null
+          launch_notes?: string | null
           launch_requested_at?: string | null
+          launched_copy?: Json | null
           longitude?: number | null
           manufacturer_id?: string
           meta_adset_id?: string | null
@@ -245,10 +251,121 @@ export type Database = {
           },
         ]
       }
+      ad_creatives: {
+        Row: {
+          ai_background: boolean
+          batch_id: string
+          cards: Json
+          checks: Json
+          cost_paise: number
+          created_at: string
+          created_by: string | null
+          error: string | null
+          format: string
+          id: string
+          kind: string
+          manufacturer_id: string
+          meta: Json
+          path: string | null
+          product_id: string | null
+          provider: string | null
+          scene: string
+          seed: number
+          source_photo: string | null
+          status: string
+          template_id: string | null
+          thumb_path: string | null
+          updated_at: string
+          words: Json
+        }
+        Insert: {
+          ai_background?: boolean
+          batch_id: string
+          cards?: Json
+          checks?: Json
+          cost_paise?: number
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          format: string
+          id?: string
+          kind: string
+          manufacturer_id: string
+          meta?: Json
+          path?: string | null
+          product_id?: string | null
+          provider?: string | null
+          scene: string
+          seed?: number
+          source_photo?: string | null
+          status?: string
+          template_id?: string | null
+          thumb_path?: string | null
+          updated_at?: string
+          words?: Json
+        }
+        Update: {
+          ai_background?: boolean
+          batch_id?: string
+          cards?: Json
+          checks?: Json
+          cost_paise?: number
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          format?: string
+          id?: string
+          kind?: string
+          manufacturer_id?: string
+          meta?: Json
+          path?: string | null
+          product_id?: string | null
+          provider?: string | null
+          scene?: string
+          seed?: number
+          source_photo?: string | null
+          status?: string
+          template_id?: string | null
+          thumb_path?: string | null
+          updated_at?: string
+          words?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_creatives_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_creatives_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "ad_creatives_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_creatives_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "ad_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ad_mappings: {
         Row: {
           ad_campaign_id: string
           created_at: string
+          creative_id: string | null
           image_path: string | null
           label: string | null
           manufacturer_id: string
@@ -258,6 +375,7 @@ export type Database = {
         Insert: {
           ad_campaign_id: string
           created_at?: string
+          creative_id?: string | null
           image_path?: string | null
           label?: string | null
           manufacturer_id: string
@@ -267,6 +385,7 @@ export type Database = {
         Update: {
           ad_campaign_id?: string
           created_at?: string
+          creative_id?: string | null
           image_path?: string | null
           label?: string | null
           manufacturer_id?: string
@@ -279,6 +398,13 @@ export type Database = {
             columns: ["ad_campaign_id"]
             isOneToOne: false
             referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_mappings_creative_id_fkey"
+            columns: ["creative_id"]
+            isOneToOne: false
+            referencedRelation: "ad_creatives"
             referencedColumns: ["id"]
           },
           {
@@ -299,6 +425,8 @@ export type Database = {
       }
       ad_settings: {
         Row: {
+          creative_daily_cap_paise: number
+          creative_monthly_limit: number
           id: boolean
           purchase_enabled: boolean
           purchase_min_events: number
@@ -306,6 +434,8 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          creative_daily_cap_paise?: number
+          creative_monthly_limit?: number
           id?: boolean
           purchase_enabled?: boolean
           purchase_min_events?: number
@@ -313,6 +443,8 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          creative_daily_cap_paise?: number
+          creative_monthly_limit?: number
           id?: boolean
           purchase_enabled?: boolean
           purchase_min_events?: number
@@ -1356,6 +1488,74 @@ export type Database = {
             columns: ["prospect_id"]
             isOneToOne: false
             referencedRelation: "prospects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      creative_jobs: {
+        Row: {
+          cost_paise: number
+          created_at: string
+          creative_id: string | null
+          error: string | null
+          id: string
+          kind: string
+          manufacturer_id: string
+          product_id: string | null
+          provider: string
+          status: string
+        }
+        Insert: {
+          cost_paise?: number
+          created_at?: string
+          creative_id?: string | null
+          error?: string | null
+          id?: string
+          kind: string
+          manufacturer_id: string
+          product_id?: string | null
+          provider: string
+          status: string
+        }
+        Update: {
+          cost_paise?: number
+          created_at?: string
+          creative_id?: string | null
+          error?: string | null
+          id?: string
+          kind?: string
+          manufacturer_id?: string
+          product_id?: string | null
+          provider?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creative_jobs_creative_id_fkey"
+            columns: ["creative_id"]
+            isOneToOne: false
+            referencedRelation: "ad_creatives"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "creative_jobs_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "creative_jobs_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "creative_jobs_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
             referencedColumns: ["id"]
           },
         ]
@@ -3005,6 +3205,7 @@ export type Database = {
           created_at: string
           description: string | null
           distributor_price_paise: number | null
+          enhanced: Json | null
           gst_rate: number
           hsn_code: string | null
           id: string
@@ -3028,6 +3229,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           distributor_price_paise?: number | null
+          enhanced?: Json | null
           gst_rate?: number
           hsn_code?: string | null
           id?: string
@@ -3051,6 +3253,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           distributor_price_paise?: number | null
+          enhanced?: Json | null
           gst_rate?: number
           hsn_code?: string | null
           id?: string
@@ -4719,10 +4922,12 @@ export type Database = {
       }
     }
     Functions: {
+      accept_all_enhanced_photos: { Args: never; Returns: number }
       ad_budget_guard: {
         Args: { p_extra_daily_paise: number; p_manufacturer: string }
         Returns: undefined
       }
+      ad_campaign_images: { Args: { p_id: string }; Returns: string[] }
       ad_check_copy: {
         Args: {
           p_body: string
@@ -4772,8 +4977,10 @@ export type Database = {
         Args: {
           p_ad_campaign: string
           p_ads: Json
+          p_copy?: Json
           p_meta_adset_id: string
           p_meta_campaign_id: string
+          p_notes?: string
         }
         Returns: undefined
       }
@@ -4797,6 +5004,16 @@ export type Database = {
       ad_op_waiting: {
         Args: { p_ad_campaign: string; p_reason: string }
         Returns: undefined
+      }
+      ad_pick_creatives: {
+        Args: {
+          p_ids: Json
+          p_language: string
+          p_manufacturer: string
+          p_offer: string
+          p_product: string
+        }
+        Returns: Json
       }
       ad_placeholders: { Args: never; Returns: string[] }
       ad_purchase_eligibility: {
@@ -4854,12 +5071,14 @@ export type Database = {
           city: string
           conversations: number
           created_at: string
+          creatives: Json
           daily_budget_paise: number
           ends_on: string
           goal: string
           headline: string
           image_paths: string[]
           language: string
+          launch_notes: string
           leads: number
           meta_review_status: string
           name: string
@@ -5029,6 +5248,43 @@ export type Database = {
         }
         Returns: string
       }
+      creative_allowance: { Args: never; Returns: Json }
+      creative_done: {
+        Args: {
+          p_ai_background: boolean
+          p_card: number
+          p_checks: Json
+          p_cost_paise: number
+          p_creative: string
+          p_path: string
+          p_provider: string
+          p_scene: string
+          p_source_photo: string
+        }
+        Returns: undefined
+      }
+      creative_enhanced: {
+        Args: { p_cost_paise: number; p_product: string; p_result: Json }
+        Returns: undefined
+      }
+      creative_failed: {
+        Args: {
+          p_cost_paise?: number
+          p_creative: string
+          p_error: string
+          p_product: string
+        }
+        Returns: undefined
+      }
+      creative_load: {
+        Args: { p_creative: string; p_product: string }
+        Returns: Json
+      }
+      creative_video_uploaded: {
+        Args: { p_creative: string; p_meta: Json }
+        Returns: undefined
+      }
+      creatives_left: { Args: { p_manufacturer: string }; Returns: number }
       custom_access_token_hook: { Args: { event: Json }; Returns: Json }
       decide_ad_campaign: {
         Args: { p_decision: string; p_id: string; p_note?: string }
@@ -5046,6 +5302,10 @@ export type Database = {
           p_note?: string
         }
         Returns: Json
+      }
+      decide_enhanced_photo: {
+        Args: { p_product: string; p_use: boolean }
+        Returns: undefined
       }
       dismiss_reorder: { Args: { p_id: string }; Returns: undefined }
       end_finished_ad_campaigns: { Args: never; Returns: number }
@@ -5192,6 +5452,7 @@ export type Database = {
         Args: { p_body?: Json; p_name: string }
         Returns: number
       }
+      is_enhanced_photo: { Args: { p_path: string }; Returns: boolean }
       is_manager: { Args: never; Returns: boolean }
       is_system_admin: { Args: never; Returns: boolean }
       is_trusted: { Args: never; Returns: boolean }
@@ -5354,6 +5615,10 @@ export type Database = {
       pick_rep: { Args: { p_manufacturer: string }; Returns: string }
       process_approval_timers: { Args: never; Returns: number }
       process_due_followups: { Args: never; Returns: number }
+      product_source_photo: {
+        Args: { p: Database["public"]["Tables"]["products"]["Row"] }
+        Returns: string
+      }
       provision_tenant_from_application: {
         Args: {
           p_application: string
@@ -5472,6 +5737,18 @@ export type Database = {
         }
         Returns: string
       }
+      request_creatives: {
+        Args: {
+          p_manufacturer: string
+          p_plan: Json
+          p_product: string
+          p_template: string
+          p_user: string
+          p_words: Json
+        }
+        Returns: string
+      }
+      request_enhance: { Args: { p_product: string }; Returns: undefined }
       request_price_approval: {
         Args: {
           p_floor_paise: number
@@ -5505,6 +5782,15 @@ export type Database = {
       review_prospects: {
         Args: { p_decision: string; p_ids: string[]; p_reason?: string }
         Returns: Json
+      }
+      save_creative_video: {
+        Args: {
+          p_move: string
+          p_path: string
+          p_seconds: number
+          p_still: string
+        }
+        Returns: string
       }
       schedule_followup: {
         Args: {
@@ -5687,6 +5973,8 @@ export type Database = {
       sysadmin_ad_settings: {
         Args: never
         Returns: {
+          creative_daily_cap_paise: number
+          creative_monthly_limit: number
           id: boolean
           purchase_enabled: boolean
           purchase_min_events: number
@@ -5784,6 +6072,17 @@ export type Database = {
           sent_30d: number
           skipped_30d: number
           waiting: number
+        }[]
+      }
+      sysadmin_creative_usage: {
+        Args: never
+        Returns: {
+          cost_this_month_paise: number
+          cost_today_paise: number
+          daily_cap_paise: number
+          failed_this_month: number
+          made_this_month: number
+          monthly_limit: number
         }[]
       }
       sysadmin_dead_letters: {
@@ -5890,6 +6189,10 @@ export type Database = {
       }
       sysadmin_set_ad_settings: {
         Args: { p_purchase_enabled: boolean; p_purchase_min_events: number }
+        Returns: undefined
+      }
+      sysadmin_set_creative_limits: {
+        Args: { p_daily_cap_paise: number; p_monthly: number }
         Returns: undefined
       }
       sysadmin_set_meta_assets: {

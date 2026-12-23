@@ -14,7 +14,7 @@
 // The job is idempotent; ad_op_done requeues it if the campaign changed while
 // Meta was being called.
 
-import { getAdsProvider, AdsProviderError, isConnectionError, type AdCampaignSpec, type PurchaseVariant } from "../_shared/ads/provider.ts";
+import { type AdExtra, type AdsProvider, getAdsProvider, AdsProviderError, isConnectionError, type AdCampaignSpec, type PurchaseVariant } from "../_shared/ads/provider.ts";
 import { locate as locateCity, UnknownCityError } from "../_shared/ads/location.ts";
 import { factsFor, fillCopy, questionsFor, type TemplateCopy } from "../_shared/ads/fill.ts";
 import { errorMessage } from "../_shared/log.ts";
@@ -22,6 +22,9 @@ import { rpc } from "../_shared/supabase.ts";
 import { type JobContext, PermanentError, serveWorker } from "../_shared/worker.ts";
 
 const MAX_ATTEMPTS = 6;
+
+/** Chosen in the studio; ad_pick_creatives puts the images first. */
+interface Creative { id: string; kind: "still" | "carousel" | "video"; path: string; thumb: string | null; cards: { title: string; path: string }[] }
 
 interface Loaded {
   action: "create" | "activate" | "pause" | "none";
@@ -40,7 +43,7 @@ interface Loaded {
     latitude: number | null;
     longitude: number | null;
     language: string | null;
-    creative_overrides: { headline?: string; body?: string; prefilled_text?: string; image_path?: string; image_paths?: string[] } | null;
+    creative_overrides: { headline?: string; body?: string; prefilled_text?: string; image_path?: string; image_paths?: string[]; creatives?: Creative[] } | null;
     updated_at: string;
   };
   template:
@@ -100,6 +103,65 @@ function locate(c: Pick<Loaded["campaign"], "city" | "latitude" | "longitude">) 
   }
 }
 
+async function readFile(ctx: JobContext, path: string): Promise<Uint8Array> {
+  // Studio uploads, made creatives and template images live in ad-creatives; product photos in catalogues.
+  const bucket = /^(ads|templates)\//.test(path) ? "ad-creatives" : "catalogues";
+  const { data, error } = await ctx.svc.storage.from(bucket).download(path);
+  if (error || !data) throw new Error(`Could not read creative ${path}: ${error?.message ?? "missing"}`);
+  return new Uint8Array(await data.arrayBuffer());
+}
+
+/**
+ * Uploads a video once and waits for Meta to process it. Still processing:
+ * the job is tried again later, and on its last tries the video is left out
+ * rather than holding up the campaign.
+ */
+async function readyVideo(ctx: JobContext, provider: AdsProvider, account: string, x: Creative): Promise<{ videoId: string } | { left: string }> {
+  const { data, error } = await ctx.svc.from("ad_creatives").select("meta").eq("id", x.id).maybeSingle();
+  if (error) throw new Error(error.message);
+  const known = data?.meta as { video_id?: string; ad_account_id?: string } | undefined;
+  let videoId = known?.ad_account_id === account ? known.video_id : undefined;
+  if (!videoId) {
+    videoId = await provider.uploadVideo(account, await readFile(ctx, x.path), `${x.id}.mp4`);
+    await rpc(ctx.svc, "creative_video_uploaded", { p_creative: x.id, p_meta: { video_id: videoId, ad_account_id: account } });
+  }
+  for (let i = 0; ; i++) {
+    const s = await provider.videoStatus(videoId);
+    if (s.state === "ready") return { videoId };
+    if (s.state === "failed") return { left: s.detail };
+    if (i >= 5) break;
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  if (ctx.readCt >= MAX_ATTEMPTS - 1) return { left: "Meta took too long to process the video" };
+  throw new Error("Meta is still processing the video; trying again shortly");
+}
+
+/** The video and carousel beside the images. One Meta refuses is noted, not fatal. */
+async function loadExtras(ctx: JobContext, provider: AdsProvider, account: string, chosen: Creative[]) {
+  const extras: AdExtra[] = [], used: Creative[] = [], notes: string[] = [];
+  for (const x of chosen) {
+    try {
+      if (x.kind === "video") {
+        const v = await readyVideo(ctx, provider, account, x);
+        if ("left" in v) {
+          notes.push(`The video was left out: ${v.left}`);
+          continue;
+        }
+        extras.push({ kind: "video", videoId: v.videoId, thumbHash: await provider.uploadImage(account, await readFile(ctx, x.thumb!), `${x.id}-thumb.png`) });
+      } else {
+        const cards = [];
+        for (const [i, c] of x.cards.entries()) cards.push({ title: c.title, imageHash: await provider.uploadImage(account, await readFile(ctx, c.path), `${x.id}-${i}.png`) });
+        extras.push({ kind: "carousel", cards });
+      }
+      used.push(x);
+    } catch (e) {
+      if (!(e instanceof AdsProviderError) || e.retryable || isConnectionError(e)) throw e;
+      notes.push(`The ${x.kind} was left out: ${(e as Error).message}`);
+    }
+  }
+  return { extras, used, notes };
+}
+
 async function campaignJob(adCampaignId: string, ctx: JobContext) {
   const { svc } = ctx;
   const log = ctx.log.child({ ad_campaign_id: adCampaignId });
@@ -126,7 +188,11 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
       const copy = finalCopy(loaded);
       const hashes: string[] = [];
       // The manufacturer's chosen image (an upload or a product photo) wins.
-      const paths = c.creative_overrides?.image_paths?.length
+      const chosen = c.creative_overrides?.creatives ?? [];
+      const stills = chosen.filter((x) => x.kind === "still");
+      const paths = stills.length
+        ? stills.map((x) => x.path)
+        : c.creative_overrides?.image_paths?.length
         ? c.creative_overrides.image_paths // a copy of a running ad keeps all of its images
         : c.creative_overrides?.image_path
         ? [c.creative_overrides.image_path]
@@ -135,12 +201,9 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
           : t.image_paths ?? [];
       if (!paths.length) throw new PermanentError("The ad has no image; Meta needs one");
       for (const path of paths) {
-        // Studio uploads and template images live in ad-creatives; product photos in catalogues.
-        const bucket = /^(ads|templates)\//.test(path) ? "ad-creatives" : "catalogues";
-        const { data, error } = await svc.storage.from(bucket).download(path);
-        if (error || !data) throw new Error(`Could not read creative ${path}: ${error?.message ?? "missing"}`);
-        hashes.push(await provider.uploadImage(loaded.assets.ad_account_id, new Uint8Array(await data.arrayBuffer()), path.split("/").pop()!));
+        hashes.push(await provider.uploadImage(loaded.assets.ad_account_id, await readFile(ctx, path), path.split("/").pop()!));
       }
+      const { extras, used, notes } = await loadExtras(ctx, provider, loaded.assets.ad_account_id, chosen.filter((x) => x.kind !== "still"));
       let purchase: AdCampaignSpec["purchase"];
       if (c.optimize_for === "purchase") {
         const check = loaded.assets.purchase_check;
@@ -174,16 +237,22 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         questions,
         purchase,
         ageMin: loaded.template?.default_targeting?.age_min,
+        extras,
       };
       const created = await provider.createCampaign(spec);
+      for (const r of created.refused ?? []) notes.push(`The ${used[r.extra].kind} was left out: ${r.reason}`);
       try {
         await rpc(svc, "ad_op_created", {
           p_ad_campaign: c.id,
           p_meta_campaign_id: created.metaCampaignId,
           p_meta_adset_id: created.metaAdsetId,
           // One ad per image, in the same order, so results can be shown per image.
-          p_ads: created.ads.map((a, i) => ({ meta_ad_id: a.metaAdId, label: a.label, image_path: paths[i] ?? null })),
+          p_ads: created.ads.map((a, i) => {
+            const x = a.extra === undefined ? stills[i] : used[a.extra];
+            return { meta_ad_id: a.metaAdId, label: a.label, image_path: x ? x.thumb ?? x.path : paths[i] ?? null, creative_id: x?.id ?? null };
+          }),
           p_copy: copy,
+          p_notes: notes.length ? notes.join(" ") : null,
         });
       } catch (e) {
         // Not recorded: leave nothing running on Meta that we do not know about.

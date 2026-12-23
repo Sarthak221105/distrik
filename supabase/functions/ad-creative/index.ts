@@ -19,6 +19,12 @@
 //   Distrik to review. submit_ad_campaign re-checks the consent line, prices
 //   and the wallet's budget guard in the database.
 //
+// POST { action: "make", draft, goal?, like? }
+// 200  { batch_id }           422 { code: "check_failed", errors }
+//   Checks the words, then queues four to six creatives for the product (or
+//   three more like one creative). creative-worker makes them; the studio
+//   reads ad_creatives. Submitting with draft.creative_ids runs those.
+//
 // Suggestions: with ANTHROPIC_API_KEY set, Claude picks 3 of the rule-built
 // candidates and may lightly rewrite editable copy (creative_ai.ts); every
 // draft is still filled from the catalogue and checked, and anything that
@@ -36,6 +42,10 @@ import {
   type Goal,
   rankTemplates,
 } from "../_shared/ads/creative.ts";
+import { planCreatives, type Scene } from "../_shared/creative/plan.ts";
+import type { Format } from "../_shared/creative/layout.ts";
+import { printable } from "../_shared/creative/text.ts";
+import { config } from "../_shared/env.ts";
 import { type Lang, LANGUAGES } from "../_shared/ads/fill.ts";
 import { aiShortlist, type AiPick, PICK_SCHEMA, type PickModel } from "../_shared/ads/creative_ai.ts";
 import { aiEnabled, aiModel, structuredCall } from "../_shared/ai.ts";
@@ -181,19 +191,66 @@ Deno.serve(async (req) => {
       return json(result);
     }
 
+    if (body.action === "make") {
+      const draft = asDraft(body.draft);
+      const product = ctx.products.find((p) => p.id === draft.product_id);
+      if (!product) throw new AppError(422, "products_required", "Pick a product first", "product_id");
+      // The words go on the images, so they must pass first. The image itself is what is being made.
+      const errors = checkDraft(draft, ctx, { uploadPrefix }).errors.filter((e) => e.field !== "image" && e.field !== "city");
+      if (errors.length) return json({ code: "check_failed", message: errors[0].message, field: errors[0].field, errors }, 422);
+      const db = userClient(caller.token);
+      let like: { scene: Scene; format: Format; seed: number } | null = null;
+      if (isUuid(body.like)) {
+        // Row level security keeps this to the caller's own company.
+        const { data: row, error: e } = await db.from("ad_creatives").select("scene, format, seed, kind, product_id").eq("id", body.like).maybeSingle();
+        if (e) throw fromPg(e);
+        if (!row || row.kind !== "still" || row.product_id !== product.id) throw new AppError(404, "not_found", "That image is no longer there");
+        like = { scene: row.scene as Scene, format: row.format as Format, seed: row.seed };
+      }
+      const others = ctx.products.filter((p) => p.id !== product.id && p.image_paths.length)
+        .sort((a, b) => Number(b.category === product.category) - Number(a.category === product.category));
+      const goal = (GOALS as readonly string[]).includes(String(body.goal)) ? (body.goal as Goal) : ctx.templates.find((t) => t.id === draft.template_id)?.goal ?? null;
+      const plan = planCreatives({
+        goal: goal as Goal | null,
+        today: ctx.today,
+        scenes: config.creativeProvider() !== "none",
+        products: [product, ...others].map((p) => ({ id: p.id, name: printable(p.name) })),
+        like,
+      });
+      const { data: batch, error: err } = await serviceClient().rpc("request_creatives", {
+        p_user: caller.userId,
+        p_manufacturer: caller.manufacturerId,
+        p_product: product.id,
+        p_template: draft.template_id,
+        p_words: {
+          headline: printable(draft.headline), offer: draft.offer && printable(draft.offer), product: printable(product.name),
+          brand: printable(ctx.manufacturer.name), language: draft.language,
+        },
+        p_plan: plan,
+      });
+      if (err) throw fromPg(err);
+      log.info("ad_creative_make", { manufacturer_id: caller.manufacturerId, product_id: product.id, count: plan.length, like: Boolean(like) });
+      return json({ batch_id: batch });
+    }
+
     if (body.action === "submit") {
       const draft = asDraft(body.draft);
+      const picked = (body.draft as Record<string, unknown>).creative_ids;
+      const creativeIds = Array.isArray(picked) ? picked.filter(isUuid).slice(0, 5) : [];
       const c = (body.campaign ?? {}) as Record<string, unknown>;
       const result = checkDraft(draft, ctx, { uploadPrefix });
       if (!result.ok) {
         return json({ code: "check_failed", message: result.errors[0].message, field: result.errors[0].field, errors: result.errors }, 422);
+      }
+      if (creativeIds.length && !ctx.templates.find((t) => t.id === draft.template_id)?.editable_fields?.image) {
+        return json({ code: "check_failed", message: "The image of this template can't be changed.", field: "image", errors: [{ field: "image", message: "The image of this template can't be changed." }] }, 422);
       }
       const goal = (GOALS as readonly string[]).includes(String(body.goal)) ? body.goal : null;
       // Identity is passed from the verified token; the function re-checks the role.
       const { data: id, error: err } = await serviceClient().rpc("submit_ad_campaign", {
         p_user: caller.userId,
         p_manufacturer: caller.manufacturerId,
-        p_creative: draft,
+        p_creative: { ...draft, creative_ids: creativeIds },
         p_check: { ok: true, errors: [], checked_at: new Date().toISOString(), method: "rules" },
         p_city: str(c.city, 80) ?? draft.city,
         p_daily_budget_paise: Math.round(Number(c.daily_budget_paise) || 0),
@@ -209,7 +266,7 @@ Deno.serve(async (req) => {
       return json({ ad_campaign_id: id });
     }
 
-    throw new AppError(400, "invalid_action", "action must be suggest, check or submit");
+    throw new AppError(400, "invalid_action", "action must be suggest, check, make or submit");
   } catch (e) {
     return errorResponse(e);
   }

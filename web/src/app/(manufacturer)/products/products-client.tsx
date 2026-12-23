@@ -20,6 +20,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { StatusBadge } from "@/components/domain/badges";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { ProductForm } from "@/components/manufacturer/product-form";
+import { EnhancedBanner } from "@/components/manufacturer/enhanced-photo";
 import { AddProductDialog, photoDraft, PhotoThumb, ProductPhotos } from "@/components/manufacturer/product-photos";
 import { openStoredFile, safeFileName } from "@/components/manufacturer/files";
 import { unwrapList, useTrackScreen } from "@/components/manufacturer/hooks";
@@ -83,6 +84,8 @@ export function ProductsClient() {
           </>
         }
       />
+
+      <EnhancedBanner products={products.data ?? []} />
 
       {products.isLoading ? (
         <LoadingSkeleton variant="table" rows={5} />

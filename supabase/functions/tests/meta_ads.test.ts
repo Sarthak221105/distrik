@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects, assertThrows } from "jsr:@std/assert@1";
-import { aggregateInsights, conversionPayload, graphError, linkDataFor, MetaMarketingApi, reviewOf, targetingFor } from "../_shared/ads/meta.ts";
+import { aggregateInsights, conversionPayload, graphError, extraStoryFor, linkDataFor, MetaMarketingApi, reviewOf, targetingFor } from "../_shared/ads/meta.ts";
 import { paiseToRupeeString, rupeeStringToPaise, shouldUpdateSpendCap, SPEND_CAP_MIN_INTERVAL_MS } from "../_shared/ads/money.ts";
 import { lastDaysIst, locate, UnknownCityError } from "../_shared/ads/location.ts";
 import { AdsProviderError, SandboxAds } from "../_shared/ads/provider.ts";
@@ -13,7 +13,7 @@ function fakeGraph(routes: Record<string, Route>) {
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
-    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    const body = init?.body instanceof FormData ? Object.fromEntries(init.body.entries()) : init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method, path, body, url });
     const route = routes[`${method} ${path}`];
     const out = route ? route(body, url) : { status: 404, json: { error: { message: `no route ${method} ${path}`, code: 100 } } };
@@ -156,6 +156,56 @@ Deno.test("create: paused campaign, WhatsApp ad set in paise, one ad per image",
   assertEquals(adset.end_time, "2099-12-31T23:59:59+0530");
   assertEquals(adset.start_time, undefined, "a start date already past is not sent");
   assert(g.calls.every((c) => c.url.searchParams.get("access_token") === null), "the token never goes in the URL");
+});
+
+// Video and carousel run beside the images and can never sink them.
+const EXTRAS = [
+  { kind: "video" as const, videoId: "VID", thumbHash: "TH" },
+  { kind: "carousel" as const, cards: ["Oil", "Atta", "Rice"].map((title, i) => ({ title, imageHash: `C${i}` })) },
+];
+
+Deno.test("video and carousel carry the same button and the same consent message as an image", () => {
+  const image = linkDataFor(SPEC, "H");
+  const video = extraStoryFor(SPEC, EXTRAS[0]).video_data as Record<string, unknown>;
+  const cards = extraStoryFor(SPEC, EXTRAS[1]).link_data as Record<string, unknown> & { child_attachments: Record<string, unknown>[] };
+  assertEquals([video.video_id, video.image_hash, video.title], ["VID", "TH", SPEC.headline]);
+  assertEquals(video.page_welcome_message, image.page_welcome_message);
+  assertEquals(cards.page_welcome_message, image.page_welcome_message);
+  assertEquals(cards.child_attachments.map((c) => [c.name, c.image_hash, c.call_to_action]), ["Oil", "Atta", "Rice"].map((t, i) => [t, `C${i}`, image.call_to_action]));
+  assert(cards.child_attachments.every((c) => c.link));
+});
+
+Deno.test("Meta refuses the carousel: the images and video still launch and the reason is kept", async () => {
+  let n = 0;
+  const routes = (code: number) => ({
+    "POST act_123/campaigns": () => ({ json: { id: "CMP" } }),
+    "POST act_123/adsets": () => ({ json: { id: "SET" } }),
+    "POST act_123/adcreatives": (b: Record<string, unknown> | null) => JSON.stringify(b).includes("child_attachments")
+      ? { status: 400, json: { error: { code, message: "Carousel is not available" } } }
+      : { json: { id: `CR${++n}` } },
+    "POST act_123/ads": () => ({ json: { id: `AD${n}` } }),
+    "DELETE CMP": () => ({ json: { success: true } }),
+  });
+  const out = await new MetaMarketingApi("tok", fakeGraph(routes(100)).fetchFn).createCampaign({ ...SPEC, extras: EXTRAS });
+  assertEquals(out.ads.map((a) => [a.label, a.extra]), [["Creative A", undefined], ["Creative B", undefined], ["Creative C", 0]]);
+  assertEquals(out.refused?.map((r) => r.extra), [1]);
+  // A lost token or a busy Meta is not a refusal: the launch fails, cleans up and is tried again.
+  for (const code of [190, 2]) {
+    const g = fakeGraph(routes(code));
+    await assertRejects(() => new MetaMarketingApi("tok", g.fetchFn).createCampaign({ ...SPEC, extras: EXTRAS }), AdsProviderError);
+    assertEquals(g.calls.at(-1)!.method, "DELETE");
+  }
+});
+
+Deno.test("a video is uploaded as a file and used only once Meta has processed it", async () => {
+  let status: unknown = { video_status: "processing" };
+  const g = fakeGraph({ "POST act_123/advideos": () => ({ json: { id: "V1" } }), "GET V1": () => ({ json: { status } }) });
+  const api = new MetaMarketingApi("tok", g.fetchFn);
+  assertEquals(await api.uploadVideo("act_123", new Uint8Array([1, 2, 3]), "a.mp4"), "V1");
+  assert(g.calls[0].body!.source instanceof File);
+  const states = [];
+  for (status of [{ video_status: "processing" }, { video_status: "ready" }, { video_status: "error" }, undefined]) states.push((await api.videoStatus("V1")).state);
+  assertEquals(states, ["processing", "ready", "failed", "processing"]);
 });
 
 Deno.test("create: a failure half way deletes what was made, so a retry starts clean", async () => {

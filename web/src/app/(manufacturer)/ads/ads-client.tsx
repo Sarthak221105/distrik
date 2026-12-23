@@ -8,6 +8,7 @@ import { CheckCircle2, Copy, Hourglass, Megaphone, PauseCircle, PlayCircle, Plus
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
+import { type AdCreative, CreativeStrip } from "@/components/domain/creatives";
 import { AdPreview, AdStatusBadge, BuyersBadge, ChangeStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
 import { AdSpendChart, type AdSpendPoint } from "@/components/manufacturer/charts";
 import { useTrackScreen } from "@/components/manufacturer/hooks";
@@ -68,6 +69,8 @@ export type AdRow = {
   waiting_since: string | null;
   questions: string[] | null;
   optimize_for: string;
+  launch_notes: string | null;
+  creatives: AdCreative[] | null;
 };
 
 type ChangeRow = {
@@ -460,7 +463,13 @@ function WalletKpi({ projection }: { projection?: Projection }) {
 /** The campaign's ad with its first creative (signed URL; managers can read their templates' images). */
 function CampaignAdPreview({ row }: { row: AdRow }) {
   const image = useAdImage(row.image_paths?.[0]);
-  return <AdPreview headline={row.headline} body={row.body} prefilledText={row.prefilled_text} imageUrl={image.data} questions={row.questions} />;
+  return (
+    <div className="grid gap-4">
+      <AdPreview headline={row.headline} body={row.body} prefilledText={row.prefilled_text} imageUrl={image.data} questions={row.questions} />
+      <CreativeStrip creatives={row.creatives} />
+      {row.launch_notes && <p className="rounded-md bg-warning-soft p-3 text-sm text-warning">{row.launch_notes} Your images are running.</p>}
+    </div>
+  );
 }
 
 function Schedule({ row }: { row: AdRow }) {

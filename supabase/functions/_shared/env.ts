@@ -76,6 +76,8 @@ export const config = {
   appUrl: () => env("APP_URL", "http://localhost:3000").replace(/\/$/, ""),
   googlePlacesKey: () => env("GOOGLE_PLACES_API_KEY"),
   researchWebSearch: () => env("RESEARCH_WEB_SEARCH") === "true",
+  /** Backgrounds and cut-outs: none (plain layouts, free) or sandbox. No live service has been approved yet. */
+  creativeProvider: () => provider("CREATIVE_PROVIDER", "none"),
   /** sandbox (no network; the default on localhost) or meta (Marketing API). */
   metaAdsProvider: () => provider("META_ADS_PROVIDER", "meta"),
 };

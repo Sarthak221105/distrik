@@ -37,6 +37,18 @@
 //   Messenger only. MESSAGING_PURCHASE_CONVERSION is in the ad set enum with
 //   no description. So the form is NOT CONFIRMED by the docs: checkPurchase
 //   asks Meta with execution_options validate_only, documented for ad sets.
+// - Video and carousel (checked 2026-12-24, v27.0). The Click to WhatsApp guide
+//   says its ads support an image, a video or a carousel but shows only the
+//   image. POST act_x/advideos takes the file as `source`. link_data takes 2
+//   to 10 child_attachments, each with its own link, images at least 458 px
+//   square. NOT CONFIRMED: page_welcome_message inside video_data, how a
+//   carousel combines with it, and the status field of a video (read
+//   tolerantly in videoStatus). So a refusal leaves that one ad out and the
+//   images still run.
+// - AI labels (checked 2026-12-24): Meta says it finds third-party AI images
+//   through industry signals and adds "AI info" itself. No field to declare it
+//   on an ad was found, so images with an AI background carry the standard
+//   IPTC tag (markAiBackground).
 // - Limits: 4 budget changes per ad set per hour, 10 spend cap changes per
 //   account per day.
 //
@@ -47,6 +59,7 @@ import { paiseToRupeeString, rupeeStringToPaise } from "./money.ts";
 import {
   type AccountState,
   type AdCampaignSpec,
+  type AdExtra,
   type AdsetChanges,
   type AdsProvider,
   AdsProviderError,
@@ -145,14 +158,35 @@ export function targetingFor(c: { latitude: number; longitude: number; radiusKm:
 }
 
 /** The ad's link_data: the WhatsApp button and either the message it fills in or the questions to tap. */
-export function linkDataFor(spec: Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions">, imageHash: string): Json {
+type Words = Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions">;
+const WA_LINK = "https://api.whatsapp.com/send";
+
+export function linkDataFor(spec: Words, imageHash: string): Json {
+  return { message: spec.body, name: spec.headline, image_hash: imageHash, link: WA_LINK, ...welcomeFor(spec) };
+}
+
+/** object_story_spec content for a video or a carousel. Both keep the same welcome message, so consent works the same. */
+export function extraStoryFor(spec: Words, x: AdExtra): Json {
+  if (x.kind === "video") {
+    return { video_data: { video_id: x.videoId, image_hash: x.thumbHash, title: spec.headline, message: spec.body, ...welcomeFor(spec, WA_LINK) } };
+  }
+  const button = welcomeFor(spec).call_to_action;
+  return {
+    link_data: {
+      message: spec.body,
+      link: WA_LINK,
+      // Meta otherwise adds a last card with the Page's picture.
+      multi_share_end_card: false,
+      child_attachments: x.cards.slice(0, 5).map((c) => ({ link: WA_LINK, name: c.title, image_hash: c.imageHash, call_to_action: button })),
+      ...welcomeFor(spec),
+    },
+  };
+}
+
+function welcomeFor(spec: Words, link?: string): { call_to_action: Json; page_welcome_message: Json } {
   const questions = (spec.questions ?? []).slice(0, 3);
   return {
-    message: spec.body,
-    name: spec.headline,
-    image_hash: imageHash,
-    link: "https://api.whatsapp.com/send",
-    call_to_action: { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } },
+    call_to_action: { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP", ...(link ? { link } : {}) } },
     page_welcome_message: {
       type: "VISUAL_EDITOR",
       version: 2,
@@ -243,11 +277,13 @@ export class MetaMarketingApi implements AdsProvider {
 
   constructor(private readonly token: string, private readonly fetchFn: Fetch = fetch) {}
 
-  private async call(method: "GET" | "POST" | "DELETE", path: string, params: Json = {}): Promise<Json> {
+  private async call(method: "GET" | "POST" | "DELETE", path: string, params: Json | FormData = {}): Promise<Json> {
     const url = new URL(path.startsWith("http") ? path : `${GRAPH}/${path.replace(/^\//, "")}`);
     const init: RequestInit = { method, headers: { Authorization: `Bearer ${this.token}` } };
     if (method === "GET" || method === "DELETE") {
       for (const [k, v] of Object.entries(params)) url.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
+    } else if (params instanceof FormData) {
+      init.body = params;
     } else {
       init.headers = { ...init.headers, "Content-Type": "application/json" };
       init.body = JSON.stringify(params);
@@ -280,6 +316,25 @@ export class MetaMarketingApi implements AdsProvider {
     const hash = Object.values(images)[0]?.hash;
     if (!hash) throw new AdsProviderError("image_upload_failed", "Meta returned no image hash");
     return hash;
+  }
+
+  async uploadVideo(adAccountId: string, bytes: Uint8Array, filename: string): Promise<string> {
+    const form = new FormData();
+    form.set("name", filename);
+    form.set("source", new Blob([bytes as BlobPart], { type: "video/mp4" }), filename);
+    const res = await this.call("POST", `${this.act(adAccountId)}/advideos`, form);
+    const id = res.id ?? res.video_id;
+    if (!id) throw new AdsProviderError("video_upload_failed", "Meta returned no video id");
+    return String(id);
+  }
+
+  async videoStatus(videoId: string): Promise<{ state: "ready" | "processing" | "failed"; detail: string }> {
+    const res = await this.call("GET", videoId, { fields: "status" });
+    const status = (res.status ?? {}) as Json;
+    const word = String(status.video_status ?? "unknown").toLowerCase();
+    if (word === "ready") return { state: "ready", detail: word };
+    if (/error|fail|expired/.test(word)) return { state: "failed", detail: `Meta could not process the video (${word})` };
+    return { state: "processing", detail: word };
   }
 
   private campaignParams(spec: AdCampaignSpec): Json {
@@ -376,7 +431,28 @@ export class MetaMarketingApi implements AdsProvider {
         });
         ads.push({ metaAdId: String(ad.id), label });
       }
-      return { metaCampaignId: campaignId, metaAdsetId: adsetId, ads };
+      const refused: NonNullable<CreatedCampaign["refused"]> = [];
+      for (const [i, x] of (spec.extras ?? []).entries()) {
+        const label = `Creative ${String.fromCharCode(65 + ads.length)}`;
+        try {
+          const creative = await this.call("POST", `${act}/adcreatives`, {
+            name: `${spec.name} · ${label}`,
+            object_story_spec: { page_id: spec.pageId, ...extraStoryFor(spec, x) },
+          });
+          const ad = await this.call("POST", `${act}/ads`, {
+            name: `${spec.name} · ${label}`,
+            adset_id: adsetId,
+            creative: { creative_id: String(creative.id) },
+            status: spec.allPaused ? "PAUSED" : "ACTIVE",
+          });
+          ads.push({ metaAdId: String(ad.id), label, extra: i });
+        } catch (e) {
+          // Only a refusal of this one ad. A lost connection fails the launch and is tried again.
+          if (!(e instanceof AdsProviderError) || e.retryable || isConnectionError(e)) throw e;
+          refused.push({ extra: i, reason: (e as Error).message });
+        }
+      }
+      return { metaCampaignId: campaignId, metaAdsetId: adsetId, ads, ...(refused.length ? { refused } : {}) };
     } catch (e) {
       // Deleting the campaign removes its ad sets and ads.
       for (const id of created) await this.call("DELETE", id).catch(() => undefined);

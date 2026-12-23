@@ -8,6 +8,7 @@
 // tested missing, wrong and valid.
 
 import { type AdCampaignSpec, type AdsProvider, AdsProviderError, type HealthReport, isConnectionError, type PurchaseVariant, type TokenReport } from "./ads/provider.ts";
+import { config } from "./env.ts";
 import { errorMessage } from "./log.ts";
 import { solidPng } from "./png.ts";
 
@@ -153,11 +154,12 @@ export async function checkAnthropic(keySet: boolean, verify: () => Promise<stri
   }
 }
 
-/** No image or video service is chosen yet (phase 3 of the automation plan). */
-export const CREATIVE_CHECK: Check = {
-  state: "not_connected",
-  reason: "No image or video service has been chosen yet. Nothing depends on it today.",
-};
+/** Ads are made without an image service too; it only adds photographic backgrounds. */
+export function checkCreative(): Check {
+  return config.creativeProvider() === "sandbox"
+    ? { state: "connected", sandbox: true, reason: "Sandbox: backgrounds are simple drawings, not photographs" }
+    : { state: "not_connected", reason: "No image service has been approved yet. Product photos and ads are made with plain layouts." };
+}
 
 // ---------------------------------------------------------------------------
 // Go-live test
@@ -240,7 +242,8 @@ export async function goLiveTest(
   const steps: GoLiveStep[] = [];
   const add = (key: string, label: string, status: GoLiveStep["status"], detail: string) => steps.push({ key, label, status, detail });
   const done = (): GoLiveResult => ({
-    ok: steps.every((s) => s.status === "pass"),
+    // Without carousels, ads still run with images.
+    ok: steps.every((s) => s.status === "pass" || s.key === "carousel"),
     sandbox: token.provider?.name === "sandbox",
     steps,
     at: now.toISOString(),
@@ -267,9 +270,14 @@ export async function goLiveTest(
     let campaignId: string | null = null;
     try {
       const hash = await provider.uploadImage(m.ad_account_id!, await solidPng(1080, [255, 106, 31]), "distrik-go-live-test.png");
-      const created = await provider.createCampaign(testSpec(m, now, [hash]));
+      const created = await provider.createCampaign({
+        ...testSpec(m, now, [hash]),
+        extras: [{ kind: "carousel", cards: ["One", "Two", "Three"].map((title) => ({ imageHash: hash, title })) }],
+      });
       campaignId = created.metaCampaignId;
       add("create", "Create a paused test ad", "pass", "Campaign, ad set, creative and ad were created, all paused");
+      const no = created.refused?.[0]?.reason;
+      add("carousel", "Carousel ads (optional)", no ? "fail" : "pass", no ? `Meta refused the carousel, so ads run with images only. ${no}` : "Meta accepts a carousel");
     } catch (e) {
       add("create", "Create a paused test ad", "fail", errorMessage(e));
     }

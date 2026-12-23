@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, ClipboardCheck, CornerUpLeft, TriangleAlert } from "lucide-react";
 import { AdPreview } from "@/components/domain/ads";
+import { type AdCreative, CreativeStrip } from "@/components/domain/creatives";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,7 +36,7 @@ type ReviewRow = {
   template_name: string;
   goal: string | null;
   product_name: string | null;
-  creative: { headline: string; body: string; prefilled_text: string; offer?: string | null; image_path?: string | null; consent_phrase?: string; questions?: string[] };
+  creative: { headline: string; body: string; prefilled_text: string; offer?: string | null; image_path?: string | null; consent_phrase?: string; questions?: string[]; creatives?: AdCreative[] };
   check_result: { ok: boolean; errors: { field: string; message: string }[]; checked_at?: string; method?: string } | null;
   wallet: Wallet;
   assets_ready: boolean;
@@ -117,6 +118,7 @@ function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boo
         consentPhrase={row.creative.consent_phrase}
         questions={row.creative.questions}
       />
+      <CreativeStrip creatives={row.creative.creatives} />
       {row.creative.offer && <p className="text-xs">Offer: {row.creative.offer}</p>}
 
       <ul className="grid gap-1.5 text-sm">
@@ -137,7 +139,7 @@ function ReviewCard({ row, focused, invalidate }: { row: ReviewRow; focused: boo
           {row.assets_ready ? "Page, ad account and WhatsApp number connected." : "Page, ad account or WhatsApp number not connected: if you approve, the ad waits in Meta setup until they are."}
         </li>
       </ul>
-      <p className="text-xs text-muted-foreground">Also check by eye: the image suits the product, and nothing in the copy is misleading.</p>
+      <p className="text-xs text-muted-foreground">Also check by eye: every image, video and card suits the product, and nothing in the copy is misleading.</p>
 
       {sending ? (
         <form

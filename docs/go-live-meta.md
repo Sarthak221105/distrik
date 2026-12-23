@@ -81,6 +81,14 @@ Off until you switch it on under **System → Integrations → Signal to Meta**.
 2. Choose **Ask Meta** for the manufacturer. It makes an empty paused campaign, asks Meta to validate the ad set, and deletes the campaign. It creates no ad and spends nothing.
 3. When everything is in place, the manufacturer sees a suggestion on their Ads page and decides.
 
+## 7. Images, carousels and video
+Works without any secret. Ads are made as plain layouts from the product's own photo.
+- **Image service:** `CREATIVE_PROVIDER` stays unset in production. No live service has been approved; see [image-service.md](image-service.md).
+- **Limits:** Integrations, Images and video. 60 a month per manufacturer and ₹500 a day for the platform to start with. Both numbers are our assumption.
+- **When deploying `creative-worker`:** its renderer, text shaper and fonts are listed under `static_files` in `config.toml`. We have not tested that they are uploaded to the hosted project. After deploying, add one product photo and check that a clean version appears.
+- **CPU limit:** one image takes 0.5 to 1.4 seconds on a developer's computer, and the local runtime warned about CPU time. Hosted functions stop at a CPU limit, so watch the first few. A job that is cut off is tried again, then shown as failed.
+- **Video needs Chrome or Edge.** Other browsers may not offer the video format; the page says so.
+
 ## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
 The go-live test settles the first three; the first real ad settles the rest:
 - Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
@@ -89,4 +97,8 @@ The go-live test settles the first three; the first real ad settles the rest:
 - Whether tapping a question sends that question's text. We decide opt-in only from the message that arrives, so a surprise here means fewer opt-ins, never a wrong one.
 - The limits on how many questions an ad may have and how long they may be. We allow three, up to 80 characters each.
 - Meta's smallest ad image. We ask for at least 800 × 800.
+- Carousel in a Click to WhatsApp ad. The guide says it is supported but shows no example. The go-live test tries one, and a refusal does not fail the test.
+- Video in a Click to WhatsApp ad, and the field that says a video is processed. If Meta refuses a video or carousel, it is left out, the reason is shown on the campaign, and the images still run.
+- Safe margins for stories and reels. We keep text 270 px from the top and 380 px from the bottom of a tall image.
+- How to declare an AI background. Meta says it finds AI images itself and adds "AI info". No field to declare it was found, so those images carry the standard IPTC tag inside the file.
 - The exact ad set for ads that look for buyers. Meta's Click to WhatsApp guide allows the sales objective, another page leaves WhatsApp off it, and none shows the full request. Ask Meta settles it per account.
