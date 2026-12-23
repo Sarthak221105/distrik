@@ -75,6 +75,12 @@ Also:
 2. After a day, compare the wallet charge with Ads Manager's spend, and the account spend limit with the wallet.
 3. Tap the ad on your own phone, send the message, and check the lead arrives and a `LeadSubmitted` event shows in Events Manager.
 
+## 6. Later: ads that look for buyers
+Off until you switch it on under **System → Integrations → Signal to Meta**.
+1. Let WhatsApp orders build up. The minimum, 10 in 30 days, is our assumption; Meta's documentation gives no number.
+2. Choose **Ask Meta** for the manufacturer. It makes an empty paused campaign, asks Meta to validate the ad set, and deletes the campaign. It creates no ad and spends nothing.
+3. When everything is in place, the manufacturer sees a suggestion on their Ads page and decides.
+
 ## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
 The go-live test settles the first three; the first real ad settles the rest:
 - Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
@@ -83,3 +89,4 @@ The go-live test settles the first three; the first real ad settles the rest:
 - Whether tapping a question sends that question's text. We decide opt-in only from the message that arrives, so a surprise here means fewer opt-ins, never a wrong one.
 - The limits on how many questions an ad may have and how long they may be. We allow three, up to 80 characters each.
 - Meta's smallest ad image. We ask for at least 800 × 800.
+- The exact ad set for ads that look for buyers. Meta's Click to WhatsApp guide allows the sales objective, another page leaves WhatsApp off it, and none shows the full request. Ask Meta settles it per account.

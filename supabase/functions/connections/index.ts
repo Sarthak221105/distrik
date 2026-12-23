@@ -5,6 +5,7 @@
 //   POST { action: "test", manufacturer_id? }       the same, checked now
 //   POST { action: "ai_test" }                      one small Claude call
 //   POST { action: "go_live", manufacturer_id, test_event_code? }
+//   POST { action: "purchase_check", manufacturer_id }   validate-only, spends nothing
 // pg_cron with the worker secret, only while something waits:
 //   POST { action: "sweep" }
 //
@@ -27,6 +28,7 @@ import {
   CREATIVE_CHECK,
   goLiveTest,
   type ManufacturerAssets,
+  purchaseCheck,
   type TokenResult,
 } from "../_shared/connections.ts";
 import { config, env, isHosted } from "../_shared/env.ts";
@@ -198,8 +200,19 @@ Deno.serve(async (req) => {
         log.info("go_live_test", { manufacturer_id: mid, ok: result.ok, sandbox: result.sandbox, failed: result.steps.filter((s) => s.status === "fail").map((s) => s.key) });
         return json(result);
       }
+      case "purchase_check": {
+        const mid = requireUuid(body.manufacturer_id, "manufacturer_id");
+        const svc = serviceClient();
+        const { manufacturers } = await rpc<{ manufacturers: Target[] }>(svc, "connection_targets");
+        const m = manufacturers.find((x) => x.id === mid);
+        if (!m) throw new AppError(404, "not_found", "Manufacturer not found");
+        const result = await purchaseCheck(m, await checkMetaToken(() => getAdsProvider(m.token_ref)));
+        await rpc(svc, "record_purchase_check", { p_manufacturer: mid, p_result: result });
+        log.info("purchase_check", { manufacturer_id: mid, ok: result.ok, sandbox: result.sandbox, variant: result.variant });
+        return json(result);
+      }
       default:
-        throw new AppError(400, "invalid_action", "action must be status, test, ai_test or go_live");
+        throw new AppError(400, "invalid_action", "action must be status, test, ai_test, go_live or purchase_check");
     }
   } catch (e) {
     return errorResponse(e);

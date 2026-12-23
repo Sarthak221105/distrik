@@ -35,6 +35,7 @@ export type Database = {
           meta_sync_pending: boolean
           meta_synced_at: string | null
           name: string
+          optimize_for: string
           origin: string
           product_id: string | null
           proposed_by: string | null
@@ -43,6 +44,7 @@ export type Database = {
           review_note: string | null
           reviewed_at: string | null
           reviewed_by: string | null
+          source_campaign_id: string | null
           starts_on: string
           status: string
           template_id: string
@@ -75,6 +77,7 @@ export type Database = {
           meta_sync_pending?: boolean
           meta_synced_at?: string | null
           name: string
+          optimize_for?: string
           origin?: string
           product_id?: string | null
           proposed_by?: string | null
@@ -83,6 +86,7 @@ export type Database = {
           review_note?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
+          source_campaign_id?: string | null
           starts_on?: string
           status?: string
           template_id: string
@@ -115,6 +119,7 @@ export type Database = {
           meta_sync_pending?: boolean
           meta_synced_at?: string | null
           name?: string
+          optimize_for?: string
           origin?: string
           product_id?: string | null
           proposed_by?: string | null
@@ -123,6 +128,7 @@ export type Database = {
           review_note?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
+          source_campaign_id?: string | null
           starts_on?: string
           status?: string
           template_id?: string
@@ -157,6 +163,13 @@ export type Database = {
             columns: ["product_id"]
             isOneToOne: false
             referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_campaigns_source_campaign_id_fkey"
+            columns: ["source_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
             referencedColumns: ["id"]
           },
           {
@@ -283,6 +296,30 @@ export type Database = {
             referencedColumns: ["manufacturer_id"]
           },
         ]
+      }
+      ad_settings: {
+        Row: {
+          id: boolean
+          purchase_enabled: boolean
+          purchase_min_events: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          id?: boolean
+          purchase_enabled?: boolean
+          purchase_min_events?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          id?: boolean
+          purchase_enabled?: boolean
+          purchase_min_events?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
       }
       ad_spend_daily: {
         Row: {
@@ -2301,6 +2338,9 @@ export type Database = {
           last_checked_at: string | null
           manufacturer_id: string
           page_id: string | null
+          purchase_check: Json | null
+          purchase_override: boolean
+          purchase_override_reason: string | null
           spend_cap_paise: number | null
           spend_cap_synced_at: string | null
           status: string
@@ -2321,6 +2361,9 @@ export type Database = {
           last_checked_at?: string | null
           manufacturer_id: string
           page_id?: string | null
+          purchase_check?: Json | null
+          purchase_override?: boolean
+          purchase_override_reason?: string | null
           spend_cap_paise?: number | null
           spend_cap_synced_at?: string | null
           status?: string
@@ -2341,6 +2384,9 @@ export type Database = {
           last_checked_at?: string | null
           manufacturer_id?: string
           page_id?: string | null
+          purchase_check?: Json | null
+          purchase_override?: boolean
+          purchase_override_reason?: string | null
           spend_cap_paise?: number | null
           spend_cap_synced_at?: string | null
           status?: string
@@ -4753,6 +4799,10 @@ export type Database = {
         Returns: undefined
       }
       ad_placeholders: { Args: never; Returns: string[] }
+      ad_purchase_eligibility: {
+        Args: { p_manufacturer: string }
+        Returns: Json
+      }
       ad_questions: {
         Args: {
           p_lang: string
@@ -4774,6 +4824,7 @@ export type Database = {
         Args: { p_ad_campaign: string; p_reason: string }
         Returns: undefined
       }
+      ad_signal_stopped: { Args: { p_manufacturer: string }; Returns: boolean }
       ad_spend_cap_target: {
         Args: { p_amount_spent_paise: number; p_manufacturer: string }
         Returns: number
@@ -4812,6 +4863,7 @@ export type Database = {
           leads: number
           meta_review_status: string
           name: string
+          optimize_for: string
           orders: number
           origin: string
           prefilled_text: string
@@ -4850,6 +4902,7 @@ export type Database = {
         Args: { p_campaign: string }
         Returns: Database["public"]["Enums"]["campaign_status"]
       }
+      alert_stopped_signals: { Args: never; Returns: number }
       app_error: {
         Args: { p_code: string; p_field?: string; p_message: string }
         Returns: undefined
@@ -5310,6 +5363,7 @@ export type Database = {
         Returns: Json
       }
       public_stats: { Args: never; Returns: Json }
+      purchase_suggestions: { Args: never; Returns: Json }
       purge_integration_events: { Args: never; Returns: number }
       queue_delete: {
         Args: { p_msg_id: number; p_queue: string }
@@ -5364,6 +5418,7 @@ export type Database = {
       record_conversion_event: {
         Args: {
           p_event: string
+          p_in_thread?: boolean
           p_order?: string
           p_prospect: string
           p_value_paise?: number
@@ -5371,6 +5426,10 @@ export type Database = {
         Returns: string
       }
       record_go_live: {
+        Args: { p_manufacturer: string; p_result: Json }
+        Returns: undefined
+      }
+      record_purchase_check: {
         Args: { p_manufacturer: string; p_result: Json }
         Returns: undefined
       }
@@ -5542,6 +5601,10 @@ export type Database = {
         }
         Returns: Json
       }
+      start_purchase_campaign: {
+        Args: { p_daily_budget_paise: number; p_source: string }
+        Returns: string
+      }
       submit_ad_campaign: {
         Args: {
           p_check: Json
@@ -5579,6 +5642,7 @@ export type Database = {
           meta_sync_error: string
           meta_sync_pending: boolean
           meta_synced_at: string
+          optimize_for: string
           waiting_reason: string
           waiting_since: string
         }[]
@@ -5619,6 +5683,22 @@ export type Database = {
           template_name: string
           wallet: Json
         }[]
+      }
+      sysadmin_ad_settings: {
+        Args: never
+        Returns: {
+          id: boolean
+          purchase_enabled: boolean
+          purchase_min_events: number
+          updated_at: string
+          updated_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ad_settings"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       sysadmin_ad_templates: {
         Args: never
@@ -5808,9 +5888,17 @@ export type Database = {
         Args: { p_id: string; p_latitude: number; p_longitude: number }
         Returns: undefined
       }
+      sysadmin_set_ad_settings: {
+        Args: { p_purchase_enabled: boolean; p_purchase_min_events: number }
+        Returns: undefined
+      }
       sysadmin_set_meta_assets: {
         Args: { p_assets: Json; p_manufacturer: string }
         Returns: Json
+      }
+      sysadmin_set_purchase_override: {
+        Args: { p_manufacturer: string; p_on: boolean; p_reason?: string }
+        Returns: undefined
       }
       sysadmin_set_wallet_terms: {
         Args: {
@@ -5821,6 +5909,27 @@ export type Database = {
           p_threshold_paise?: number
         }
         Returns: Json
+      }
+      sysadmin_signal_health: {
+        Args: never
+        Returns: {
+          ad_orders: number
+          ad_orders_sent: number
+          expired: number
+          failed: number
+          last_error: string
+          last_sent_at: string
+          manufacturer_id: string
+          manufacturer_name: string
+          median_delay_seconds: number
+          outside_whatsapp: number
+          override_reason: string
+          purchase: Json
+          purchase_check: Json
+          sent: number
+          stopped: boolean
+          waiting: number
+        }[]
       }
       sysadmin_source_health: {
         Args: never

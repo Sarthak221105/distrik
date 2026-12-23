@@ -2,13 +2,13 @@
 // answers are fakes shaped like its docs (2026-12-24): these tests prove our
 // side, not that Meta accepts it. Only the go-live test with a real account does.
 import { assert, assertEquals, assertFalse, assertStringIncludes } from "jsr:@std/assert@1";
-import { MetaMarketingApi, redactToken } from "../_shared/ads/meta.ts";
+import { goalFor, MetaMarketingApi, redactToken } from "../_shared/ads/meta.ts";
 import { type AdsProvider, AdsProviderError, isConnectionError, SandboxAds, tokenFromRef } from "../_shared/ads/provider.ts";
 import { Anthropic, explainAiError } from "../_shared/ai.ts";
 import { MetaCloudWhatsApp } from "../_shared/channel/providers.ts";
 import {
   ADS_PERMISSIONS, checkAnthropic, checkConversions, checkMetaAssets, checkMetaToken, checkWhatsApp, CONVERSION_PERMISSIONS, goLiveTest,
-  type ManufacturerAssets,
+  type ManufacturerAssets, purchaseCheck,
 } from "../_shared/connections.ts";
 import { config, env, isHosted } from "../_shared/env.ts";
 import { solidPng } from "../_shared/png.ts";
@@ -272,4 +272,66 @@ Deno.test("the test image is a real PNG of the right size", async () => {
   const raw = new Uint8Array(await new Response(new Blob([png.slice(41, 41 + len)]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
   assertEquals(raw.length, 1080 * (1 + 1080 * 3));
   assertEquals([...raw.subarray(0, 4)], [0, 255, 106, 31]);
+});
+
+// ---------------------------------------------------------------------------
+// Purchase campaigns: Meta's pages disagree on the form, so Meta is asked
+// ---------------------------------------------------------------------------
+const refuse = (goal: string): Route => (body) =>
+  body?.optimization_goal === goal ? { status: 400, json: { error: { message: `Invalid ${goal}`, code: 100 } } } : { json: { success: true } };
+
+Deno.test("purchase goal: the payload names the sales objective, the dataset and the Purchase event", () => {
+  assertEquals(goalFor({ pageId: "P" }), { objective: "OUTCOME_ENGAGEMENT", optimization_goal: "CONVERSATIONS", promoted_object: { page_id: "P" } });
+  assertEquals(goalFor({ pageId: "P", purchase: { datasetId: "777", variant: "offsite" } }), {
+    objective: "OUTCOME_SALES", optimization_goal: "OFFSITE_CONVERSIONS", promoted_object: { page_id: "P", pixel_id: "777", custom_event_type: "PURCHASE" },
+  });
+  assertEquals(goalFor({ pageId: "P", purchase: { datasetId: "777", variant: "messaging" } }), {
+    objective: "OUTCOME_SALES", optimization_goal: "MESSAGING_PURCHASE_CONVERSION", promoted_object: { page_id: "P" },
+  });
+});
+
+Deno.test("purchase check: validate-only, both forms tried, the empty campaign removed", async () => {
+  for (const [bad, variant] of [["none", "offsite"], ["OFFSITE_CONVERSIONS", "messaging"]] as const) {
+    const g = graph({ "POST act_123/adsets": refuse(bad) });
+    const r = await purchaseCheck(M, await checkMetaToken(() => api(g)));
+    assertEquals([r.ok, r.variant, r.sandbox], [true, variant, false]);
+    const sets = g.calls.filter((c) => c.path === "act_123/adsets");
+    assert(sets.every((c) => JSON.stringify(c.body?.execution_options) === '["validate_only"]' && c.body?.status === "PAUSED"), "ad sets are only validated");
+    assertEquals(sets[0].body?.destination_type, "WHATSAPP");
+    assertFalse(g.calls.some((c) => c.path === "act_123/ads" || c.body?.status === "ACTIVE"), "no ad is made");
+    assertEquals(g.calls.at(-1)?.method, "DELETE");
+  }
+});
+
+Deno.test("purchase check: refused forms, outages and missing keys are told apart", async () => {
+  const no = graph({ "POST act_123/adsets": () => ({ status: 400, json: { error: { message: "Not eligible", code: 100 } } }) });
+  const refused = await purchaseCheck(M, await checkMetaToken(() => api(no)));
+  assertFalse(refused.ok);
+  assertStringIncludes(refused.detail, "refused both forms");
+  assert(no.calls.some((c) => c.method === "DELETE"), "still cleaned up");
+  const down = graph({ "POST act_123/adsets": () => ({ status: 500, json: { error: { message: "Try later", code: 2 } } }) });
+  const outage = await purchaseCheck(M, await checkMetaToken(() => api(down)));
+  assertFalse(outage.ok);
+  assertFalse(outage.detail.includes("refused both"), "an outage is not a refusal");
+  assert(down.calls.some((c) => c.method === "DELETE"));
+  assertFalse((await purchaseCheck(M, await checkMetaToken(missingKey))).ok);
+  assertStringIncludes((await purchaseCheck({ ...M, dataset_id: null }, await checkMetaToken(() => api(graph())))).detail, "dataset");
+});
+
+Deno.test("purchase launch uses exactly the form that was checked", async () => {
+  const strip = (b: Json | null) => {
+    const { execution_options: _e, campaign_id: _c, name: _n, ...rest } = b!;
+    return rest;
+  };
+  const checked = graph();
+  await purchaseCheck(M, await checkMetaToken(() => api(checked)), new Date("2026-12-24T06:00:00Z"));
+  const launched = graph();
+  await (await api(launched)).createCampaign({
+    adCampaignId: crypto.randomUUID(), adAccountId: "act_123", pageId: "555", whatsappDisplayNumber: null, name: "n", city: "Indore", latitude: 22.7196,
+    longitude: 75.8577, radiusKm: 10, dailyBudgetPaise: 50_000, startsOn: "2027-01-23", endsOn: "2027-01-24", headline: "h", body: "b", imageHashes: ["H"],
+    prefilledText: "p", allPaused: true, purchase: { datasetId: "777", variant: "offsite" },
+  });
+  const set = (g: ReturnType<typeof graph>) => strip(g.calls.find((c) => c.path === "act_123/adsets")!.body);
+  assertEquals(set(launched), set(checked));
+  assertEquals(launched.calls.find((c) => c.path === "act_123/campaigns")?.body?.objective, "OUTCOME_SALES");
 });

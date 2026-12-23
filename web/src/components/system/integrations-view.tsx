@@ -11,6 +11,7 @@ import { unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { SignalHealth } from "@/components/system/signal-health";
 
 const STATUS_TONE: Record<string, BadgeTone> = {
   pending: "info",
@@ -38,19 +39,6 @@ type Row = {
   events_failed_7d: number;
 };
 
-type ConvRow = {
-  manufacturer_id: string;
-  manufacturer_name: string;
-  dataset_id: string | null;
-  sent_30d: number;
-  failed: number;
-  pending: number;
-  skipped_30d: number;
-  waiting: number;
-  last_sent_at: string | null;
-  last_error: string | null;
-};
-
 /** IndiaMART connection health and Conversions API delivery per manufacturer: counts only, no buyers. */
 export function IntegrationsView() {
   const supabase = getSupabaseBrowser();
@@ -58,11 +46,6 @@ export function IntegrationsView() {
     queryKey: qk.system("integrations"),
     refetchInterval: 30_000,
     queryFn: async () => (unwrap(await supabase.rpc("sysadmin_integrations")) ?? []) as unknown as Row[],
-  });
-  const conv = useQuery({
-    queryKey: qk.system("conversions"),
-    refetchInterval: 30_000,
-    queryFn: async () => (unwrap(await supabase.rpc("sysadmin_conversion_stats")) ?? []) as unknown as ConvRow[],
   });
 
   return (
@@ -134,55 +117,7 @@ export function IntegrationsView() {
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Conversions API</CardTitle>
-          <CardDescription>
-            Leads, qualified leads and purchases from ad buyers, sent to each manufacturer&apos;s dataset so Meta optimises toward buyers who
-            order. Without a dataset id on Meta assets, events are skipped.
-          </CardDescription>
-        </CardHeader>
-        {conv.isLoading ? (
-          <div className="p-4"><LoadingSkeleton variant="table" /></div>
-        ) : conv.error ? (
-          <div className="p-4"><ErrorState error={conv.error} onRetry={() => conv.refetch()} /></div>
-        ) : (conv.data ?? []).length === 0 ? (
-          <p className="px-6 pb-6 text-sm text-muted-foreground">No events yet. They start when a buyer arrives from a Click to WhatsApp ad.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <THead>
-                <TR>
-                  <TH>Manufacturer</TH>
-                  <TH>Dataset</TH>
-                  <TH className="text-right">Sent (30 days)</TH>
-                  <TH className="text-right">Sending</TH>
-                  <TH className="text-right">Waiting for Meta</TH>
-                  <TH className="text-right">Failed</TH>
-                  <TH className="text-right">Expired (30 days)</TH>
-                  <TH>Last sent</TH>
-                  <TH>Last error</TH>
-                </TR>
-              </THead>
-              <TBody>
-                {conv.data!.map((r) => (
-                  <TR key={r.manufacturer_id}>
-                    <TD className="font-medium">{r.manufacturer_name}</TD>
-                    <TD className="font-mono text-xs">{r.dataset_id ?? <Badge tone="warning">Not set</Badge>}</TD>
-                    <TD className="tabular text-right">{r.sent_30d}</TD>
-                    <TD className="tabular text-right">{r.pending}</TD>
-                    <TD className="tabular text-right">{r.waiting}</TD>
-                    <TD className={r.failed > 0 ? "tabular text-right text-danger" : "tabular text-right"}>{r.failed}</TD>
-                    <TD className="tabular text-right">{r.skipped_30d}</TD>
-                    <TD className="text-xs">{r.last_sent_at ? timeAgo(r.last_sent_at) : "–"}</TD>
-                    <TD className="max-w-64 text-xs text-danger" title={r.last_error ?? undefined}>{r.last_error?.slice(0, 90) ?? ""}</TD>
-                  </TR>
-                ))}
-              </TBody>
-            </Table>
-          </div>
-        )}
-      </Card>
+      <SignalHealth />
     </div>
   );
 }

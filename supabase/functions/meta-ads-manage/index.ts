@@ -14,7 +14,7 @@
 // The job is idempotent; ad_op_done requeues it if the campaign changed while
 // Meta was being called.
 
-import { getAdsProvider, AdsProviderError, isConnectionError, type AdCampaignSpec } from "../_shared/ads/provider.ts";
+import { getAdsProvider, AdsProviderError, isConnectionError, type AdCampaignSpec, type PurchaseVariant } from "../_shared/ads/provider.ts";
 import { locate as locateCity, UnknownCityError } from "../_shared/ads/location.ts";
 import { factsFor, fillCopy, questionsFor, type TemplateCopy } from "../_shared/ads/fill.ts";
 import { errorMessage } from "../_shared/log.ts";
@@ -36,10 +36,11 @@ interface Loaded {
     ends_on: string | null;
     meta_campaign_id: string | null;
     meta_adset_id: string | null;
+    optimize_for: string;
     latitude: number | null;
     longitude: number | null;
     language: string | null;
-    creative_overrides: { headline?: string; body?: string; prefilled_text?: string; image_path?: string } | null;
+    creative_overrides: { headline?: string; body?: string; prefilled_text?: string; image_path?: string; image_paths?: string[] } | null;
     updated_at: string;
   };
   template:
@@ -57,7 +58,13 @@ interface Loaded {
         default_targeting: { age_min?: number } | null;
       }
     | null;
-  assets: { ad_account_id: string | null; page_id: string | null; token_ref: string | null } | null;
+  assets: {
+    ad_account_id: string | null;
+    page_id: string | null;
+    token_ref: string | null;
+    dataset_id: string | null;
+    purchase_check: { ok?: boolean; sandbox?: boolean; variant?: PurchaseVariant } | null;
+  } | null;
   whatsapp_display_number: string | null;
   manufacturer_name: string | null;
   product: { name: string; unit: string; distributor_price_paise: number | null; moq: number; image_paths: string[] } | null;
@@ -119,7 +126,9 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
       const copy = finalCopy(loaded);
       const hashes: string[] = [];
       // The manufacturer's chosen image (an upload or a product photo) wins.
-      const paths = c.creative_overrides?.image_path
+      const paths = c.creative_overrides?.image_paths?.length
+        ? c.creative_overrides.image_paths // a copy of a running ad keeps all of its images
+        : c.creative_overrides?.image_path
         ? [c.creative_overrides.image_path]
         : t.image_slot === "product_photo"
           ? (loaded.product?.image_paths ?? []).slice(0, 1)
@@ -131,6 +140,15 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         const { data, error } = await svc.storage.from(bucket).download(path);
         if (error || !data) throw new Error(`Could not read creative ${path}: ${error?.message ?? "missing"}`);
         hashes.push(await provider.uploadImage(loaded.assets.ad_account_id, new Uint8Array(await data.arrayBuffer()), path.split("/").pop()!));
+      }
+      let purchase: AdCampaignSpec["purchase"];
+      if (c.optimize_for === "purchase") {
+        const check = loaded.assets.purchase_check;
+        // Never quietly launch a chat campaign, or a form a sandbox "accepted", in its place.
+        if (!loaded.assets.dataset_id || !check?.ok || !check.variant || (check.sandbox && provider.name !== "sandbox")) {
+          throw new PermanentError("Meta has not accepted ads that look for buyers on this account; run the check in Integrations");
+        }
+        purchase = { datasetId: loaded.assets.dataset_id, variant: check.variant };
       }
       const questions = questionsFor(t, c.language ?? "en");
       // Checked when the template is saved; a buyer must never lose the way to opt in.
@@ -154,6 +172,7 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         imageHashes: hashes,
         prefilledText: copy.prefilled_text,
         questions,
+        purchase,
         ageMin: loaded.template?.default_targeting?.age_min,
       };
       const created = await provider.createCampaign(spec);
@@ -164,6 +183,7 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
           p_meta_adset_id: created.metaAdsetId,
           // One ad per image, in the same order, so results can be shown per image.
           p_ads: created.ads.map((a, i) => ({ meta_ad_id: a.metaAdId, label: a.label, image_path: paths[i] ?? null })),
+          p_copy: copy,
         });
       } catch (e) {
         // Not recorded: leave nothing running on Meta that we do not know about.

@@ -61,11 +61,15 @@ select set_stage_internal((select plain from ids), 'qualified', 'test', null) is
 select is((select count(*)::integer from meta_conversion_events where prospect_id = (select plain from ids)), 0,
   'not for buyers from elsewhere');
 
-insert into orders (manufacturer_id, prospect_id, number, total_paise)
-values ('11111111-1111-4111-8111-111111111111', (select ad from ids), 'CV-ORD-1', 1234550),
-       ('11111111-1111-4111-8111-111111111111', (select ad from ids), 'CV-ORD-2', 500000),
-       ('11111111-1111-4111-8111-111111111111', (select plain from ids), 'CV-ORD-3', 700000);
-select is(pg_temp.events((select ad from ids), 'Purchase'), 2, 'every order is a purchase');
+-- Purchase orders that arrived as WhatsApp messages.
+insert into purchase_orders (id, manufacturer_id, prospect_id, message_id, file_path)
+select v.id, '11111111-1111-4111-8111-111111111111', (select ad from ids), (select m.id from messages m where m.provider_message_id = v.wamid), 'x/po.pdf'
+from (values ('cccccccc-0000-4000-8000-000000000001'::uuid, 'wamid.CV-1'), ('cccccccc-0000-4000-8000-000000000002', 'wamid.CV-3')) v(id, wamid);
+insert into orders (manufacturer_id, prospect_id, number, total_paise, po_id)
+values ('11111111-1111-4111-8111-111111111111', (select ad from ids), 'CV-ORD-1', 1234550, 'cccccccc-0000-4000-8000-000000000001'),
+       ('11111111-1111-4111-8111-111111111111', (select ad from ids), 'CV-ORD-2', 500000, 'cccccccc-0000-4000-8000-000000000002'),
+       ('11111111-1111-4111-8111-111111111111', (select plain from ids), 'CV-ORD-3', 700000, null);
+select is(pg_temp.events((select ad from ids), 'Purchase'), 2, 'every order from the WhatsApp thread is a purchase');
 select is((select sum(value_paise)::bigint from meta_conversion_events where event_name = 'Purchase'), 1734550::bigint,
   'with its value');
 select ok((select bool_and(event_key = 'order:' || order_id) from meta_conversion_events where event_name = 'Purchase'),

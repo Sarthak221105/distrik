@@ -30,6 +30,13 @@
 //   whatsapp_number show the WhatsApp number linked to the Page.
 // - test_event_code sits beside data in the Conversions API body. Meta
 //   documents it for the API in general, not for business messaging.
+// - Purchase campaigns (checked 2026-12-24, v27.0). The Click to WhatsApp
+//   guide allows OUTCOME_SALES with OFFSITE_CONVERSIONS, but the
+//   destination_type page leaves WHATSAPP off OUTCOME_SALES, and no page shows
+//   the promoted_object: pixel_id with custom_event_type is shown for
+//   Messenger only. MESSAGING_PURCHASE_CONVERSION is in the ad set enum with
+//   no description. So the form is NOT CONFIRMED by the docs: checkPurchase
+//   asks Meta with execution_options validate_only, documented for ad sets.
 // - Limits: 4 budget changes per ad set per hour, 10 spend cap changes per
 //   account per day.
 //
@@ -48,6 +55,9 @@ import {
   type ConversionEvent,
   type CreatedCampaign,
   type HealthReport,
+  isConnectionError,
+  PURCHASE_VARIANTS,
+  type PurchaseVariant,
   type ReviewStatus,
   type TokenReport,
 } from "./provider.ts";
@@ -92,6 +102,23 @@ function istTime(day: string, endOfDay = false): string {
 
 function todayIst(now = new Date()): string {
   return new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Objective, optimisation goal and promoted object. A purchase campaign points
+ * at the dataset that receives our Purchase events.
+ */
+export function goalFor(spec: Pick<AdCampaignSpec, "pageId" | "purchase">): { objective: string; optimization_goal: string; promoted_object: Json } {
+  if (!spec.purchase) {
+    return { objective: "OUTCOME_ENGAGEMENT", optimization_goal: "CONVERSATIONS", promoted_object: { page_id: spec.pageId } };
+  }
+  return spec.purchase.variant === "offsite"
+    ? {
+      objective: "OUTCOME_SALES",
+      optimization_goal: "OFFSITE_CONVERSIONS",
+      promoted_object: { page_id: spec.pageId, pixel_id: spec.purchase.datasetId, custom_event_type: "PURCHASE" },
+    }
+    : { objective: "OUTCOME_SALES", optimization_goal: "MESSAGING_PURCHASE_CONVERSION", promoted_object: { page_id: spec.pageId } };
 }
 
 /** Trade buyers are adults: never below 18, whatever a template says. */
@@ -255,6 +282,69 @@ export class MetaMarketingApi implements AdsProvider {
     return hash;
   }
 
+  private campaignParams(spec: AdCampaignSpec): Json {
+    return {
+      name: `${spec.name} [${spec.adCampaignId.slice(0, 8)}]`,
+      objective: goalFor(spec).objective,
+      special_ad_categories: [],
+      buying_type: "AUCTION",
+      is_adset_budget_sharing_enabled: false,
+      status: "PAUSED",
+    };
+  }
+
+  /** One builder for launching and for checkPurchase, so what was checked is what is launched. */
+  private adsetParams(spec: AdCampaignSpec, campaignId: string): Json {
+    const goal = goalFor(spec);
+    return {
+      name: `${spec.city} ${spec.radiusKm} km`,
+      campaign_id: campaignId,
+      daily_budget: spec.dailyBudgetPaise,
+      billing_event: "IMPRESSIONS",
+      optimization_goal: goal.optimization_goal,
+      bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+      destination_type: "WHATSAPP",
+      promoted_object: goal.promoted_object,
+      targeting: targetingFor(spec),
+      ...(spec.startsOn > todayIst() ? { start_time: istTime(spec.startsOn) } : {}),
+      ...(spec.endsOn ? { end_time: istTime(spec.endsOn, true) } : {}),
+      status: spec.allPaused ? "PAUSED" : "ACTIVE", // delivery is held by the paused campaign
+    };
+  }
+
+  /**
+   * An ad set can only be validated inside a campaign, so an empty paused one
+   * is made for the check and always deleted. The ad sets are never created.
+   */
+  async checkPurchase(spec: Omit<AdCampaignSpec, "purchase">, datasetId: string): Promise<{ variant: PurchaseVariant | null; detail: string }> {
+    const act = this.act(spec.adAccountId);
+    const base: AdCampaignSpec = { ...spec, allPaused: true, purchase: { datasetId, variant: "offsite" } };
+    const campaign = await this.call("POST", `${act}/campaigns`, this.campaignParams(base));
+    const refused: string[] = [];
+    let accepted: PurchaseVariant | null = null;
+    try {
+      for (const variant of PURCHASE_VARIANTS) {
+        try {
+          await this.call("POST", `${act}/adsets`, {
+            ...this.adsetParams({ ...base, purchase: { datasetId, variant } }, String(campaign.id)),
+            execution_options: ["validate_only"],
+          });
+          accepted = variant;
+          break;
+        } catch (e) {
+          // Only a refusal of the form itself says anything about the form.
+          if (!(e instanceof AdsProviderError) || e.retryable || isConnectionError(e)) throw e;
+          refused.push(`${variant}: ${(e as Error).message}`);
+        }
+      }
+    } finally {
+      await this.call("DELETE", String(campaign.id));
+    }
+    return accepted
+      ? { variant: accepted, detail: "Meta accepts ads that look for buyers on this account" }
+      : { variant: null, detail: `Meta refused both forms. ${refused.join(" | ")}`.slice(0, 600) };
+  }
+
   async createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
     if (spec.imageHashes.length === 0) {
       throw new AdsProviderError("image_required", "The ad template has no image; add one in the template library");
@@ -263,31 +353,12 @@ export class MetaMarketingApi implements AdsProvider {
     const created: string[] = [];
     try {
       const campaign = await this.call("POST", `${act}/campaigns`, {
-        name: `${spec.name} [${spec.adCampaignId.slice(0, 8)}]`,
-        objective: "OUTCOME_ENGAGEMENT",
-        special_ad_categories: [],
-        buying_type: "AUCTION",
-        is_adset_budget_sharing_enabled: false,
-        status: "PAUSED",
+        ...this.campaignParams(spec),
       });
       const campaignId = String(campaign.id);
       created.push(campaignId);
 
-      const startsLater = spec.startsOn > todayIst();
-      const adset = await this.call("POST", `${act}/adsets`, {
-        name: `${spec.city} ${spec.radiusKm} km`,
-        campaign_id: campaignId,
-        daily_budget: spec.dailyBudgetPaise,
-        billing_event: "IMPRESSIONS",
-        optimization_goal: "CONVERSATIONS",
-        bid_strategy: "LOWEST_COST_WITHOUT_CAP",
-        destination_type: "WHATSAPP",
-        promoted_object: { page_id: spec.pageId },
-        targeting: targetingFor(spec),
-        ...(startsLater ? { start_time: istTime(spec.startsOn) } : {}),
-        ...(spec.endsOn ? { end_time: istTime(spec.endsOn, true) } : {}),
-        status: spec.allPaused ? "PAUSED" : "ACTIVE", // delivery is held by the paused campaign
-      });
+      const adset = await this.call("POST", `${act}/adsets`, this.adsetParams(spec, campaignId));
       const adsetId = String(adset.id);
 
       const ads: CreatedCampaign["ads"] = [];

@@ -7,7 +7,7 @@ import { LayoutTemplate, Megaphone, PauseCircle, Plus, Rocket } from "lucide-rea
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
-import { AdStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge } from "@/components/domain/ads";
+import { AdStatusBadge, BuyersBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge } from "@/components/domain/ads";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -35,6 +35,7 @@ type Ops = {
   ads: number;
   waiting_since: string | null;
   waiting_reason: string | null;
+  optimize_for: string;
 };
 
 type OverviewRow = {
@@ -228,6 +229,7 @@ export function AdsView({ focus }: { focus?: string }) {
                   </TD>
                   <TD><AdStatusBadge status={r.status} waiting={Boolean(opsById.get(r.ad_campaign_id)?.waiting_since)} /></TD>
                   <TD className="text-xs">
+                    <BuyersBadge optimizeFor={opsById.get(r.ad_campaign_id)?.optimize_for} />
                     <MetaCell op={opsById.get(r.ad_campaign_id)} status={r.status} />
                   </TD>
                   <TD className="text-right tabular">{formatINR(r.daily_budget_paise, { whole: true })}</TD>

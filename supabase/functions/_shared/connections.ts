@@ -7,7 +7,7 @@
 // Pure of the database, with every outside call injected, so each key can be
 // tested missing, wrong and valid.
 
-import { type AdsProvider, AdsProviderError, type HealthReport, isConnectionError, type TokenReport } from "./ads/provider.ts";
+import { type AdCampaignSpec, type AdsProvider, AdsProviderError, type HealthReport, isConnectionError, type PurchaseVariant, type TokenReport } from "./ads/provider.ts";
 import { errorMessage } from "./log.ts";
 import { solidPng } from "./png.ts";
 
@@ -179,6 +179,53 @@ function isoIn(days: number, now: Date): string {
   return new Date(now.getTime() + days * 86_400_000 + 330 * 60_000).toISOString().slice(0, 10);
 }
 
+/** The throwaway ad used by the checks: always paused, with a start a month away. */
+function testSpec(m: ManufacturerAssets, now: Date, imageHashes: string[]): AdCampaignSpec {
+  return {
+    adCampaignId: crypto.randomUUID(),
+    adAccountId: m.ad_account_id!,
+    pageId: m.page_id!,
+    whatsappDisplayNumber: m.whatsapp_display_number,
+    name: "Distrik go-live test (safe to delete)",
+    city: "Indore",
+    latitude: 22.7196,
+    longitude: 75.8577,
+    radiusKm: 10,
+    dailyBudgetPaise: 50_000,
+    startsOn: isoIn(30, now),
+    endsOn: isoIn(31, now),
+    headline: "Connection test",
+    body: "This paused ad tests the connection and is deleted straight away.",
+    imageHashes,
+    prefilledText: "Hi, please send me rates and offers.",
+    allPaused: true,
+  };
+}
+
+export interface PurchaseCheck {
+  ok: boolean;
+  sandbox: boolean;
+  variant: PurchaseVariant | null;
+  detail: string;
+  at: string;
+}
+
+/** Will Meta accept an ad that looks for buyers on this account, and in which form? */
+export async function purchaseCheck(m: ManufacturerAssets, token: TokenResult, now = new Date()): Promise<PurchaseCheck> {
+  const sandbox = token.provider?.name === "sandbox";
+  const result = (variant: PurchaseVariant | null, detail: string): PurchaseCheck => ({ ok: variant !== null, sandbox, variant, detail, at: now.toISOString() });
+  const assets = await checkMetaAssets(m, token);
+  if (assets.state !== "connected") return result(null, assets.reason);
+  const conv = checkConversions(m, token);
+  if (conv.state !== "connected") return result(null, conv.reason);
+  try {
+    const r = await token.provider!.checkPurchase(testSpec(m, now, []), m.dataset_id!);
+    return result(r.variant, r.detail);
+  } catch (e) {
+    return result(null, errorMessage(e));
+  }
+}
+
 /**
  * Proves the live path end to end without spending: the campaign, ad set and
  * ad are all created paused with a start a month away, then deleted. Every
@@ -220,25 +267,7 @@ export async function goLiveTest(
     let campaignId: string | null = null;
     try {
       const hash = await provider.uploadImage(m.ad_account_id!, await solidPng(1080, [255, 106, 31]), "distrik-go-live-test.png");
-      const created = await provider.createCampaign({
-        adCampaignId: crypto.randomUUID(),
-        adAccountId: m.ad_account_id!,
-        pageId: m.page_id!,
-        whatsappDisplayNumber: m.whatsapp_display_number,
-        name: "Distrik go-live test (safe to delete)",
-        city: "Indore",
-        latitude: 22.7196,
-        longitude: 75.8577,
-        radiusKm: 10,
-        dailyBudgetPaise: 50_000,
-        startsOn: isoIn(30, now),
-        endsOn: isoIn(31, now),
-        headline: "Connection test",
-        body: "This paused ad tests the connection and is deleted straight away.",
-        imageHashes: [hash],
-        prefilledText: "Hi, please send me rates and offers.",
-        allPaused: true,
-      });
+      const created = await provider.createCampaign(testSpec(m, now, [hash]));
       campaignId = created.metaCampaignId;
       add("create", "Create a paused test ad", "pass", "Campaign, ad set, creative and ad were created, all paused");
     } catch (e) {

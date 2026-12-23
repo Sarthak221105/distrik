@@ -38,6 +38,11 @@ export function AdStatusBadge({ status, waiting = false, className }: { status: 
   );
 }
 
+/** Shown only on campaigns that ask Meta for likely buyers rather than chats. */
+export function BuyersBadge({ optimizeFor }: { optimizeFor: string | null | undefined }) {
+  return optimizeFor === "purchase" ? <Badge tone="info">Looks for buyers</Badge> : null;
+}
+
 export function ChangeStatusBadge({ status }: { status: string }) {
   const tone: BadgeTone = status === "pending" ? "warning" : status === "approved" ? "success" : "neutral";
   return <Badge tone={tone}>{t(`changeStatus.${status}`)}</Badge>;

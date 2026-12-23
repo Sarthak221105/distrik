@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CheckCircle2, Copy, Hourglass, Megaphone, PauseCircle, PlayCircle, Plus, Wallet, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, Hourglass, Megaphone, PauseCircle, PlayCircle, Plus, Target, Wallet, XCircle } from "lucide-react";
 import { EmptyState, ErrorState, LoadingSkeleton, PageHeader } from "@/components/domain/states";
 import { KpiCard } from "@/components/domain/kpi-card";
 import { ConfirmDialog } from "@/components/domain/confirm-dialog";
-import { AdPreview, AdStatusBadge, ChangeStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
+import { AdPreview, AdStatusBadge, BuyersBadge, ChangeStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
 import { AdSpendChart, type AdSpendPoint } from "@/components/manufacturer/charts";
 import { useTrackScreen } from "@/components/manufacturer/hooks";
 import { useViewer } from "@/components/providers";
@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Field, Input, Textarea } from "@/components/ui/input";
+import { Field, Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
@@ -67,6 +67,7 @@ export type AdRow = {
   review_note: string | null;
   waiting_since: string | null;
   questions: string[] | null;
+  optimize_for: string;
 };
 
 type ChangeRow = {
@@ -226,6 +227,8 @@ export function AdsClient({ focus }: { focus?: string }) {
         </>
       )}
 
+      {approver && <BuyerSuggestion projection={wallet.data} />}
+
       {pending.length > 0 && (
         <section className="grid gap-3" aria-labelledby="ads-pending">
           <h2 id="ads-pending" className="text-base font-semibold">
@@ -331,6 +334,82 @@ export function AdsClient({ focus }: { focus?: string }) {
 
 function sum(rows: AdRow[], key: keyof AdRow): number {
   return rows.reduce((s, r) => s + Number(r[key] ?? 0), 0);
+}
+
+type Suggestions = { eligible: boolean; purchases_30d?: number; early?: boolean; campaigns: { ad_campaign_id: string; name: string; daily_budget_paise: number }[] };
+
+/** Once enough WhatsApp orders have reached Meta, offers a second campaign that looks for buyers. A person decides. */
+function BuyerSuggestion({ projection }: { projection?: Projection }) {
+  const supabase = getSupabaseBrowser();
+  const [open, setOpen] = useState(false);
+  const [source, setSource] = useState("");
+  const [budget, setBudget] = useState("");
+  const [error, setError] = useState<string | undefined>();
+  const q = useQuery({
+    queryKey: qk.ads("purchase-suggestions"),
+    queryFn: async () => unwrap(await supabase.rpc("purchase_suggestions")) as unknown as Suggestions,
+  });
+  const start = useRpc(
+    async (v: { id: string; paise: number }) => unwrap(await supabase.rpc("start_purchase_campaign", { p_source: v.id, p_daily_budget_paise: v.paise })),
+    {
+      invalidate: [OVERVIEW, WALLET, qk.ads("purchase-suggestions")],
+      success: "Approved. The Distrik team will launch it on Meta.",
+      onSuccess: () => setOpen(false),
+    },
+  );
+  const campaigns = q.data?.campaigns ?? [];
+  if (!q.data?.eligible || campaigns.length === 0) return null;
+  const chosen = campaigns.find((c) => c.ad_campaign_id === source) ?? campaigns[0];
+  const paise = parseRupees(budget || String(chosen.daily_budget_paise / 100));
+  const needed = Math.ceil(((projection?.daily_budget_paise ?? 0) + (Number.isFinite(paise) ? paise : 0)) * 1.75);
+  const short = projection ? Math.max(0, needed - (projection.balance_paise - projection.threshold_paise)) : 0;
+  return (
+    <Card className="flex flex-wrap items-center justify-between gap-4 border-accent-bright/30 bg-gradient-to-br from-surface to-accent-soft/60 p-4">
+      <div className="grid min-w-0 flex-1 basis-72 gap-1">
+        <p className="flex items-center gap-2 font-semibold"><Target className="size-4 text-accent" aria-hidden /> Meta can now look for buyers, not just chats</p>
+        <p className="text-sm text-muted-foreground">
+          {q.data.early
+            ? "Distrik has opened this for you early. You can run a second ad that looks for people likely to order. Meta knows little about your buyers yet, so start small."
+            : `${q.data.purchases_30d} WhatsApp orders from your ads reached Meta in the last 30 days, so it can learn who buys from you. You can run a second ad that looks for people like them.`}
+        </p>
+      </div>
+      <Button variant="brand" onClick={() => setOpen(true)}>Set it up</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          title="Run an ad that looks for buyers"
+          description="It copies an ad you already run and starts beside it, so nothing you have now is disturbed. It may bring fewer chats, but more of them should order. Compare the two on cost per order."
+        >
+          <form
+            className="grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!Number.isFinite(paise) || paise < 10000) return setError("At least ₹100 a day");
+              setError(undefined);
+              start.mutate({ id: chosen.ad_campaign_id, paise });
+            }}
+          >
+            <Field label="Copy this ad" htmlFor="buyers-source">
+              <NativeSelect id="buyers-source" value={chosen.ad_campaign_id} onChange={(e) => setSource(e.target.value)}>
+                {campaigns.map((c) => <option key={c.ad_campaign_id} value={c.ad_campaign_id}>{c.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label="Daily budget (₹)" htmlFor="buyers-budget" error={error} hint="On top of what you spend now. To keep the total the same, lower the other ad's budget.">
+              <Input id="buyers-budget" inputMode="decimal" value={budget} placeholder={String(chosen.daily_budget_paise / 100)} onChange={(e) => setBudget(e.target.value)} aria-invalid={!!error} />
+            </Field>
+            {short > 0 && (
+              <p className="rounded-md bg-warning-soft p-3 text-sm text-warning" role="status">
+                Top up {formatINR(short, { whole: true })} first: the wallet must cover 1.75 days of all running budgets.
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Not now</Button>
+              <Button type="submit" loading={start.isPending} disabled={short > 0}>Approve</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
 }
 
 /** The month in one sentence: what was spent and what it brought. */
@@ -545,6 +624,7 @@ function CampaignCard({ row, creatives, canManage, canCreate, focused }: { row: 
         </div>
         <div className="flex flex-wrap justify-end gap-1">
           <AdStatusBadge status={row.status} waiting={Boolean(row.waiting_since)} />
+          <BuyersBadge optimizeFor={row.optimize_for} />
           {row.status !== "rejected_by_meta" && <MetaReviewBadge status={row.meta_review_status} />}
         </div>
       </div>

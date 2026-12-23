@@ -5,6 +5,14 @@
 
 import { config, env } from "../env.ts";
 
+/**
+ * How a purchase campaign's ad set asks for buyers. Meta's pages disagree, so
+ * both documented forms are tried in validate-only mode and the accepted one
+ * is stored (see purchaseGoal in meta.ts).
+ */
+export const PURCHASE_VARIANTS = ["offsite", "messaging"] as const;
+export type PurchaseVariant = (typeof PURCHASE_VARIANTS)[number];
+
 export interface AdCampaignSpec {
   adCampaignId: string;
   adAccountId: string;
@@ -27,6 +35,8 @@ export interface AdCampaignSpec {
   questions?: string[];
   /** From the template's targeting. */
   ageMin?: number;
+  /** Set for a purchase campaign: find people likely to order, not just to chat. */
+  purchase?: { datasetId: string; variant: PurchaseVariant };
   /** Go-live test: the ad set and ads are created paused too, so nothing can ever deliver. */
   allPaused?: boolean;
 }
@@ -109,6 +119,8 @@ export interface AdsProvider {
   /** With whatsappNumber (display form), also checks the Page is linked to that number. */
   health(adAccountId: string, pageId: string | null, whatsappNumber?: string | null): Promise<HealthReport>;
   deleteCampaign(metaCampaignId: string): Promise<void>;
+  /** Asks Meta which purchase form it accepts for this ad set. Creates no ad and spends nothing. */
+  checkPurchase(spec: Omit<AdCampaignSpec, "purchase">, datasetId: string): Promise<{ variant: PurchaseVariant | null; detail: string }>;
   /** testEventCode is for the go-live test only; real events never carry one. */
   sendConversion(
     datasetId: string,
@@ -160,7 +172,7 @@ export class SandboxAds implements AdsProvider {
     return Promise.resolve(`sbx-img-${unit(filename).toString(36).slice(2, 10)}`);
   }
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
-    this.calls.push({ op: "createCampaign", args: [spec.adCampaignId] });
+    this.calls.push({ op: "createCampaign", args: [spec.adCampaignId, spec.purchase ?? null] });
     const short = spec.adCampaignId.replace(/-/g, "").slice(0, 10);
     // One ad per image, like Meta; two when the template has none (an A/B pair).
     const labels = (spec.imageHashes.length ? spec.imageHashes : ["", ""]).map((_, i) => `Creative ${String.fromCharCode(65 + i)}`);
@@ -245,6 +257,11 @@ export class SandboxAds implements AdsProvider {
   deleteCampaign(metaCampaignId: string): Promise<void> {
     this.calls.push({ op: "deleteCampaign", args: [metaCampaignId] });
     return Promise.resolve();
+  }
+
+  checkPurchase(spec: Omit<AdCampaignSpec, "purchase">, datasetId: string): Promise<{ variant: PurchaseVariant | null; detail: string }> {
+    this.calls.push({ op: "checkPurchase", args: [spec.adAccountId, datasetId] });
+    return Promise.resolve({ variant: "offsite", detail: "Sandbox: Meta was not asked" });
   }
 
   health(_adAccountId: string, pageId: string | null, _whatsappNumber?: string | null): Promise<HealthReport> {
