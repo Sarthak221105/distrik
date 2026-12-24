@@ -2,6 +2,7 @@
 //
 //   { op: "publish", manufacturer_id }  public photo copies, then the PDF, then Meta
 //   { op: "sync", manufacturer_id }     Meta only: nightly, after switching on or off, and while items are in review
+//   { op: "remove_photo", path }        a public copy that is no longer wanted
 //
 // One photo per message keeps a run inside a function's CPU limit; the rest
 // follow at once. A published PDF or photo is replaced, never edited.
@@ -24,7 +25,7 @@ const PDF_DESIGN = 1;
 /** Minutes between looks while Meta is still reviewing; after that the nightly run takes over. */
 const RECHECK = [5, 15, 60, 180];
 
-interface Job { op?: string; manufacturer_id?: string; look?: number }
+interface Job { op?: string; manufacturer_id?: string; path?: string; look?: number }
 
 const asset = (name: string) => Deno.readFile(new URL(`../creative-worker/assets/${name}`, import.meta.url));
 const queue = (ctx: JobContext, msg: Job, delay = 0) => rpc(ctx.svc, "queue_send", { p_queue: "catalogue_jobs", p_msg: msg, p_delay: delay });
@@ -49,7 +50,13 @@ async function photo(job: { product_id: string; source: string }, ctx: JobContex
 
 async function pdf(l: Loaded, ctx: JobContext) {
   const s = l.settings, link = productLink(config.appUrl(), s.slug);
-  if (!l.products.length) return;
+  if (!l.products.length) {
+    // An old PDF would go on selling what is gone.
+    if (!s.pdf_path) return;
+    const old = await rpc<string | null>(ctx.svc, "catalogue_pdf_done", { p_manufacturer: s.manufacturer_id, p_path: null, p_hash: null, p_products: 0, p_error: null });
+    if (old) await ctx.svc.storage.from("catalogues").remove([old]);
+    return;
+  }
   const hash = await hashOf([PDF_DESIGN, l.maker.name, l.maker.city, l.maker.whatsapp, link, l.products]);
   if (hash === s.pdf_hash) return;
   try {
@@ -107,6 +114,11 @@ serveWorker<Job>({
   maxAttempts: MAX_ATTEMPTS,
   budgetMs: 60_000,
   async handle(job, ctx) {
+    if (job?.op === "remove_photo" && job.path) {
+      const { error } = await ctx.svc.storage.from("catalogue-public").remove([job.path]);
+      if (error) throw new Error(`Could not remove the photo: ${error.message}`);
+      return;
+    }
     if (!job?.manufacturer_id) throw new PermanentError("job has no manufacturer_id");
     const load = () => rpc<Loaded | null>(ctx.svc, "catalogue_load", { p_manufacturer: job.manufacturer_id });
     let l = await load();

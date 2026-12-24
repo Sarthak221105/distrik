@@ -98,9 +98,19 @@ export function expandAllowed(prices: Iterable<number>, qtys: Iterable<number> =
   return out;
 }
 
-export function validatePrices(text: string, allowedPaise: Iterable<number>): ValidationResult {
+/** A pack called "Chips ₹5" or "Namkeen Rs 10 Pouch" names its MRP, not a price we offer. */
+function withoutNames(text: string, names: Iterable<string>): string {
+  const priced = [...new Set(names)].filter((n) => {
+    const amounts = extractRupeeAmounts(n);
+    return amounts.length > 0 && amounts.reduce((s, a) => s.replace(a.raw, ""), normalizeDigits(n)).replace(/[^\p{L}]/gu, "").length >= 3;
+  }).sort((a, b) => b.length - a.length);
+  // A dot in its place, so what stands on either side is not read as one phrase.
+  return priced.reduce((s, n) => s.replaceAll(n, " · "), text);
+}
+
+export function validatePrices(text: string, allowedPaise: Iterable<number>, productNames: Iterable<string> = []): ValidationResult {
   const allowed = [...allowedPaise];
-  const amounts = extractRupeeAmounts(text);
+  const amounts = extractRupeeAmounts(withoutNames(text, productNames));
   const violations = amounts.filter((a) => !allowed.some((p) => Math.abs(p - a.paise) <= 1));
   return { ok: violations.length === 0, amounts, violations };
 }

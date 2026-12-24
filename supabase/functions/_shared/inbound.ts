@@ -151,14 +151,14 @@ export async function processInboundMessage(
       p_sent_at: msg.sentAt,
       p_profile_name: msg.profileName,
       p_referral: msg.referral ?? null,
-    };
-    const result = msg.extra ? await rpc<Record<string, unknown>>(svc, "ingest_inbound_rich", { ...common, p_extra: msg.extra }) : await rpc<Record<string, unknown>>(svc, "ingest_inbound_message", {
-      ...common,
       p_media_path: mediaPath,
       p_media_type: mediaPath ? msg.media?.type ?? null : null,
       p_media_mime: mediaPath ? mediaMime : null,
       p_media_filename: mediaPath ? mediaFilename : null,
-    });
+    };
+    const result = msg.extra
+      ? await rpc<Record<string, unknown>>(svc, "ingest_inbound_rich", { ...common, p_extra: msg.extra })
+      : await rpc<Record<string, unknown>>(svc, "ingest_inbound_message", common);
 
     const turnId = result?.turn_id as string | null | undefined;
     if (turnId) {

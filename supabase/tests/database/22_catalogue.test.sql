@@ -76,7 +76,14 @@ select is((select count(*) from jsonb_object_keys(public_catalogue(current_setti
 select pg_temp.as_owner();
 select set_catalogue_item(pg_temp.id('sko5l'), '{"hidden": true}') is null as ok;
 select is(jsonb_array_length(catalogue_overview() -> 'products'), 1, 'a hidden product is out');
+select pg_temp.as_service();
+select is((select photo_path from catalogue_items where product_id = pg_temp.id('sko5l')), null, 'and its public photo goes');
+select ok(not catalogue_load(pg_temp.id('mid')) -> 'photos' @> jsonb_build_array(jsonb_build_object('product_id', pg_temp.id('sko5l'))), 'without being copied again while hidden');
+select pg_temp.as_owner();
 select set_catalogue_item(pg_temp.id('sko5l'), '{"hidden": false, "in_stock": false}') is null as ok;
+select pg_temp.as_service();
+select catalogue_photo_done(pg_temp.id('sko5l'), pg_temp.id('mid') || '/products/b.jpg', 'five-again.jpg', null) is not null as ok;
+select pg_temp.as_owner();
 select is(pg_temp.item('sko5l') ->> 'in_stock', 'false', 'out of stock stays listed');
 select order_catalogue(array[pg_temp.id('sko5l'), pg_temp.id('sko1l')]) is null as ok;
 select is(catalogue_overview() #>> '{products,0,id}', pg_temp.id('sko5l')::text, 'the manufacturer decides the order');
@@ -138,6 +145,59 @@ select is((select jsonb_agg(jsonb_build_array(x -> 'sku', x -> 'qty', x -> 'unit
   where q.id = (select quotation_id from buyer_carts)), '[["SKO-1L", 15, 168000], ["SKO-5L", 20, 62000]]'::jsonb, 'at the trade price, with the minimum order applied');
 select is((quote_cart(pg_temp.id('cart'), true) ->> 'reason'), 'quoted', 'the same cart is never quoted twice');
 
+-- The owner decides first: asked once, the chat goes on, quoted when they say yes
+create or replace function pg_temp.new_cart(p_ref text, p_items jsonb) returns uuid language sql as $$
+  select (ingest_inbound_rich(jsonb_build_object('kind', 'order', 'items', p_items), (select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')),
+    '919811122233', p_ref, 'Near the station', now(), 'Cart Buyer') ->> 'cart_id')::uuid
+$$;
+insert into k select 'cart2', pg_temp.new_cart('wamid.cart2', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 20), jsonb_build_object('id', pg_temp.id('sko5l'), 'qty', 30)));
+-- An older price request for the first product is still open
+insert into negotiations (manufacturer_id, prospect_id, conversation_id, product_id, qty, created_at)
+select manufacturer_id, prospect_id, conversation_id, pg_temp.id('sko1l'), 500, now() - interval '1 day' from buyer_carts where id = pg_temp.id('cart2');
+insert into k select 'neg', id from negotiations where qty = 500;
+insert into k select 'ap2', request_cart_approval(pg_temp.id('cart2'), false);
+select is(request_cart_approval(pg_temp.id('cart2'), false), pg_temp.id('ap2'), 'the owner is asked once');
+select is((select status from buyer_carts where id = pg_temp.id('cart2')), 'pending', 'and the cart waits by itself');
+update conversations set ai_paused = true where id = (select conversation_id from buyer_carts where id = pg_temp.id('cart2'));
+select pg_temp.as_owner();
+select is(decide_approval(pg_temp.id('ap2'), 'approve') ->> 'ok', 'true', 'the owner agrees');
+select pg_temp.as_service();
+select is((select status from buyer_carts where id = pg_temp.id('cart2')), 'quoted', 'quoted at once, though a person has taken over the chat');
+select is((select jsonb_array_length(lines) from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), 2, 'with both lines');
+select isnt((select negotiation_id from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), pg_temp.id('neg'), 'the older price request is left alone');
+update negotiations set status = 'agreed', agreed_price_paise = 168000 where id = pg_temp.id('neg');
+select create_quotation(pg_temp.id('neg')) is not null as ok;
+select isnt((select status::text from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), 'superseded', 'and agreeing to that one does not replace the cart''s quotation');
+select is((select count(*) from quotations q join buyer_carts c on c.quotation_id = q.id where c.id = pg_temp.id('cart2')), 1::bigint, 'one quotation');
+
+insert into k select 'cart3', pg_temp.new_cart('wamid.cart3', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 20)));
+insert into k select 'ap3', request_cart_approval(pg_temp.id('cart3'), false);
+select pg_temp.as_owner();
+select decide_approval(pg_temp.id('ap3'), 'reject') is not null as ok;
+select pg_temp.as_service();
+select is((select status || coalesce(quotation_id::text, '') from buyer_carts where id = pg_temp.id('cart3')), 'handled', 'a no closes the cart');
+insert into k select 'cart4', pg_temp.new_cart('wamid.cart4', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 20)));
+insert into k select 'ap4', request_cart_approval(pg_temp.id('cart4'), false);
+insert into k select 'cart5', pg_temp.new_cart('wamid.cart5', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 25)));
+select is((select status::text from human_approvals where id = pg_temp.id('ap4')), 'expired', 'a newer cart withdraws the question about the older one');
+-- Quoted by hand
+insert into negotiations (manufacturer_id, prospect_id, conversation_id, product_id, qty, status, agreed_price_paise)
+select manufacturer_id, prospect_id, conversation_id, pg_temp.id('sko1l'), 25, 'agreed', 168000 from buyer_carts where id = pg_temp.id('cart5');
+select create_quotation((select id from negotiations where qty = 25 and conversation_id = (select conversation_id from buyer_carts where id = pg_temp.id('cart5')))) is not null as ok;
+select is(quote_cart(pg_temp.id('cart5')) ->> 'reason', 'quoted', 'a cart someone quoted by hand is not quoted again');
+insert into k select 'cart6', pg_temp.new_cart('wamid.cart6', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 20)));
+insert into k select 'ap6', request_cart_approval(pg_temp.id('cart6'), false);
+update human_approvals set expires_at = now() - interval '1 minute' where id = pg_temp.id('ap6');
+select process_approval_timers() >= 1 as ok;
+select is((select status from buyer_carts where id = pg_temp.id('cart6')), 'handled', 'no answer in time closes it too');
+insert into k select 'cart7', pg_temp.new_cart('wamid.cart7', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 20)));
+select close_cart(pg_temp.id('cart7')) is null as ok;
+select is((select status from buyer_carts where id = pg_temp.id('cart7')), 'handled', 'the buyer can drop a cart');
+select is((ingest_inbound_rich(jsonb_build_object('kind', 'about_product', 'id', pg_temp.id('sko1l')), (select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')),
+  '919811122233', 'wamid.po', null, now(), null, null, 'whatsapp-media/x/po.pdf', 'document', 'application/pdf', 'po.pdf') ->> 'duplicate'), 'false', 'a file with a product question');
+select is((select media_path || (interactive ->> 'kind') from messages where provider_message_id = 'wamid.po'), 'whatsapp-media/x/po.pdfabout_product', 'keeps the file and the product');
+update conversations set ai_paused = false where id = (select conversation_id from buyer_carts where id = pg_temp.id('cart2'));
+
 select ingest_inbound_rich(jsonb_build_object('kind', 'about_product', 'id', pg_temp.id('sko1l')), (select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')), '919811122233', 'wamid.ask1', 'Rate?') is not null as ok;
 select is((select interactive ->> 'name' from messages where provider_message_id = 'wamid.ask1'), (select name from products where id = pg_temp.id('sko1l')), 'a question from a product page keeps the product');
 
@@ -160,9 +220,23 @@ select throws_ok($$ select sysadmin_set_business('11111111-1111-4111-8111-111111
 select sysadmin_set_business(pg_temp.id('mid'), '123456789') is null as ok;
 select pg_temp.as_owner();
 select throws_ok($$ select sysadmin_set_business('11111111-1111-4111-8111-111111111111', '1234567') $$, 'P0001', 'forbidden', 'admins only');
+select pg_temp.as_service();
+delete from pgmq.q_catalogue_jobs;
+select pg_temp.as_owner();
 select approve_catalogue(false) is null as ok;
 select pg_temp.as_service();
 select is(public_catalogue(current_setting('app.slug')), null, 'withdrawn: the page is gone');
+select is((select state from catalogue_settings where manufacturer_id = pg_temp.id('mid')), 'waiting', 'no card or button from this moment');
+select cmp_ok((select count(*) from pgmq.q_catalogue_jobs where message ->> 'op' = 'remove_photo'), '>=', 2::bigint, 'the public photo copies are removed');
+select is((select count(*) from pgmq.q_catalogue_jobs where message ->> 'op' = 'publish'), 1::bigint, 'and the worker hides it on WhatsApp');
+select catalogue_synced(pg_temp.id('mid'), 'connected', null, true, 'cat-1', true, '[]') is null as ok;
+select is((select state from catalogue_settings where manufacturer_id = pg_temp.id('mid')), 'waiting', 'a worker that was busy does not bring it back');
+-- Test mode to the real service: nothing made up is kept
+select catalogue_synced(pg_temp.id('mid'), 'waiting', 'x', false, null, false, '[]') is null as ok;
+select is((select num_nonnulls(meta_catalogue_id, seller_sent_at) from catalogue_settings where manufacturer_id = pg_temp.id('mid')), 0, 'ids from test mode are forgotten');
+select is((select count(*) from catalogue_items where manufacturer_id = pg_temp.id('mid') and (pushed_hash is not null or meta_state <> 'none')), 0::bigint, 'and so is what was sent there');
+select erase_contact((select contact_id from conversations where id = (select conversation_id from buyer_carts where id = pg_temp.id('cart2'))), 'Request 12345') is not null as ok;
+select is((select count(*) from buyer_carts where note is not null), 0::bigint, 'erasing a buyer clears their notes in carts');
 delete from manufacturers where id = (select manufacturer_id from products where id = pg_temp.id('other'));
 select pass('a company can be removed with its catalogue');
 select * from finish();

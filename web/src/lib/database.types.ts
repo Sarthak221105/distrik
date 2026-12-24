@@ -990,6 +990,7 @@ export type Database = {
       }
       buyer_carts: {
         Row: {
+          approval_id: string | null
           conversation_id: string
           created_at: string
           id: string
@@ -1003,6 +1004,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          approval_id?: string | null
           conversation_id: string
           created_at?: string
           id?: string
@@ -1016,6 +1018,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          approval_id?: string | null
           conversation_id?: string
           created_at?: string
           id?: string
@@ -1029,6 +1032,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "buyer_carts_approval_id_fkey"
+            columns: ["approval_id"]
+            isOneToOne: false
+            referencedRelation: "human_approvals"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "buyer_carts_conversation_id_fkey"
             columns: ["conversation_id"]
@@ -5397,6 +5407,11 @@ export type Database = {
         }
         Returns: string
       }
+      catalogue_category: { Args: { p_category: string }; Returns: string }
+      catalogue_drop_photos: {
+        Args: { p_manufacturer: string; p_product?: string }
+        Returns: undefined
+      }
       catalogue_ensure: { Args: { p_manufacturer: string }; Returns: undefined }
       catalogue_load: { Args: { p_manufacturer: string }; Returns: Json }
       catalogue_overview: { Args: never; Returns: Json }
@@ -5461,6 +5476,7 @@ export type Database = {
         }
       }
       claim_outbound_message: { Args: { p_message: string }; Returns: Json }
+      close_cart: { Args: { p_cart: string }; Returns: undefined }
       complete_rep_task: { Args: { p_task: string }; Returns: undefined }
       complete_tenant_activation: {
         Args: { p_actor?: string; p_application: string; p_owner_user: string }
@@ -5766,6 +5782,10 @@ export type Database = {
           p_body: string
           p_extra: Json
           p_from: string
+          p_media_filename?: string
+          p_media_mime?: string
+          p_media_path?: string
+          p_media_type?: string
           p_phone_number_id: string
           p_profile_name?: string
           p_provider_message_id: string
@@ -6077,6 +6097,10 @@ export type Database = {
           p_requested_paise?: number
           p_summary: string
         }
+        Returns: string
+      }
+      request_cart_approval: {
+        Args: { p_accept_changes: boolean; p_cart: string; p_turn?: string }
         Returns: string
       }
       request_creatives: {

@@ -162,6 +162,10 @@ update products set image_paths = (select array[m || '/products/a.jpg'] from mid
 delete from pgmq.q_creatives;
 select creative_enhanced(v, jsonb_build_object('source_path', m || '/products/a.jpg', 'path', m || '/products/enhanced/f.png', 'method', 'framed'), 0) is null as framed from k, mid where key = 'p3';
 update products set enhanced = enhanced || '{"state": "declined"}' where id = (select v from k where key = 'p3');
+savepoint asked;
+update products set enhanced = enhanced || '{"asked": true, "asked_by": "bria"}' where enhanced ->> 'method' = 'framed';
+select is(retry_framed_photos('bria'), 0, 'a photo this service already tried is not paid for again');
+rollback to asked;
 select is(retry_framed_photos('bria'), 1, 'only framed photos get another try once a service is connected');
 select is(retry_framed_photos('bria'), 0, 'and only once: a service that comes and goes pays for nothing twice');
 select is((select message ->> 'product_id' from pgmq.q_creatives), (select v::text from k where key = 'p3'), 'and it is queued');

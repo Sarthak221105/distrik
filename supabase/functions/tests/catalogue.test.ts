@@ -90,12 +90,27 @@ Deno.test("sync: only what changed is sent, and only our own leftovers are remov
   assertEquals(again.calls.some((c) => c.path === "CAT/items_batch" || c.path.endsWith("compliance_info")), false, "nothing changed, nothing sent");
   const gone = await syncCatalogue(loaded({ meta_catalogue_id: "CAT", seller_sent_at: "x" }, { pushed: { ...known, [ID(5)]: { hash: "h", state: "approved" } } }), again.api, AT);
   assertEquals(gone.items.at(-1), { id: ID(5), hash: null, state: "none", reason: null });
+  // A change Meta refuses: the old version stays there, so ours is remembered as refused and sent again.
+  const held = () => ({ data: [{ retailer_id: ID(1) }, { retailer_id: ID(2) }] });
+  const picky = graph({
+    "GET WABA/product_catalogs": () => ({ data: [{ id: "CAT" }] }), "GET CAT/products": held,
+    "POST CAT/items_batch": () => ({ validation_status: [{ retailer_id: ID(1), errors: [{ message: "Bad image" }] }] }),
+  });
+  const now = { meta_catalogue_id: "CAT", seller_sent_at: "x" };
+  const no = await syncCatalogue(loaded(now, { pushed: { ...known, [ID(1)]: { hash: "older", state: "approved" } } }), picky.api, AT);
+  assertEquals(no.items[0], { id: ID(1), hash: null, state: "rejected", reason: "Bad image" });
+  picky.calls.length = 0;
+  await syncCatalogue(loaded(now, { pushed: { ...known, [ID(1)]: { hash: null, state: "rejected" } } }), picky.api, AT);
+  assertEquals((picky.calls.find((c) => c.path === "CAT/items_batch")!.body.requests as unknown[]).length, 1, "sent again next time");
 });
 
 Deno.test("sync: every way it can wait or stop says so and pretends nothing", async () => {
   const none = graph({});
   assertStringIncludes((await syncCatalogue(loaded({}, { assets: null }), none.api, AT)).reason!, "WhatsApp Business Account, Meta business");
   assertEquals((await syncCatalogue(loaded({ approved_at: null }), none.api, AT)).state, "waiting");
+  const down1 = graph({});
+  assertEquals((await syncCatalogue(loaded({ approved_at: null, meta_catalogue_id: "CAT" }), down1.api, AT)).state, "waiting");
+  assertEquals(down1.calls.map((c) => c.query.get("is_catalog_visible")), ["false"], "taken down: hidden on WhatsApp too");
   assertEquals((await syncCatalogue(loaded({ seller: null }), none.api, AT)).state, "waiting");
   assertEquals(none.calls.length, 0);
   const other = graph({ "GET WABA/product_catalogs": () => ({ data: [{ id: "THEIRS" }] }) });
@@ -134,6 +149,11 @@ Deno.test("a cart is read without its prices, and product names never become the
   assertEquals([m.type, m.body, m.extra], ["order", null, { kind: "order", items: [{ id: "send me rates and offers", qty: 3 }, { id: ID(2), qty: 2 }] }]);
   assertEquals(parseMetaInbound(buildMetaInboundPayload({ ...base, text: "Jaldi bhejo", order: { catalogueId: "C", items: [{ id: ID(1), qty: 1 }] } }))[0].body, "Jaldi bhejo");
   assertEquals(parseMetaInbound(buildMetaInboundPayload({ ...base, order: { catalogueId: "C", items: [] } }))[0].extra, null);
+  const payload = buildMetaInboundPayload({ ...base, text: "Rate?", aboutProduct: { catalogueId: "C", id: ID(1) } }) as { entry: { changes: { value: { messages: Record<string, unknown>[] } }[] }[] };
+  const raw = payload.entry[0].changes[0].value.messages[0];
+  Object.assign(raw, { type: "document", document: { id: "MEDIA", mime_type: "application/pdf", filename: "po.pdf" } });
+  const po = parseMetaInbound(payload)[0];
+  assertEquals([po.media?.id, po.extra?.kind], ["MEDIA", "about_product"], "a file sent with a product question keeps both");
   const ask = parseMetaInbound(buildMetaInboundPayload({ ...base, text: "Rate?", aboutProduct: { catalogueId: "C", id: ID(1) } }))[0];
   assertEquals([ask.body, ask.extra], ["Rate?", { kind: "about_product", id: ID(1) }]);
   assertEquals(parseMetaInbound(buildMetaInboundPayload({ ...base, text: "Hi" }))[0].extra, null);
@@ -156,13 +176,13 @@ Deno.test("ad greeting: the catalogue button sits beside the message with the op
 });
 
 Deno.test("ad greeting: Meta refusing the button never blocks the launch, and another fault is not blamed on it", async () => {
-  const run = (refuse: (body: string) => boolean) => {
+  const run = (refuse: (body: string) => boolean, code = 100) => {
     const bodies: string[] = [];
     const f = ((url: URL, init: RequestInit) => {
       const body = String(init.body ?? "");
       if (url.pathname.endsWith("/adcreatives")) {
         bodies.push(body);
-        if (refuse(body)) return Promise.resolve(new Response(JSON.stringify({ error: { code: 100, message: "Unsupported field" } }), { status: 400 }));
+        if (refuse(body)) return Promise.resolve(new Response(JSON.stringify({ error: { code, message: "Unsupported field" } }), { status: 400 }));
       }
       return Promise.resolve(new Response(JSON.stringify({ id: `x${bodies.length}`, success: true })));
     }) as unknown as typeof fetch;
@@ -174,6 +194,7 @@ Deno.test("ad greeting: Meta refusing the button never blocks the launch, and an
   assertEquals(picky.bodies.map((b) => b.includes("automated_greeting")), [true, false, false]);
   assertEquals((await run(() => false).made).noButton, undefined);
   await assertRejects(() => run(() => true).made, Error, "Unsupported field");
+  for (const code of [2, 10, 200]) assertEquals((await run((b) => b.includes("automated_greeting"), code).made).ads.length, 2, `code ${code} for the button alone`);
 });
 
 Deno.test("PDF: every product, Hindi names, and a photo that is missing does not stop it", async () => {
@@ -203,7 +224,7 @@ const says = (body: string, interactive: unknown = null) => ({ trigger: { id: "m
 const line = { product: "Mustard Oil 1 L", unit: "carton of 12", quoted_qty: 15 };
 
 Deno.test("agent without AI: a cart is quoted, a short one is asked about, a yes quotes it", async () => {
-  const cart = (status: "new" | "asked") => ({ cart: { id: "c", status, lines: [] } });
+  const cart = (status: "new" | "asked" | "pending") => ({ cart: { id: "c", status, updated_at: "2026-12-24T10:00:00Z", lines: [] } });
   const a = agent({ ...cart("new") }, { quote_cart: { quoted: true, lines: [line, { ...line, product: "Old Soap", problem: "unavailable" }] } });
   const said = await a.reply();
   assertEquals(a.calls, [["quote_cart", { accept_minimums: false }]]);
@@ -217,6 +238,17 @@ Deno.test("agent without AI: a cart is quoted, a short one is asked about, a yes
   const d = agent({ ...cart("asked"), ...says("thanks") }, {});
   await d.reply();
   assertEquals(d.calls.some(([n]) => n === "quote_cart"), false, "only a yes counts as a yes");
+  for (const no of ["No", "ok but not the mustard oil", "haan lekin itna zyada nahi chahiye", "nahi"]) {
+    const x = agent({ ...cart("asked"), ...says(no) }, { get_product_facts: { list_price: "₹1,680" } });
+    await x.reply();
+    assertEquals(x.calls[0], ["quote_cart", { cancel: true }], no);
+  }
+  const out = (at: string) => ({ direction: "outbound", body: "x", created_at: at }) as unknown as TurnContext["messages"][number];
+  const later = agent({ ...cart("asked"), ...says("ok"), messages: [out("2026-12-24T10:00:05Z"), out("2026-12-24T12:00:00Z")] }, {});
+  await later.reply();
+  assertEquals(later.calls.some(([n]) => n === "quote_cart"), false, "an ok to something said later is not about the cart");
+  const waiting = agent({ ...cart("pending"), ...says("What is the rate of mustard oil?") }, { get_product_facts: { list_price: "₹1,680" } });
+  assertStringIncludes(await waiting.reply(), "₹1,680", "a cart with the owner does not hold up the chat");
 });
 
 Deno.test("agent without AI: cards when connected, the PDF when asked for or not connected, the asked product priced", async () => {

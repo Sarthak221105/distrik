@@ -437,11 +437,18 @@ export class MetaMarketingApi implements AdsProvider {
         try {
           return await make();
         } catch (e) {
-          if (!words.catalogueButton || !(e instanceof AdsProviderError) || e.retryable || isConnectionError(e)) throw e;
+          // Whatever the code: Meta also answers "no permission" or "try later" for a feature an account does not have.
+          if (!words.catalogueButton || !(e instanceof AdsProviderError) || ["token_missing", "token_invalid"].includes(e.code)) throw e;
+          const before = words;
           words = { ...words, catalogueButton: false };
-          const made = await make(); // if this fails too, the button was not the reason
-          noButton = (e as Error).message;
-          return made;
+          try {
+            const made = await make();
+            noButton = e.message;
+            return made;
+          } catch (again) {
+            words = before; // the button was not the reason
+            throw again;
+          }
         }
       };
       for (const [i, hash] of spec.imageHashes.slice(0, 4).entries()) {

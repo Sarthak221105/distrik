@@ -10,7 +10,7 @@ import { describeError, runClaudeAgent, type Validation } from "../_shared/agent
 import { loadTurnContext, pendingInboundText, type Turn, type TurnContext } from "../_shared/agent/context.ts";
 import { cartReply, fallbackEvent, fallbackInbound } from "../_shared/agent/fallback_agent.ts";
 import { detectIntents, detectLanguage, forcedEscalationReason, type Lang } from "../_shared/agent/intents.ts";
-import { holdingMessage } from "../_shared/agent/phrases.ts";
+import { holdingMessage, phrase } from "../_shared/agent/phrases.ts";
 import { pickTemplate, renderTemplate } from "../_shared/agent/templates.ts";
 import { ToolExecutor } from "../_shared/agent/tools.ts";
 import type { SupabaseClient } from "../_shared/deps.ts";
@@ -156,7 +156,7 @@ async function runTurn(jc: JobContext, turn: Turn) {
 
   const validate = (text: string): Validation => {
     const allowedSet = expandAllowed(exec.allowedPrices, exec.qtys);
-    const r = validatePrices(text, allowedSet);
+    const r = validatePrices(text, allowedSet, [...ctx.products.map((p) => p.name), ...(ctx.cart?.lines ?? []).map((l) => l.name), ...exec.cartNames]);
     return {
       ok: r.ok,
       violations: r.violations.map((v) => v.raw),
@@ -167,6 +167,18 @@ async function runTurn(jc: JobContext, turn: Turn) {
     log.warn("validator_block", { attempt, violations: v.violations.length });
     await exec.logAction("validator_block", { draft, attempt }, { violations: v.violations, allowed: v.allowed }, "price_validator", "blocked");
   };
+
+  // A decision about a cart: the database has already quoted or closed it, even if nobody may write now.
+  let cart: { id: string; accept: boolean } | null = null;
+  if (["approval_decided", "approval_expired"].includes(turn.reason) && turn.context?.approval_id) {
+    const { data } = await svc.from("human_approvals").select("context").eq("id", String(turn.context.approval_id)).maybeSingle();
+    const asked = (data as { context?: { cart_id?: string; accept_minimums?: boolean } } | null)?.context;
+    if (asked?.cart_id) {
+      cart = { id: asked.cart_id, accept: asked.accept_minimums === true };
+      const { data: c } = await svc.from("buyer_carts").select("quotation_id").eq("id", cart.id).maybeSingle();
+      turn.context.quotation_id ??= (c as { quotation_id: string | null } | null)?.quotation_id ?? null;
+    }
+  }
 
   let reply: string | null = null;
   let template: { id: string; params: string[] } | null = null;
@@ -221,14 +233,10 @@ async function runTurn(jc: JobContext, turn: Turn) {
       if (p && ctx.cards.some((x) => x.id === p.id)) await exec.run("send_products", { product_skus: [p.sku] });
     }
 
-    // The owner approved a cart's quotation: issue it, then say so.
-    if (!reply && turn.reason === "approval_decided" && turn.context?.decision === "approve") {
-      const { data } = await svc.from("human_approvals").select("context").eq("id", String(turn.context.approval_id)).maybeSingle();
-      const asked = (data as { context?: { cart_id?: string; accept_minimums?: boolean } } | null)?.context;
-      if (asked?.cart_id) {
-        reply = await cartReply(exec, lang, asked.accept_minimums === true, asked.cart_id, true);
-        path = "fallback";
-      }
+    // The owner decided about a cart: say so.
+    if (!reply && cart) {
+      reply = turn.context?.decision === "approve" ? await cartReply(exec, lang, cart.accept, cart.id, true) : phrase(lang, "approval_other_rejected");
+      path = "fallback";
     }
 
     if (!reply && useClaude) {

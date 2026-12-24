@@ -156,11 +156,10 @@ export async function syncCatalogue(l: Loaded, api: CatalogueApi, at: { app: str
   const done = (state: SyncResult["state"], reason: string | null, items: SyncItem[] = []): SyncResult => ({ state, reason, catalogueId, sellerSent, items });
 
   const phone = l.maker.phone_number_id, business = l.assets?.business_id ?? (sandbox ? "sandbox" : null), waba = l.assets?.waba_id ?? (sandbox ? "sandbox" : null);
-  if (!s.wanted) {
+  if (!s.wanted || !s.approved_at) {
     if (catalogueId && phone) await api.show(phone, false);
-    return done("off", null);
+    return s.wanted ? done("waiting", "Waiting for you to approve the catalogue") : done("off", null);
   }
-  if (!s.approved_at) return done("waiting", "Waiting for you to approve the catalogue");
   const missing = [!phone && "WhatsApp number", !waba && "WhatsApp Business Account", !business && "Meta business"].filter(Boolean);
   if (missing.length) return done("waiting", `Not connected yet: ${missing.join(", ")}. Distrik sets this up.`);
   if (!s.seller) return done("waiting", "Your business details are needed first");
@@ -193,9 +192,10 @@ export async function syncCatalogue(l: Loaded, api: CatalogueApi, at: { app: str
     }
     await api.show(phone!, true);
     return done("connected", null, [
+      // A refused change has no hash: Meta still holds the old version, so it is sent again next time.
       ...wanted.map((w): SyncItem => {
         const m = held.get(w.id) ?? { state: "in_review" as const, reason: null };
-        return bad.has(w.id) ? { id: w.id, hash: w.hash, state: "rejected", reason: bad.get(w.id)! } : { id: w.id, hash: w.hash, ...m };
+        return bad.has(w.id) ? { id: w.id, hash: null, state: "rejected", reason: bad.get(w.id)! } : { id: w.id, hash: w.hash, ...m };
       }),
       ...Object.keys(l.pushed).filter((id) => !ids.has(id)).map((id): SyncItem => ({ id, hash: null, state: "none", reason: null })),
     ]);

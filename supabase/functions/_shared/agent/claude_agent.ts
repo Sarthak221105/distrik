@@ -65,7 +65,7 @@ export function operationalContext(ctx: TurnContext, lang: Lang): string {
       ? `WhatsApp catalogue: connected, ${ctx.cards.length} products can be shown as cards with send_products (SKUs ${ctx.cards.slice(0, 40).map((c) => c.sku).join(", ")}).`
       : "WhatsApp catalogue: not connected; send_products sends the PDF.",
     ctx.cart
-      ? `Open cart (${ctx.cart.status === "asked" ? "you asked about the minimum order; quote when the buyer agrees" : "not answered yet; call quote_cart"}): ${ctx.cart.lines.map((l) => `${l.qty} x ${l.name}`).join(", ")}.`
+      ? `Open cart (${ctx.cart.status === "asked" ? "you asked about the minimum order; call quote_cart with accept_minimums only if they agree to all of it, with cancel if they don't" : ctx.cart.status === "pending" ? "the owner is checking it; the quotation goes out by itself when they agree. Answer whatever else the buyer asks and don't call quote_cart" : "not answered yet; call quote_cart"}): ${ctx.cart.lines.map((l) => `${l.qty} x ${l.name}`).join(", ")}.`
       : "Open cart: none.",
     `Open negotiations (amounts deliberately omitted; call propose_price for any price):\n${negs}`,
     `Recent approvals:\n${approvals}`,

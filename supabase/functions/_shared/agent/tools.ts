@@ -73,10 +73,13 @@ export const TOOL_DEFINITIONS = [
   {
     name: "quote_cart",
     description:
-      "Turn the buyer's open WhatsApp cart into one GST quotation at the trade price. A cart is a request, not an order. If a quantity is under the minimum order it is not quoted; the result says which, so ask the buyer, and call again with accept_minimums true only after they agree.",
+      "Turn the buyer's open WhatsApp cart into one GST quotation at the trade price. A cart is a request, not an order. If a quantity is under the minimum order it is not quoted; the result says which, so ask the buyer, and call again with accept_minimums true only after they agree to all of it. If they say no, or want something changed, call it with cancel true and ask for the new list.",
     input_schema: {
       type: "object",
-      properties: { accept_minimums: { type: "boolean", description: "The buyer agreed to raise the short lines to the minimum order" } },
+      properties: {
+        accept_minimums: { type: "boolean", description: "The buyer agreed to raise the short lines to the minimum order" },
+        cancel: { type: "boolean", description: "The buyer no longer wants this cart, or wants it changed" },
+      },
       additionalProperties: false,
     },
   },
@@ -178,6 +181,8 @@ export class ToolExecutor {
   /** Prices (paise) returned by pricing rules in this turn: the validator's allowed set. */
   readonly allowedPrices = new Set<number>();
   readonly qtys = new Set<number>();
+  /** Product names in the cart being quoted, some of which may carry a price ("Chips ₹5"). */
+  readonly cartNames = new Set<string>();
   escalation: { reason: string; source: string } | null = null;
   quotationId: string | null = null;
   approvalIds: string[] = [];
@@ -459,16 +464,19 @@ export class ToolExecutor {
       ...(l.price_paise ? { trade_price: formatRupees(l.price_paise) } : {}), ...(l.problem ? { problem: l.problem } : {}),
     });
     const accept = input.accept_minimums === true;
+    if (!approved && this.ctx.cart?.status === "pending") {
+      return { result: { ok: true, output: { quoted: false, approval_requested: true, message: "The team is still checking this cart; the quotation follows once they agree. Nothing more to do." } }, rule: "autonomy_policy:standard_quotation", outcome: "already_requested" };
+    }
+    if (input.cancel === true) {
+      await rpc(this.svc, "close_cart", { p_cart: cartId });
+      return { result: { ok: true, output: { quoted: false, reason: "cancelled", guidance: "Ask for a new cart, or the products and quantities they want." } }, rule: null, outcome: "cancelled" };
+    }
     if (!approved && this.policyTier("standard_quotation") !== "autonomous") {
       const lines = await rpc<Line[]>(this.svc, "cart_check", { p_cart: cartId });
-      if (accept || !lines.some((l) => l.problem === "below_moq")) {
-        const id = await rpc<string>(this.svc, "request_approval", {
-          p_conversation: this.ctx.conversation.id,
-          p_kind: "custom_quotation",
-          p_summary: `${this.ctx.prospect.name} sent a cart: ${lines.map((l) => `${l.trade_qty} ${l.unit ?? ""} ${l.name}`.replace(/\s+/g, " ")).join(", ")}`.slice(0, 300),
-          p_recommendation: "Issue the quotation at your trade prices",
-          p_context: { turn_id: this.ctx.turn.id, source: "ai", cart_id: cartId, accept_minimums: accept },
-        });
+      const short = lines.some((l) => l.problem === "below_moq");
+      // Nothing in it can be sold, or a question for the buyer first: no need to ask the owner yet.
+      if ((accept || !short) && (short || lines.some((l) => !l.problem))) {
+        const id = await rpc<string>(this.svc, "request_cart_approval", { p_cart: cartId, p_accept_changes: accept, p_turn: this.ctx.turn.id });
         this.approvalIds.push(id);
         return { result: { ok: true, output: { quoted: false, approval_requested: true, message: "Tell the buyer the team is checking and the quotation will follow." } }, rule: "autonomy_policy:standard_quotation", outcome: "approval_requested" };
       }
@@ -480,6 +488,12 @@ export class ToolExecutor {
     for (const l of lines) {
       this.remember(l.price_paise);
       this.qtys.add(l.trade_qty);
+      this.cartNames.add(l.name);
+    }
+    // Issued the moment the owner agreed: what is left is telling the buyer.
+    if (approved && r.reason === "quoted" && r.quotation_id) {
+      r.quoted = true;
+      delete r.reason;
     }
     if (r.quoted) this.quotationId = String(r.quotation_id);
     return {

@@ -37,7 +37,7 @@ type Out = Record<string, unknown>;
 
 /** "carton of 12" -> "carton" for natural phrasing. */
 function unitWord(unit: string | null | undefined): string {
-  return (unit ?? "unit").split(/s+ofs+/i)[0];
+  return (unit ?? "unit").split(/\s+of\s+/i)[0];
 }
 
 async function priceReply(exec: ToolExecutor, lang: Lang, product: Product, qty: number | null, requested: number | null): Promise<string> {
@@ -104,7 +104,17 @@ export async function cartReply(exec: ToolExecutor, lang: Lang, accept: boolean,
   }
   if (o.reason === "below_moq") return phrase(lang, "cart_minimum", { lines: list(lines.filter((l) => l.problem === "below_moq")) });
   if (o.reason === "quoted") return phrase(lang, "already_quoted");
+  if (o.reason === "cancelled") return phrase(lang, "cart_change");
   return phrase(lang, "cart_nothing");
+}
+
+/** "No", or a yes with something attached ("ok but not the oil"): neither is an agreement to the whole cart. */
+const NOT_THIS = /(?<![a-z])(no|nope|not|don'?t|nahi+n?|nai|mat|without|except|instead|only|sirf|but|lekin|magar|cancel|remove|hata(o|do| do)?|less|kam|zyada|jyada|change|badal\w*)(?![a-z])|नहीं|मत|लेकिन|सिर्फ|कम|ज़्यादा|ज्यादा|रद्द/i;
+
+/** Is the message an answer to our question about the minimum order? Not once we have said something else since. */
+function answersCart(ctx: TurnContext): boolean {
+  return ctx.cart?.status === "asked" &&
+    ctx.messages.filter((m) => m.direction === "outbound" && new Date(m.created_at) > new Date(ctx.cart!.updated_at)).length <= 1;
 }
 
 export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang: Lang): Promise<string> {
@@ -123,7 +133,13 @@ export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang
 
   // A cart is answered before anything else in the message.
   if (ctx.cart?.status === "new") return await cartReply(exec, lang, false);
-  if (ctx.cart?.status === "asked" && intents.confirm && !intents.requestedPriceRupees) return await cartReply(exec, lang, true);
+  if (answersCart(ctx)) {
+    if (NOT_THIS.test(text)) {
+      await exec.run("quote_cart", { cancel: true });
+      // More than a no: whatever they asked for instead is answered below.
+      if (!intents.productSku && !intents.priceAsk && !intents.catalogue) return phrase(lang, "cart_change");
+    } else if (intents.confirm && !intents.requestedPriceRupees && !intents.qty && !intents.productSku) return await cartReply(exec, lang, true);
+  }
 
   // Asked from a product's page: that is the product they mean.
   const about = ctx.trigger?.interactive?.kind === "about_product" ? productById(ctx, ctx.trigger.interactive.product_id) : null;

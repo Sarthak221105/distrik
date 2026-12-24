@@ -61,6 +61,11 @@ const P: Record<string, Record<Lang, string>> = {
     hinglish: "Cart ke liye dhanyavaad. Abhi in products ka quotation nahi de pa rahe; team check karke batayegi.",
     hi: "कार्ट के लिए धन्यवाद। अभी इन प्रोडक्ट का कोटेशन नहीं दे पा रहे; टीम देखकर बताएगी।",
   },
+  cart_change: {
+    en: "No problem, I have not made a quotation for it. Please send the cart again with your changes, or tell me the products and quantities you need.",
+    hinglish: "Koi baat nahi, iska quotation nahi banaya hai. Badlaav ke saath cart dobara bhej dijiye, ya products aur quantity bata dijiye.",
+    hi: "कोई बात नहीं, इसका कोटेशन नहीं बनाया है। बदलाव के साथ कार्ट दोबारा भेज दीजिए, या प्रोडक्ट और मात्रा बता दीजिए।",
+  },
   cart_pending: {
     en: "Thank you, I have your cart. Our team is checking it and your quotation will follow shortly.",
     hinglish: "Dhanyavaad, aapka cart mil gaya. Team check kar rahi hai, quotation jaldi aa jayega.",

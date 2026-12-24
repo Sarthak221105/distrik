@@ -91,7 +91,8 @@ export type Interactive =
   | { kind: "order"; cart_id: string; items: { name: string; unit: string | null; qty: number }[] }
   | { kind: "about_product"; product_id: string; name: string };
 
-export interface Cart { id: string; status: "new" | "asked"; lines: { name: string; unit: string | null; qty: number }[] }
+/** new: not answered. asked: we asked about the minimum order. pending: the owner is deciding. */
+export interface Cart { id: string; status: "new" | "asked" | "pending"; updated_at: string; lines: { name: string; unit: string | null; qty: number }[] }
 
 /** "edible_oil" as buyers read it: "Edible oil". */
 const heading = (c: string | null) => c && (c[0].toUpperCase() + c.slice(1)).replace(/_/g, " ");
@@ -189,7 +190,8 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
     svc.from("catalogue_settings").select("approved_at, use_own_pdf, pdf_path, state, wanted, meta_catalogue_id").eq("manufacturer_id", mid).maybeSingle(),
     svc.from("catalogue_items").select("product_id, position, products!inner(name, sku, category, status, in_stock)")
       .eq("manufacturer_id", mid).eq("hidden", false).eq("meta_state", "approved").eq("products.status", "active").eq("products.in_stock", true),
-    svc.from("buyer_carts").select("id, status, lines").eq("conversation_id", conv.id).in("status", ["new", "asked"])
+    svc.from("buyer_carts").select("id, status, updated_at, lines").eq("conversation_id", conv.id).in("status", ["new", "asked", "pending"])
+      .gte("updated_at", new Date(Date.now() - 7 * 86400_000).toISOString())
       .order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 

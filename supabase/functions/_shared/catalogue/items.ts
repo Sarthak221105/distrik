@@ -35,7 +35,7 @@ export interface Loaded {
   assets: { business_id: string | null; waba_id: string | null; token_ref: string | null } | null;
   products: PublicProduct[];
   /** What Meta was last given, by product id. */
-  pushed: Record<string, { hash: string; state: string }>;
+  pushed: Record<string, { hash: string | null; state: string }>;
   photos: { product_id: string; source: string }[];
 }
 

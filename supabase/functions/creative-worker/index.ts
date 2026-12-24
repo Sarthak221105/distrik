@@ -102,7 +102,7 @@ async function enhance(p: Product, paid: boolean, ctx: JobContext, spend: Spend)
   if (r.cutout) await store(ctx, "catalogues", `${base}-cut.png`, r.cutout);
   await rpc(ctx.svc, "creative_enhanced", {
     p_product: p.id,
-    p_result: { source_path: p.photo, path: `${base}.png`, cutout_path: r.cutout ? `${base}-cut.png` : null, method: r.method, provider: r.provider, asked: spend.asked },
+    p_result: { source_path: p.photo, path: `${base}.png`, cutout_path: r.cutout ? `${base}-cut.png` : null, method: r.method, provider: r.provider, asked: spend.asked, asked_by: spend.asked ? spend.provider?.name ?? null : null },
     p_cost_paise: 0,
   });
   ctx.log.info("photo_enhanced", { product_id: p.id, method: r.method, provider: r.provider });
