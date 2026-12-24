@@ -322,7 +322,7 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         throw e;
       }
       await provider.setCampaignActive(created.metaCampaignId, true);
-      const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: "activate", p_seen_updated_at: c.updated_at });
+      const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: "activate", p_seen_updated_at: c.updated_at, p_budget_paise: c.daily_budget_paise });
       log.info("ad_campaign_created", { provider: provider.name, ads: created.ads.length, outcome });
       return;
     }
@@ -343,7 +343,7 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
       await provider.setCampaignActive(c.meta_campaign_id, false);
     }
     const stuck = await syncAds(ctx, provider, loaded.ads);
-    const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: loaded.action, p_seen_updated_at: c.updated_at });
+    const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: loaded.action, p_seen_updated_at: c.updated_at, p_budget_paise: c.daily_budget_paise });
     if (stuck.length) await rpc(svc, "ad_op_failed", { p_ad_campaign: c.id, p_error: stuck.join(" "), p_final: true });
     log.info("ad_campaign_synced", { provider: provider.name, action: loaded.action, outcome });
   } catch (e) {

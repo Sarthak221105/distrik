@@ -223,6 +223,7 @@ export type Database = {
         Row: {
           approved_at: string | null
           approved_by: string | null
+          autopilot_left_on: string | null
           campaign_id: string
           category: string | null
           check_result: Json | null
@@ -242,6 +243,7 @@ export type Database = {
           manufacturer_id: string
           meta_adset_id: string | null
           meta_campaign_id: string | null
+          meta_daily_budget_paise: number | null
           meta_review_status: string | null
           meta_sync_error: string | null
           meta_sync_pending: boolean
@@ -268,6 +270,7 @@ export type Database = {
         Insert: {
           approved_at?: string | null
           approved_by?: string | null
+          autopilot_left_on?: string | null
           campaign_id: string
           category?: string | null
           check_result?: Json | null
@@ -287,6 +290,7 @@ export type Database = {
           manufacturer_id: string
           meta_adset_id?: string | null
           meta_campaign_id?: string | null
+          meta_daily_budget_paise?: number | null
           meta_review_status?: string | null
           meta_sync_error?: string | null
           meta_sync_pending?: boolean
@@ -313,6 +317,7 @@ export type Database = {
         Update: {
           approved_at?: string | null
           approved_by?: string | null
+          autopilot_left_on?: string | null
           campaign_id?: string
           category?: string | null
           check_result?: Json | null
@@ -332,6 +337,7 @@ export type Database = {
           manufacturer_id?: string
           meta_adset_id?: string | null
           meta_campaign_id?: string | null
+          meta_daily_budget_paise?: number | null
           meta_review_status?: string | null
           meta_sync_error?: string | null
           meta_sync_pending?: boolean
@@ -585,6 +591,8 @@ export type Database = {
           meta_ad_id: string
           meta_adset_id: string | null
           paused: boolean
+          review: string | null
+          review_changed_at: string | null
           sync_error: string | null
           sync_pending: boolean
         }
@@ -598,6 +606,8 @@ export type Database = {
           meta_ad_id: string
           meta_adset_id?: string | null
           paused?: boolean
+          review?: string | null
+          review_changed_at?: string | null
           sync_error?: string | null
           sync_pending?: boolean
         }
@@ -611,6 +621,8 @@ export type Database = {
           meta_ad_id?: string
           meta_adset_id?: string | null
           paused?: boolean
+          review?: string | null
+          review_changed_at?: string | null
           sync_error?: string | null
           sync_pending?: boolean
         }
@@ -5406,11 +5418,16 @@ export type Database = {
     }
     Functions: {
       accept_all_enhanced_photos: { Args: never; Returns: number }
+      ad_ads_reviewed: {
+        Args: { p_ad_campaign: string; p_ads: Json }
+        Returns: undefined
+      }
       ad_budget_changed_on: { Args: { p_ad_campaign: string }; Returns: string }
       ad_budget_guard: {
         Args: { p_extra_daily_paise: number; p_manufacturer: string }
         Returns: undefined
       }
+      ad_budget_waits: { Args: { p_ad_campaign: string }; Returns: boolean }
       ad_campaign_images: { Args: { p_id: string }; Returns: string[] }
       ad_campaign_product: {
         Args: {
@@ -5464,6 +5481,10 @@ export type Database = {
         }[]
       }
       ad_launch_issues: { Args: { p_ad_campaign: string }; Returns: Json }
+      ad_mapping_running: {
+        Args: { p_ad: Database["public"]["Tables"]["ad_mappings"]["Row"] }
+        Returns: boolean
+      }
       ad_min_price: { Args: { p_product: string }; Returns: number }
       ad_op_ads_synced: { Args: { p_ads: Json }; Returns: undefined }
       ad_op_created: {
@@ -5481,6 +5502,7 @@ export type Database = {
         Args: {
           p_ad_campaign: string
           p_applied: string
+          p_budget_paise?: number
           p_seen_updated_at: string
         }
         Returns: string
@@ -5660,6 +5682,7 @@ export type Database = {
         Returns: {
           approved_at: string | null
           approved_by: string | null
+          autopilot_left_on: string | null
           campaign_id: string
           category: string | null
           check_result: Json | null
@@ -5679,6 +5702,7 @@ export type Database = {
           manufacturer_id: string
           meta_adset_id: string | null
           meta_campaign_id: string | null
+          meta_daily_budget_paise: number | null
           meta_review_status: string | null
           meta_sync_error: string | null
           meta_sync_pending: boolean
@@ -5709,6 +5733,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      autopilot_cancel_open: {
+        Args: { p_manufacturer: string }
+        Returns: undefined
+      }
       autopilot_creative_fits: {
         Args: {
           p_campaign: Database["public"]["Tables"]["ad_campaigns"]["Row"]
@@ -5717,6 +5745,10 @@ export type Database = {
         Returns: boolean
       }
       autopilot_execute: { Args: { p_action: string }; Returns: undefined }
+      autopilot_hold: {
+        Args: { p_manufacturer: string; p_today: string }
+        Returns: number
+      }
       autopilot_hold_month: {
         Args: { p_manufacturer: string; p_today?: string }
         Returns: number
@@ -5725,7 +5757,7 @@ export type Database = {
         Args: { p_ad_campaign: string; p_from: string; p_to: string }
         Returns: {
           ad_id: string
-          orders: number
+          ordered: boolean
           prospect_id: string
           qualified: boolean
         }[]

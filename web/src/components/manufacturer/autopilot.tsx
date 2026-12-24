@@ -185,7 +185,9 @@ export function Autopilot() {
                   <ul className="grid gap-2">
                     {suggestions.map((a) => (
                       <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent/5 p-3">
-                        <p className="min-w-0 flex-1 basis-64 text-sm">{a.summary}</p>
+                        <p className="min-w-0 flex-1 basis-64 text-sm">
+                          {a.summary} <span className="text-xs text-muted-foreground">{formatDate(a.day, "d MMM")}</span>
+                        </p>
                         {approver && (
                           <div className="flex gap-2">
                             {a.kind.startsWith("suggest_") ? (

@@ -77,6 +77,7 @@ import {
   type NewAd,
   PURCHASE_VARIANTS,
   type PurchaseVariant,
+  type AdReview,
   type ReviewStatus,
   type TokenReport,
 } from "./provider.ts";
@@ -257,6 +258,15 @@ export function reviewOfAd(ad: { effective_status?: string; ad_review_feedback?:
   return s === "DISAPPROVED" ? { status: "rejected", reason }
     : s === "WITH_ISSUES" ? { status: "with_issues", reason }
     : s === "ACTIVE" || s === "PREAPPROVED" ? { status: "approved", reason: null } : { status: "in_review", reason };
+}
+
+/** Each ad's own review. One that is switched off, or paused above, says nothing about it and is left out. */
+export function adReviews(ads: { id?: string; effective_status?: string }[]): AdReview[] {
+  return ads.flatMap((a) => {
+    const { status } = reviewOfAd(a);
+    if (!a.id || (status === "in_review" && !["PENDING_REVIEW", "IN_PROCESS"].includes(a.effective_status ?? ""))) return [];
+    return [{ metaAdId: a.id, status }];
+  });
 }
 
 /** Meta's review of a campaign's ads, reduced to one status. */
@@ -626,9 +636,10 @@ export class MetaMarketingApi implements AdsProvider {
     return found;
   }
 
-  async review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
+  async review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null; ads: AdReview[] }> {
     const res = await this.call("GET", `${metaCampaignId}/ads`, { fields: "effective_status,ad_review_feedback", limit: "50" });
-    return reviewOf((res.data ?? []) as { effective_status?: string; ad_review_feedback?: { global?: Record<string, string> } }[]);
+    const ads = (res.data ?? []) as { id?: string; effective_status?: string; ad_review_feedback?: { global?: Record<string, string> } }[];
+    return { ...reviewOf(ads), ads: adReviews(ads) };
   }
 
   async account(adAccountId: string): Promise<AccountState> {

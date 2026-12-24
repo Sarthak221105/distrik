@@ -50,15 +50,18 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
       return;
     }
     const { data: assets, error } = await svc.from("meta_assets")
-      .select("token_ref, spend_cap_synced_at").eq("manufacturer_id", mid).maybeSingle();
+      .select("token_ref, spend_cap_synced_at, insights_synced_at").eq("manufacturer_id", mid).maybeSingle();
     if (error) throw new Error(error.message);
 
     try {
       const provider = await getAdsProvider(assets?.token_ref);
 
       // 1. Spend per campaign and day -> wallet
-      const days = lastDaysIst(Math.min(Math.max(Number(job.days) || 2, 1), 28));
-      const nightly = days.length >= 28;
+      const asked = Math.min(Math.max(Number(job.days) || 2, 1), 28);
+      const nightly = asked >= 28;
+      // After an outage every missed day is read, or the month's spend would look smaller than it is.
+      const missed = assets?.insights_synced_at ? Math.ceil((Date.now() - Date.parse(assets.insights_synced_at)) / 86400_000) + 1 : 0;
+      const days = lastDaysIst(Math.min(Math.max(asked, missed), 35));
       const byMeta = new Map(t.campaigns.map((c) => [c.meta_campaign_id, c]));
       const rows = await provider.insights(
         t.ad_account_id,
@@ -88,6 +91,8 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
         // Meta can change its mind about an approved ad: looked at again every night.
         if (c.meta_review_status === "rejected" || (c.meta_review_status === "approved" && (!nightly || !["active", "approved"].includes(c.status)))) continue;
         const review = await provider.review(c.meta_campaign_id);
+        // Ad by ad first: the autopilot must know which one it was.
+        if (review.ads.length) await rpc(svc, "ad_ads_reviewed", { p_ad_campaign: c.ad_campaign_id, p_ads: review.ads.map((a) => ({ meta_ad_id: a.metaAdId, status: a.status })) });
         await rpc(svc, "ad_op_review", { p_ad_campaign: c.ad_campaign_id, p_review: review.status, p_reason: review.reason });
       }
 

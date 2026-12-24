@@ -110,6 +110,7 @@ export interface NewAd {
 /** What people saw of one ad over a range of days. */
 export interface AdReach { impressions: number; frequency: number; conversations: number }
 
+export interface AdReview { metaAdId: string; status: ReviewStatus }
 export type ReviewStatus = "in_review" | "approved" | "rejected" | "with_issues";
 
 /** Who a token belongs to and what it may do. `permissions` is null when Meta would not list them. */
@@ -151,7 +152,8 @@ export interface AdsProvider {
   adReach(adAccountId: string, metaCampaignIds: string[], since: string, until: string): Promise<Record<string, AdReach>>;
   updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void>;
   insights(adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]>;
-  review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }>;
+  /** The campaign's status, and that of each ad Meta said something about. */
+  review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null; ads: AdReview[] }>;
   account(adAccountId: string): Promise<AccountState>;
   setSpendCap(adAccountId: string, spendCapPaise: number): Promise<void>;
   tokenReport(): Promise<TokenReport>;
@@ -292,8 +294,8 @@ export class SandboxAds implements AdsProvider {
       };
     })));
   }
-  review(_metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
-    return Promise.resolve({ status: "approved", reason: null });
+  review(_metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null; ads: AdReview[] }> {
+    return Promise.resolve({ status: "approved", reason: null, ads: [] });
   }
   account(adAccountId: string): Promise<AccountState> {
     return Promise.resolve({

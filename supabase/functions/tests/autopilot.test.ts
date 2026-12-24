@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "jsr:@std/assert@1";
 import { type Action, type AdNumbers, type AutopilotInput, binomialAtMost, type CampaignNumbers, clearlyWorse, decide, levelFor, type Trends, trendWeeks } from "../_shared/ads/autopilot.ts";
-import { MetaMarketingApi, reviewOfAd } from "../_shared/ads/meta.ts";
+import { adReviews, MetaMarketingApi, reviewOfAd } from "../_shared/ads/meta.ts";
 
 const ad = (id: string, spend: number, conversations: number, o: Partial<AdNumbers> = {}): AdNumbers => ({
   id, label: `Creative ${id.toUpperCase()}`, spend_paise: spend * 100, conversations, days: 14, qualified: 0, orders: 0, keep: false, busy: false, ...o,
@@ -46,11 +46,16 @@ Deno.test("images: the one that clearly loses is paused, and only that one", () 
   none(campaign("x", [ad("a", 3000, 90, { busy: true }), ad("b", 3000, 30)])); // a new image is on its way
 });
 
+Deno.test("reviews: ad by ad, and a switched-off ad says nothing", () => {
+  assertEquals(adReviews([{ id: "1", effective_status: "ACTIVE" }, { id: "2", effective_status: "DISAPPROVED" }, { id: "3", effective_status: "PAUSED" }, { id: "4", effective_status: "PENDING_REVIEW" },
+    { id: "5", effective_status: "CAMPAIGN_PAUSED" }]), [{ metaAdId: "1", status: "approved" }, { metaAdId: "2", status: "rejected" }, { metaAdId: "4", status: "in_review" }]);
+});
+
 Deno.test("images: orders count for more than chats when there are enough", () => {
   const c = campaign("x", [ad("a", 3000, 30, { orders: 14 }), ad("b", 3000, 90, { orders: 1 })]);
   const [a] = decide(input([c]));
   assertEquals([a.meta_ad_id, a.numbers.judged_on], ["b", "orders"], "many chats that do not buy lose");
-  assertStringIncludes(a.summary, "₹3,000 for each order");
+  assertStringIncludes(a.summary, "₹3,000 for each shop that ordered");
   assertStringIncludes(decide(input([campaign("x", [ad("a", 3000, 30, { orders: 14 }), ad("b", 3000, 90)])]))[0].summary, "₹3,000 without an order");
 });
 

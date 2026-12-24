@@ -110,8 +110,8 @@ export async function cartReply(exec: ToolExecutor, lang: Lang, accept: boolean,
 
 /** "No", or a yes with something attached ("ok but not the oil"): neither is an agreement to the whole cart. */
 const NOT_THIS = /(?<![a-z])(no|nope|not|don'?t|nahi+n?|nai|mat|without|except|instead|only|sirf|but|lekin|magar|cancel|remove|hata(o|do| do)?|less|kam|zyada|jyada|change|badal\w*)(?![a-z])|(?<![\p{L}\p{M}])(नहीं|मत|लेकिन|सिर्फ|कम|ज़्यादा|ज्यादा|रद्द)(?![\p{L}\p{M}])/iu;
-/** "Yes, no problem" has a no in it and is a yes. */
-const NO_TROUBLE = /(?<![a-z])(no|not an?|any) (problem|issue|worries|tension)|(koi )?(dikkat|problem|issue|baat|tension) nahi+n?(?![a-z])|(कोई )?(दिक्कत|बात|समस्या) नहीं/giu;
+/** "Yes, no problem" has a no in it and is a yes. "Quotation issue nahi karna" is a no. */
+const NO_TROUBLE = /(?<![a-z])(no|not an?|any) (problem|issue|worries|tension)|(koi )?(dikkat|problem|issue|baat|tension) nahi+n?(?![a-z])(?!\s+(kar|kijiye|bhej|chah|bana|do|dena)\w*)|(कोई )?(दिक्कत|बात|समस्या) नहीं/giu;
 
 /** Is the message an answer to our question about the minimum order? Not once we have said something else since. */
 function answersCart(ctx: TurnContext): boolean {

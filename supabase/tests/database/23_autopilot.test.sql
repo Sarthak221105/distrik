@@ -253,5 +253,126 @@ select is((select count(*) from ad_autopilot_actions where kind = 'resume_campai
 select autopilot_record(pg_temp.id('mid'), '2027-05-02', '[]') is not null as ok;
 select is((select count(*) from ad_autopilot_actions where kind = 'resume_campaign'), 2::bigint, 'once');
 
+-- What an independent test found: figures that stop coming, answers that never come, one ad among many
+update ad_campaigns set status = 'active', meta_sync_pending = false, meta_sync_error = null, meta_daily_budget_paise = 100000, daily_budget_paise = 100000, meta_review_status = 'approved', starts_on = '2026-01-01' where name in ('one', 'two');
+delete from ad_spend_daily where manufacturer_id = pg_temp.id('mid');
+delete from ad_autopilot_actions;
+update meta_assets set insights_synced_at = timestamptz '2027-04-15 12:00+05:30' where manufacturer_id = pg_temp.id('mid');
+select is((autopilot_month(pg_temp.id('mid'), '2027-04-20') ->> 'reserve_paise')::bigint, 2 * 6 * 175000::bigint, 'every day without figures is counted at its worst');
+select is((autopilot_month(pg_temp.id('mid'), '2027-05-02') ->> 'reserve_paise')::bigint, 2 * 2 * 175000::bigint, 'and only this month''s days');
+savepoint o;
+truncate replay;
+do $$
+declare v_d date := date '2027-04-01'; v_real bigint := 0;
+begin
+  while v_d <= date '2027-04-30' loop
+    -- No figures from the 8th on, while Meta goes on spending 1.75 times each budget.
+    if v_d < date '2027-04-08' then update meta_assets set insights_synced_at = (v_d - 1 + time '23:40') at time zone 'Asia/Kolkata' where manufacturer_id = pg_temp.id('mid'); end if;
+    -- The check of the evening before. A pause is stamped with the real clock, so it is given the evening's time here.
+    for i in 1..2 loop
+      perform autopilot_hold_month(pg_temp.id('mid'), v_d);
+      update ad_campaigns set updated_at = (v_d - 1 + time '23:40') at time zone 'Asia/Kolkata' where name in ('one', 'two') and status = 'paused' and updated_at < '2027-01-01';
+    end loop;
+    select v_real + coalesce(sum(ceil(daily_budget_paise * 1.75)), 0) into v_real from ad_campaigns where name in ('one', 'two') and status = 'active';
+    if v_d < date '2027-04-07' then
+      insert into ad_spend_daily (ad_campaign_id, manufacturer_id, day, spend_paise) select id, manufacturer_id, v_d, ceil(daily_budget_paise * 1.75) from ad_campaigns where name in ('one', 'two') and status = 'active';
+    end if;
+    insert into replay values (v_d, v_real, 0);
+    v_d := v_d + 1;
+  end loop;
+end $$;
+select cmp_ok((select max(spent) from replay), '<=', 4000000::bigint, 'three weeks without figures and the budget still holds');
+select cmp_ok((select max(spent) from replay), '>=', 3000000::bigint, 'without stopping far too early');
+rollback to o;
+update meta_assets set insights_synced_at = now() where manufacturer_id = pg_temp.id('mid');
+update ad_campaigns set status = 'paused', meta_sync_pending = true, meta_sync_error = 'Meta said no' where name = 'one';
+select is((autopilot_month(pg_temp.id('mid')) ->> 'daily_paise')::bigint, 200000::bigint, 'a campaign Meta did not pause still counts');
+select pgmq.purge_queue('ad_ops') is not null as ok;
+select check_autopilots() is not null as ok;
+select is((select count(*) from pgmq.q_ad_ops where message ->> 'ad_campaign_id' = pg_temp.id('one')::text), 1::bigint, 'and Meta is asked again');
+update ad_campaigns set status = 'active', meta_sync_pending = false, meta_sync_error = null where name = 'one';
+
+-- A budget move: the cut first, then the raise
+update ad_autopilot_plans set status = 'on', monthly_budget_paise = 20000000, switched_on_at = now();
+update ad_autopilot_actions set decided_at = now() - interval '9 days', undone_at = null where kind = 'move_budget';
+select is(pg_temp.try(20000), 'done', 'moved');
+select is(ad_op_load(pg_temp.id('two')) #>> '{campaign,daily_budget_paise}', '100000', 'the raise waits for the cut');
+select is(ad_op_done(pg_temp.id('two'), 'activate', clock_timestamp(), 100000), 'waiting', 'and stays open');
+select pgmq.purge_queue('ad_ops') is not null as ok;
+select is(ad_op_done(pg_temp.id('one'), 'activate', clock_timestamp(), 80000), 'done', 'the cut is in');
+select is((select count(*) from pgmq.q_ad_ops where message ->> 'ad_campaign_id' = pg_temp.id('two')::text), 1::bigint, 'then the raise goes');
+select is(ad_op_load(pg_temp.id('two')) #>> '{campaign,daily_budget_paise}', '120000', 'in full');
+select is(ad_op_done(pg_temp.id('two'), 'activate', clock_timestamp(), 120000), 'done', 'and is settled');
+
+-- Reviews, ad by ad
+select ad_ads_reviewed(pg_temp.id('one'), '[{"meta_ad_id": "oneA", "status": "approved"}, {"meta_ad_id": "oneB", "status": "approved"}]') is null as ok;
+select is(autopilot_problem(pg_temp.id('mid')), null, 'all well');
+select ad_ads_reviewed(pg_temp.id('one'), '[{"meta_ad_id": "oneB", "status": "rejected"}]') is null as ok;
+select ad_op_review(pg_temp.id('one'), 'with_issues', 'x') is null as ok;
+select is(check_autopilots(), 1, 'a rejected ad stops it');
+select is(pg_temp.start(), 'on', 'the owner restarts it');
+select ad_ads_reviewed(pg_temp.id('one'), '[{"meta_ad_id": "oneB", "status": "rejected"}]') is null as ok;
+select is(check_autopilots(), 0, 'the same ad does not stop it twice');
+select is((select sum(jsonb_array_length(c -> 'ads')) from jsonb_array_elements(autopilot_load(pg_temp.id('mid'), today_ist() + 1) -> 'campaigns') c where c ->> 'name' = 'one'), 1::bigint, 'a rejected image is not one of those compared');
+create temp table last_one as select autopilot_record(pg_temp.id('mid'), today_ist() + 1, jsonb_build_array(pg_temp.act('pause_creative', 'one', 'oneA'))) j;
+select matches((select j #>> '{skipped,0,why}' from last_one), 'only image', 'the only one really running is never paused');
+select ad_ads_reviewed(pg_temp.id('one'), '[{"meta_ad_id": "oneA", "status": "rejected"}]') is null as ok;
+select is(check_autopilots(), 1, 'a second rejection in the same campaign does');
+select is(pg_temp.start(), 'on', 'on');
+
+-- A swap on its way ends with the plan that allowed it
+delete from ad_mappings where meta_ad_id = 'twoC';
+update ad_mappings set paused = false, sync_pending = false where ad_campaign_id = pg_temp.id('two');
+create or replace function pg_temp.review_swap() returns void language plpgsql as $$
+begin
+  delete from ad_mappings where meta_ad_id = 'twoD';
+  perform pg_temp.swap(1);
+  perform autopilot_ad_made((select id from ad_autopilot_actions where status = 'queued'), 'twoD', 'Creative D');
+end $$;
+select pg_temp.review_swap() is null as ok;
+select pg_temp.as_owner();
+select is((select string_agg(a ->> 'summary', ',') from jsonb_array_elements(autopilot_overview() -> 'actions') a where a ->> 'status' = 'reviewing'), 'Do replace_creative', 'not said to be done before it is');
+select save_autopilot_plan((select j || '{"monthly_budget_paise": 20000000, "allowed_actions": ["replace_creative"]}' from plan)) is null as ok;
+select pg_temp.as_service();
+select is((select paused from ad_mappings where meta_ad_id = 'twoD'), true, 'an image no longer allowed is stopped');
+update ad_autopilot_plans set creative_ids = array['00000000-0000-4000-8000-000000000001'::uuid];
+select pg_temp.review_swap() is null as ok;
+select ad_op_ads_synced('[{"meta_ad_id": "twoD", "paused": false, "error": "Could not start Creative D"}]') is null as ok;
+select is((select string_agg(distinct status || ': ' || error, ',') from ad_autopilot_actions where new_meta_ad_id = 'twoD' and status = 'failed'), 'failed: Could not start Creative D', 'an image Meta will not start is not waited for');
+select pg_temp.review_swap() is null as ok;
+select pg_temp.as_owner();
+select is(set_autopilot(false), 'off', 'off');
+select pg_temp.as_service();
+select is((select paused from ad_mappings where meta_ad_id = 'twoD'), true, 'nor does one go live after it is switched off');
+select is((select count(*) from ad_autopilot_actions where status in ('queued', 'reviewing')), 0::bigint, 'nothing is left open');
+
+-- The month: a city taken out still counts, and Resume can't pass it
+insert into ad_spend_daily (ad_campaign_id, manufacturer_id, day, spend_paise) values (pg_temp.id('two'), pg_temp.id('mid'), today_ist(), 5000000);
+select is(pg_temp.start(), 'on', 'on');
+select pg_temp.as_owner();
+select save_autopilot_plan((select j || '{"monthly_budget_paise": 5100000, "cities": ["Bhopal"]}' from plan)) is null as ok;
+select is(autopilot_overview() #>> '{month,spent_paise}', '5000000', 'what Nagpur spent this month still counts');
+select pg_temp.as_service();
+update ad_campaigns set status = 'paused' where name = 'one';
+select pg_temp.as_owner();
+select throws_ok(format('select set_ad_campaign_paused(%L, false)', pg_temp.id('one')), 'P0001', 'month_budget_used', 'the Resume button keeps to the month too');
+select pg_temp.as_service();
+update ad_campaigns set status = 'active', updated_at = clock_timestamp() where name = 'one';
+set constraints all immediate;
+select is(pg_temp.status('one'), 'paused', 'started some other way, it is held at once');
+set constraints all deferred;
+
+-- The week: by the day it was done, and what stopped comes first
+insert into ad_autopilot_actions (manufacturer_id, day, kind, status, ad_campaign_id, summary, decided_at, undone_at)
+values (pg_temp.id('mid'), today_ist() - 12, 'move_budget', 'done', pg_temp.id('one'), 'Moved late', now() - interval '2 days', null),
+  (pg_temp.id('mid'), today_ist() - 3, 'pause_creative', 'undone', pg_temp.id('one'), 'Paused A.', now() - interval '3 days', now());
+insert into ad_autopilot_actions (manufacturer_id, day, kind, status, ad_campaign_id, summary) values (pg_temp.id('mid'), today_ist() - 20, 'suggest_city', 'suggested', pg_temp.id('one'), 'Try Sagar');
+select is(autopilot_week(pg_temp.id('mid'), today_ist() - 1) -> 'changes', '["Paused A. You undid this.", "Moved late"]'::jsonb, 'changes count on the day they were made');
+select pg_temp.as_admin();
+select sysadmin_set_autopilot_available(false) is null as ok;
+select pg_temp.as_service();
+select is((select status || ': ' || stop_reason from ad_autopilot_plans), 'stopped: Distrik has closed autopilot for now', 'the owner is told when Distrik closes it');
+select matches(autopilot_week(pg_temp.id('mid'), today_ist() - 1) ->> 'next_step', '^Autopilot stopped', 'and that is the next step');
+
 select * from finish();
 rollback;

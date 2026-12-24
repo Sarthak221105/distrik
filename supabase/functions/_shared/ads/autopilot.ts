@@ -46,6 +46,7 @@ export interface AdNumbers {
   conversations: number;
   days: number;
   qualified: number;
+  /** Shops that ordered, not how often. */
   orders: number;
   keep: boolean;
   busy: boolean;
@@ -103,7 +104,8 @@ type Level = "orders" | "qualified" | "conversations";
 interface Results { spend_paise: number; conversations: number; qualified: number; orders: number }
 
 export const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
-const ONE: Record<Level, string> = { orders: "order", qualified: "qualified buyer", conversations: "chat" };
+const ONE: Record<Level, string> = { orders: "shop that ordered", qualified: "qualified buyer", conversations: "chat" };
+const NONE: Record<Level, string> = { orders: "an order", qualified: "a qualified buyer", conversations: "a chat" };
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
 const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((s, x) => s + f(x), 0);
 
@@ -136,7 +138,7 @@ export function clearlyWorse(a: Results, b: Results, level: Level): boolean {
 }
 
 const costText = (x: Results, level: Level) =>
-  x[level] ? `${rupees(x.spend_paise / x[level])} for each ${ONE[level]}` : `${rupees(x.spend_paise)} without ${level === "orders" ? "an" : "a"} ${ONE[level]}`;
+  x[level] ? `${rupees(x.spend_paise / x[level])} for each ${ONE[level]}` : `${rupees(x.spend_paise)} without ${NONE[level]}`;
 const numbersOf = (x: Results) => ({ spend_paise: x.spend_paise, conversations: x.conversations, qualified: x.qualified, orders: x.orders });
 const total = (xs: Results[]): Results => ({
   spend_paise: sum(xs, (x) => x.spend_paise), conversations: sum(xs, (x) => x.conversations), qualified: sum(xs, (x) => x.qualified), orders: sum(xs, (x) => x.orders),
