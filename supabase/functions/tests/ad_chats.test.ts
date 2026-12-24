@@ -79,7 +79,13 @@ Deno.test("what keeps a buyer from ordering", () => {
     ["looking for a different brand", "product", false], ["ye product nahi chalta yahan", "product", false],
     ["not interested", null, true], ["nahi chahiye bhai", null, true], ["No thanks", null, true], ["mujhe zaroorat nahi", null, true], ["Not interested, too expensive", "price", true],
     ["not interested in credit", null, false], ["sample nahi chahiye, rate batao", null, false], ["What is the minimum order?", null, false], ["Do you deliver to Bhopal?", null, false],
-    ["100 jar ka rate kya hai", null, false], ["Price please", null, false], ["ok send quotation", null, false],
+    ["100 jar ka rate kya hai", null, false],
+    ["Credit ki zaroorat nahi, 50 carton mustard oil ka rate bhejo", null, false], ["I don't need any credit, send me 100 cartons of mustard oil", null, false],
+    ["abhi zaroorat nahi hai, agle mahine 50 carton chahiye", null, false], ["Sample ki zarurat nahi hai, seedha order karna hai", null, false],
+    ["Not interested in the small pack, only 5L jar rate batao", null, false], ["I don't need it today, call me tomorrow", null, false], ["not interested in 1 litre", null, false],
+    ["Not interested, thanks", null, true], ["Sorry sir, not interested. We already have a supplier", null, true], ["I'm not interested", null, true], ["abhi zaroorat nahi hai", null, true],
+    ["मुझे ज़रूरत नहीं है", null, true], ["is it expensive?", null, false], ["your rate is not expensive", null, false], ["mehnga nahi hai", null, false],
+    ["chhota order de sakta hu?", null, false], ["minimum order bahut kam hai, accha hai", null, false], ["minimum order bahut zyada hai", "moq", false], ["Price please", null, false], ["ok send quotation", null, false],
   ];
   for (const [text, obstacle, no] of cases) {
     const i = detectIntents(text);
@@ -90,7 +96,9 @@ Deno.test("what keeps a buyer from ordering", () => {
 Deno.test("shop name and area typed in the chat", () => {
   assertEquals(shopAnswer("Gupta Kirana, Kolar Road"), { shop: "Gupta Kirana", area: "Kolar Road" });
   assertEquals(shopAnswer("Shop name: Asha Traders\nArea: MP Nagar, Bhopal"), { shop: "Asha Traders", area: "MP Nagar, Bhopal" });
-  for (const t of ["ok, send it", "50 cartons, SKO-1L", "Gupta Kirana", "Hi, please send me rates and offers", "what is the rate, sir?", "haan, bhej do"]) assertEquals(shopAnswer(t), null, t);
+  assertEquals(shopAnswer("Meri dukaan ka naam Gupta Kirana hai, area Kolar Road hai"), { shop: "Gupta Kirana", area: "Kolar Road" });
+  assertEquals(shopAnswer("Sharma Oil Mills, Indore"), { shop: "Sharma Oil Mills", area: "Indore" });
+  for (const t of ["ok, send it", "50 cartons, SKO-1L", "Gupta Kirana", "Hi, please send me rates and offers", "what is the rate, sir?", "haan, bhej do", "Rate kya hai, jaldi batao", "Kal baat karte hain, abhi busy hoon", "Mustard oil, 1 litre", "Not interested, thanks", "Kirana store ka rate, batao", "Good morning, sir", "Bhopal, MP"]) assertEquals(shopAnswer(t), null, t);
   const q = (t: string) => detectIntents(t).qualification.map((f) => `${f.field}=${f.value}`);
   assertEquals(q("Main wholesaler hoon, GST 23abcde1234f1z5"), ["gstin=23ABCDE1234F1Z5", "business_type=wholesaler"]);
 });
@@ -144,4 +152,11 @@ Deno.test("the steps of the plan carry no price and no offer", async () => {
 Deno.test("yes and no to a cart", () => {
   for (const t of ["koi dikkat nahi bhej do", "haan koi dikkat nahi kar do", "ok koi baat nahi bana do quotation", "yes no problem"]) assert(agreesToCart(t), t);
   for (const t of ["quotation issue nahi karna, ok", "ok issue nahi abhi karna", "ok but not the oil"]) assert(!agreesToCart(t), t);
+});
+
+Deno.test("turning down credit or a sample is not asking for it", () => {
+  const cs = (t: string) => { const i = detectIntents(t); return [i.credit, i.sample]; };
+  for (const t of ["Credit ki zaroorat nahi, 50 carton ka rate bhejo", "I don't need any credit, send me 100 cartons", "no credit needed", "Sample ki zarurat nahi hai, seedha order karna hai", "sample nahi chahiye, rate batao", "not interested in credit", "without credit"]) assertEquals(cs(t), [false, false], t);
+  for (const t of ["credit milega?", "credit nahi milega kya", "30 days credit chahiye", "why no payment terms, need credit", "udhaar chahiye"]) assertEquals(cs(t), [true, false], t);
+  for (const t of ["sample chahiye", "sample nahi milega?", "can I get a sample"]) assertEquals(cs(t), [false, true], t);
 });

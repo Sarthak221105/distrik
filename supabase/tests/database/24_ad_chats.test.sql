@@ -160,6 +160,67 @@ insert into k values ('race_m', enqueue_outbound_message(pg_temp.id('race'), 'Sh
 update conversations set last_inbound_at = clock_timestamp() + interval '1 second' where id = pg_temp.id('race');
 select is(claim_outbound_message(pg_temp.id('race_m')), null, 'a follow-up never talks past a new message');
 select is((select status::text from messages where id = pg_temp.id('race_m')), 'cancelled', 'it is dropped');
+-- Cancelled while the agent wrote, or while the message waited to be sent
+create or replace function pg_temp.working(p_key text) returns uuid language plpgsql as $$
+declare v_f uuid; v_t uuid;
+begin
+  update followups set status = 'processing' where conversation_id = pg_temp.id(p_key) and status = 'pending' returning id into v_f;
+  v_t := enqueue_ai_turn(pg_temp.id(p_key), 'followup', null, jsonb_build_object('followup_id', v_f, 'step', 'rate_list'));
+  insert into k values (p_key || '_t', v_t), (p_key || '_f', v_f);
+  return v_t;
+end $$;
+create or replace function pg_temp.queued(p_key text) returns uuid language plpgsql as $$
+declare v uuid := enqueue_outbound_message(pg_temp.id(p_key), 'Shall we send the rates?', p_actor => 'ai', p_turn => pg_temp.id(p_key || '_t'));
+begin
+  insert into k values (p_key || '_m', v);
+  return v;
+end $$;
+create or replace function pg_temp.followup(p_key text) returns text language sql as $$ select status || ':' || coalesce(outcome, '') from followups where id = pg_temp.id(p_key || '_f') $$;
+select pg_temp.fresh('mid1', '919811100030') is not null and pg_temp.working('mid1') is not null as ok;
+insert into orders (manufacturer_id, prospect_id, number, total_paise, status) values (pg_temp.id('mid'), pg_temp.id('mid1_p'), 'T-2', 100000, 'confirmed');
+select throws_ok($$ select pg_temp.queued('mid1') $$, 'P0001', 'followup_over', 'an order while the agent writes: nothing is queued');
+select pg_temp.fresh('mid2', '919811100031') is not null and pg_temp.working('mid2') is not null as ok;
+select enqueue_outbound_message(pg_temp.id('mid2'), 'I will call you', p_actor => 'owner') is not null as ok;
+select throws_ok($$ select pg_temp.queued('mid2') $$, 'P0001', 'followup_over', 'nor after a person wrote');
+select pg_temp.fresh('mid3', '919811100032') is not null and pg_temp.working('mid3') is not null and pg_temp.queued('mid3') is not null as ok;
+select finish_followup(pg_temp.id('mid3_f'), true) is null as ok;
+update prospects set stage = 'lost' where id = pg_temp.id('mid3_p');
+select is(claim_outbound_message(pg_temp.id('mid3_m')), null, 'marked lost while it waited: not sent');
+select is(pg_temp.followup('mid3'), 'cancelled:lost', 'and not counted as sent');
+select pg_temp.fresh('mid4', '919811100033') is not null and pg_temp.working('mid4') is not null and pg_temp.queued('mid4') is not null as ok;
+select pg_temp.writes('mid4', '919811100033', 'rate?', false, '5 minutes') is not null as ok;
+select is(claim_outbound_message(pg_temp.id('mid4_m')), null, 'a reply that reaches us late still comes first');
+select pg_temp.fresh('mid5', '919811100034') is not null and pg_temp.working('mid5') is not null and pg_temp.queued('mid5') is not null as ok;
+select isnt(claim_outbound_message(pg_temp.id('mid5_m')), null, 'otherwise it goes out');
+update messages set status = 'sent', provider_message_id = 's-mid5', sent_at = now() where id = pg_temp.id('mid5_m');
+select is(pg_temp.over('mid5'), 'open/0', 'sent before the worker reports');
+select finish_followup(pg_temp.id('mid5_f'), true) is null as ok;
+select is(pg_temp.over('mid5'), 'open/1', 'the next step is planned all the same');
+
+-- A no after a person took over is for good
+select pg_temp.fresh('later', '919811100035') is not null as ok;
+select enqueue_outbound_message(pg_temp.id('later'), 'I will call you', p_actor => 'owner') is not null as ok;
+select note_lost_reason(pg_temp.id('later_p'), 'other', true) is null as ok;
+update conversations set ai_paused = true where id = pg_temp.id('later');
+update conversations set ai_paused = false where id = pg_temp.id('later');
+select is(pg_temp.over('later'), 'declined/0', 'handing the chat back does not undo it');
+
+-- Chats that did not come from an ad keep their follow-ups
+select pg_temp.writes('plain', '919811100036', 'Hello') is not null as ok;
+insert into followups (manufacturer_id, conversation_id, due_at, reason) values (pg_temp.id('mid'), pg_temp.id('plain'), now() + interval '1 day', 'Write tomorrow');
+select enqueue_outbound_message(pg_temp.id('plain'), 'Noted', p_actor => 'owner') is not null as ok;
+select is((select status::text from followups where conversation_id = pg_temp.id('plain')), 'pending', 'a person writing does not end them');
+
+-- STOP in the words people use
+select is((select array_agg(x) from unnest(array['STOP', 'stop.', 'STOP please', 'Please stop', 'STOP STOP', 'Stop messages', 'stop sending me messages', 'unsubscribe me', 'band karo please', 'message mat bhejo',
+  'स्टॉप', 'बंद करो', 'मत भेजो', 'STOP 🙏', 'Don''t message me again', 'opt out', 'Stop sending me messages, I am not interested', 'remove my number from your list']) x where not is_stop_message(x)), null, 'all of these stop');
+select is((select array_agg(x) from unnest(array['Don''t stop the supply', 'shop near bus stop', 'stop, wrong product sent', 'ok', '', 'please send rates', 'oil band hai kya', 'why did you stop supply', 'non stop chalta hai',
+  'don''t send the 5 litre jar', 'abhi maal mat bhejo', 'dukaan band hai']) x where is_stop_message(x)), null, 'none of these do');
+select pg_temp.fresh('words', '919811100037') is not null as ok;
+select pg_temp.writes('words', '919811100037', 'please stop sending messages') ->> 'consent' as consent;
+select is(pg_temp.over('words'), 'stopped/0', 'and the plan ends with them');
+select is((select count(*) from ai_turns where conversation_id = pg_temp.id('words') and reason = 'inbound_message' and trigger_message_id = (select id from messages where conversation_id = pg_temp.id('words') and body like 'please stop%')), 0::bigint, 'without an answer');
+
 -- The clock
 update followups set due_at = now() - interval '1 minute' where conversation_id = pg_temp.id('paused') and status = 'pending';
 select process_due_followups() is not null as ok;
@@ -199,18 +260,30 @@ select is((select jsonb_array_length(interactive -> 'answers') from messages whe
 select log_qualification_field(pg_temp.id('b_p'), 'gstin', '23abcde1234f1z5') is not null as ok;
 select is((select gstin from prospects where id = pg_temp.id('b_p')), '23ABCDE1234F1Z5', 'the agent saves the same fields');
 select throws_ok($$ select log_qualification_field(pg_temp.id('b_p'), 'gstin', '12') $$, 'P0001', 'invalid_gstin', 'checked the same way');
+-- A corrected answer changes the lead's card too, so nothing of it is left behind
+select pg_temp.writes('fix', '919811100040', 'Hi') is not null as ok;
+select log_qualification_field(pg_temp.id('fix_p'), f, v) is not null as ok from (values ('shop_name', 'Gupta Kirana'), ('area', '12 Kolar Road'), ('gstin', '23ABCDE1234F1Z5'),
+  ('shop_name', 'Gupta Kirana Store'), ('area', '14 Kolar Road'), ('gstin', '23 ABCDE 1234 F1Z6')) x(f, v);
+select is((select name || '/' || address || '/' || gstin from prospects where id = pg_temp.id('fix_p')), 'Gupta Kirana Store/14 Kolar Road/23ABCDE1234F1Z6', 'the card follows a correction');
+select erase_contact((select contact_id from conversations where id = pg_temp.id('fix')), 'Request 43 by phone') is not null as ok;
+select is((select name || '/' || coalesce(address, '-') || '/' || coalesce(gstin, '-') from prospects where id = pg_temp.id('fix_p')), 'Erased buyer/-/-', 'erased with it');
 select erase_contact((select contact_id from conversations where id = pg_temp.id('fc')), 'Request 42 by phone') is not null as ok;
 select is((select count(*) from messages where conversation_id = pg_temp.id('fc') and interactive ->> 'kind' = 'form_reply'), 0::bigint, 'erased with the buyer''s data');
 select is((select (qualification ? 'shop_name') || '/' || name || '/' || coalesce(address, '-') from prospects where id = (select prospect_id from conversations where id = pg_temp.id('fc'))), 'false/Erased buyer/-', 'everywhere');
 
 -- 4. Speed
 delete from notifications where kind = 'slow_first_reply';
-update ad_arrivals set slow_alert_at = now() where conversation_id <> pg_temp.id('b');
+update ad_arrivals set slow_alert_at = now() - interval '1 hour' where conversation_id <> pg_temp.id('b');
 update ad_arrivals set arrived_at = now() - interval '61 seconds', first_reply_at = null, slow_alert_at = null where conversation_id = pg_temp.id('b');
 select is(check_ad_replies(), 1, 'more than a minute without an answer');
 select is((select count(*) from notifications where kind = 'slow_first_reply' and manufacturer_id = pg_temp.id('mid')), (select count(*) from unnest(tenant_users(pg_temp.id('mid'), '{owner,sales_head}'))), 'the team is told');
 select is((select count(*) from notifications where kind = 'slow_first_reply' and manufacturer_id is null), (select cardinality(sysadmin_users()))::bigint, 'and Distrik, whose agent it is');
 select is(check_ad_replies(), 0, 'once');
+update ad_arrivals set arrived_at = now() - interval '61 seconds', first_reply_at = null, slow_alert_at = null where conversation_id = pg_temp.id('race');
+select is(check_ad_replies(), 0, 'no second message in the same quarter of an hour');
+select is((select slow_alert_at from ad_arrivals where conversation_id = pg_temp.id('race')), null, 'but that buyer is not forgotten');
+update ad_arrivals set slow_alert_at = now() - interval '16 minutes' where slow_alert_at is not null;
+select is(check_ad_replies(), 1, 'and is in the next one');
 
 -- 5. Lost reasons
 select note_lost_reason(pg_temp.id('b_p'), 'moq') is null as ok;
@@ -224,9 +297,18 @@ select pg_temp.as_service();
 select is((select lost_reason || '/' || lost_reason_by from prospects where id = pg_temp.id('b_p')), 'price/team', 'and that wins');
 select note_lost_reason(pg_temp.id('b_p'), 'area') is null as ok;
 select is((select lost_reason from prospects where id = pg_temp.id('b_p')), 'price', 'for good');
+select is(set_stage(pg_temp.id('b_p'), 'lost', p_reason => 'moq') ->> 'changed', 'false', 'a change made offline on a lost lead');
+select is((select lost_reason from prospects where id = pg_temp.id('b_p')), 'moq', 'still brings its reason');
+savepoint reopened;
+select pg_temp.writes('b', '919811100004', 'Rate zyada hai') is not null as ok;
+select is((select coalesce(stage::text, '') || '/' || coalesce(lost_reason, 'none') from prospects where id = pg_temp.id('b_p')), 'engaged/none', 'a lead that comes back starts afresh');
+select note_lost_reason(pg_temp.id('b_p'), 'price') is null as ok;
+select is((select lost_reason from prospects where id = pg_temp.id('b_p')), 'price', 'and the new reason counts');
+rollback to reopened;
+select set_stage(pg_temp.id('b_p'), 'lost', p_reason => 'price') is not null as ok;
 select pg_temp.as_owner();
 select is((select (c ->> 'price')::int from jsonb_array_elements(ad_chats_overview(30) -> 'campaigns') c where c ->> 'campaign_id' = (select campaign_id::text from ad_campaigns where id = pg_temp.id('ad'))), 1, 'counted for its campaign');
-select ok((select (c ->> 'leads')::int = (c ->> 'bought')::int + (c ->> 'talking')::int + (c ->> 'price')::int + (c ->> 'area')::int + (c ->> 'moq')::int + (c ->> 'product')::int + (c ->> 'no_reply')::int + (c ->> 'other')::int
+select ok((select (c ->> 'leads')::int = (c ->> 'bought')::int + (c ->> 'talking')::int + (c ->> 'price')::int + (c ->> 'area')::int + (c ->> 'moq')::int + (c ->> 'product')::int + (c ->> 'no_reply')::int + (c ->> 'other')::int + (c ->> 'unanswered')::int
   from jsonb_array_elements(ad_chats_overview(30) -> 'campaigns') c where c ->> 'campaign_id' = (select campaign_id::text from ad_campaigns where id = pg_temp.id('ad'))), 'every lead is in one place');
 
 -- STOP is an answer, but no success

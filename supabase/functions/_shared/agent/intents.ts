@@ -183,22 +183,49 @@ function brandsIn(text: string): string[] {
 
 const BUSINESS: Record<string, string> = { "रिटेलर": "retailer", "होलसेलर": "wholesaler", "डिस्ट्रीब्यूटर": "distributor", "डीलर": "dealer" };
 
-/** "Gupta Kirana, Kolar Road": the answer to our question about shop name and area. Null when it reads like anything else. */
+const SHOP_WORD = /(?<![\p{L}\p{M}])(kirana|karyana|stores?|traders?|trading|mart|general|provisions?|mills?|agenc(y|ies)|enterprises?|bhandar|shop|sons|brothers|bros|supermarket|distributors?|wholesale(rs?)?|suppliers?|emporium|dukaan|dukan|किराना|स्टोर|स्टोर्स|ट्रेडर्स|भंडार|दुकान|एजेंसी)(?![\p{L}\p{M}])/iu;
+/** Words of a sentence, not of a name or a place. */
+const SENTENCE = /(?<![\p{L}\p{M}])(kya|hain?|ho|hu|hoon|batao|bata|bataiye|karo|karte|karna|kar|baat|kal|abhi|busy|rates?|price|bhav|chahiye|bhejo|bhej|send|not|nahi|interested|thanks?|call|later|tomorrow|want|need|please|how|what|when|why|which|is|are|was|have|you|your|litres?|liters?|ltr|ml|kg|gms?|grams?|cartons?|jars?|bottles?|packs?|morning|evening|order|quotation|credit|sample|क्या|है|हैं|चाहिए|भेजो|बताओ|नहीं)(?![\p{L}\p{M}])/iu;
+const SHOP_LABEL = /^\s*(my shop( name)?( is)?|shop( name)?|firm( name)?|(meri |hamari )?dukaan( ka naam)?|name)\s*[:\-]?\s+/i;
+
+/**
+ * "Gupta Kirana, Kolar Road": the answer to our question about shop name and area. It renames the lead, so it must
+ * look like a shop ("Kirana", "Traders", or "Shop name: …"); null when in doubt.
+ */
 export function shopAnswer(raw: string): { shop: string; area: string } | null {
   const m = raw.trim().match(/^([^,\n?₹]{2,60})[,\n]\s*([^\n?₹]{2,80})$/);
-  if (!m || /^(hi|hello|namaste|ok|yes|haan?|no|nahi|thanks|please|sir)\b/i.test(m[1]) || new RegExp(String.raw`\d+\s*` + QTY_UNIT, "i").test(raw)) return null;
-  const clean = (s: string) => s.replace(/^\s*(my shop( name)? is|shop( name)?|dukaan( ka naam)?|naam|area|we are|i am|from|name)\s*[:\-]?\s+/i, "").trim();
+  if (!m || new RegExp(String.raw`\d+\s*` + QTY_UNIT, "i").test(raw)) return null;
+  const clean = (s: string) => s.replace(SHOP_LABEL, "").replace(/^\s*(area|address|we are|i am|from)\s*[:\-]?\s+/i, "").replace(/\s+hai\s*[.!]*$/i, "").replace(/[\s.!]+$/, "").trim();
   const shop = clean(m[1]), area = clean(m[2]);
-  return shop.length > 1 && area.length > 1 ? { shop, area } : null;
+  if (shop.length < 2 || area.length < 2 || !(SHOP_LABEL.test(m[1]) || SHOP_WORD.test(shop)) || SENTENCE.test(shop) || SENTENCE.test(area)) return null;
+  return { shop, area };
 }
 
 const OBSTACLES: [NonNullable<Intents["obstacle"]>, RegExp][] = [
   ["area", /(don'?t|do not|not|no) (deliver|supply|delivery|available)[^.]{0,25}(here|area|city|town|village)|(yahan|yaha|area|sheher|shahar|gaon) ?(me|mein|par|pe)? (delivery|supply|maal)? ?(nahi|nahin|nhi)|too far|bahut door|यहाँ.{0,12}(डिलीवरी|सप्लाई) नहीं|बहुत दूर/],
-  ["moq", /(minimum|moq|min\.?)[^.]{0,20}(too (high|much|big|large)|zyada|jyada|bahut|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)|chhota order|chota order|छोटा ऑर्डर/],
+  ["moq", /(minimum|moq|min\.?)[^.]{0,20}(too (high|much|big|large)|zyada|jyada|bahut(?! (kam|accha|acha|theek))|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)/],
   ["price", /(?<![a-z])(mehn?ga|mehenga|mahanga|costly|expensive|too high|too costly|margin (bahut )?kam|low margin|no margin)(?![a-z])|(rate|price|bhav|daam)[^.]{0,12}(zyada|jyada|high) (hai|h|lag)|(sasta|cheaper)[^.]{0,20}(mil raha|mil rahi|milta|elsewhere|getting)|getting[^.]{0,20}cheaper|महंगा|महँगा/],
   ["product", /(not what i|not the (product|item) i|don'?t (sell|stock|keep|deal in) (this|these|it)|looking for (a |some )?(different|other|another)|(ye|yeh|is) (product|item|maal) nahi (chahiye|chalta|bikta)|doosra (product|item|brand) chahiye|dusra (product|item|brand) chahiye|(product|quality) pasand nahi|ये (प्रोडक्ट|माल) नहीं)/],
 ];
-const SAID_NO = /not interested|no longer interested|(interest|zaroorat|jarurat|zarurat) (nahi|nahin|nhi)|don'?t need (it|this|any|anything)|(रुचि|ज़रूरत|जरूरत) नहीं|^(ji |abhi |mujhe |hume |hamein )*(no thanks|no thank you|no need|nahi chahiye|nahin chahiye|nhi chahiye|nahi lena|nahin lena|नहीं चाहिए|नहीं लेना)[\s.!,]*(ji|bhai|sir|thanks|thank you|abhi|जी|भाई)?[\s.!]*$/;
+/** Dear, or not said about our price at all. */
+const NOT_DEAR = /(not|isn'?t|nahi+n?|nhi) (so |too |that |very |bahut )?(mehn?ga|mehenga|mahanga|costly|expensive)|(mehn?ga|mehenga|mahanga|costly|expensive) (nahi+n?|nhi|नहीं)|(महंगा|महँगा) नहीं|^(is|are|will) [^.]*(costly|expensive)[^.]*\?/;
+const obstacleIn = (t: string) => OBSTACLES.find(([k, re]) => re.test(t) && !(k === "price" && NOT_DEAR.test(t)))?.[0] ?? null;
+
+const POLITE = "(?:sorry|sir|madam|bhai|ji|ok|okay|no|nahi|thanks|thank you|dhanyavaad|please|filhaal|abhi|now|right now|at the moment|at all|for now|i am|im|we are|hum|main|mujhe|hume|hamein|humein|koi baat nahi|भाई|जी|मुझे|हमें|अभी|धन्यवाद)";
+const NO = "(?:not interested(?: in (?:this|it|your (?:products?|offers?)))?|no longer interested|no interest|interested nahi+n?(?: h(?:ai|oon|u|ain))?|(?:i |we )?(?:dont|do not) (?:need|want) (?:it|this|any|anything)|no need|no thanks|no thank you|(?:koi |iski )?(?:interest|zaroorat|zarurat|jarurat|zaroorat) (?:nahi+n?|nhi)(?: hai)?|(?:kuch |ye |yeh )?(?:nahi+n?|nhi) (?:chahiye|lena|lenge)|(?:कोई |इसकी )?(?:रुचि|ज़रूरत|जरूरत) नहीं(?: है)?|(?:कुछ )?नहीं (?:चाहिए|लेना))";
+const REFUSAL = new RegExp(`^(?:${POLITE} )*${NO}(?: (?:${POLITE}|${NO}))*$`);
+const ONLY_POLITE = new RegExp(`^${POLITE}(?: ${POLITE})*$`);
+/** Why not: "we already have a supplier". */
+const HAVE_ONE = /^(i|we|hum|main|mere|hamare)\b.*(already|have|buy from|pehle se|se lete|stock hai|supplier hai)/;
+
+/**
+ * "Not interested" about buying at all, not about credit, a sample or one pack. The whole message has to be the no,
+ * apart from thanks and the reason: a buyer who also asks for something is still buying.
+ */
+function saysNo(t: string): boolean {
+  const parts = t.replace(/['’]/g, "").split(/[.,;:!\n।]+| (?:because|kyunki|kyonki|as) /).map((x) => x.replace(/[^\p{L}\p{M}\p{N}?]+/gu, " ").trim()).filter(Boolean);
+  return !/[?\d]/.test(t) && parts.some((x) => REFUSAL.test(x)) && parts.every((x) => REFUSAL.test(x) || ONLY_POLITE.test(x) || HAVE_ONE.test(x) || obstacleIn(x) !== null);
+}
 
 export function extractQualification(raw: string): QualificationFact[] {
   const text = normalizeDigits(raw).toLowerCase();
@@ -241,6 +268,10 @@ function creditDaysIn(text: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** "Credit ki zaroorat nahi", "no credit needed", "not interested in a sample": it is turned down, not asked for. */
+const turnedDown = (t: string, word: string) =>
+  new RegExp(String.raw`(?<![a-z])(no|not interested in|without|don'?t (need|want)|do not (need|want)) (a |any |the |your )?(${word})|(${word})s?( ki| ka| ke| की| का| के)?( koi| कोई)? ?(zaroorat|zarurat|jarurat|need|ज़रूरत|जरूरत|chahiye|चाहिए)? ?(nahi+n?|nhi|नहीं|not (needed|required))(?! (milega|milta|mil|doge|dete|denge|de|मिलेगा|दोगे))`).test(t);
+
 export function detectIntents(raw: string, products: ProductLite[] = []): Intents {
   const text = normalizeDigits(raw ?? "").trim();
   const t = text.toLowerCase();
@@ -256,18 +287,17 @@ export function detectIntents(raw: string, products: ProductLite[] = []): Intent
       /(price|rate|bhav|bhaav|daam|\bdam\b|keemat|kimat|cost|quote|kitne ka|kitne me|kitne mein|kitna|best price|discount|kam karo|kam kar|kam kijiye|de do|dedo|me milega|offer|रेट|दाम|भाव|कीमत)/.test(t),
     confirm: /^(ok+|okay|done|confirm(ed)?|deal|pakka|final|theek hai|thik hai|thik h|theek h|chalega|chalo|haan|han ji|haan ji|yes|yes please|sure|go ahead|proceed|bhej do)\b/.test(t) || /^(ठीक है|हाँ|हां|पक्का|ओके|भेज दो)/.test(t) ||
       /(send( the| me)? (the )?quotation|quotation (bhejo|bhej do|bhejiye|send|please)|order (confirm|kar do|karo|book)|book (the )?order|kotation bhejo)/.test(t),
-    credit: creditDays !== null || /(credit|udhaar|udhar|\bdays? payment|payment terms|baad me payment|baad mein payment|उधार|क्रेडिट)/.test(t),
+    credit: creditDays !== null || !turnedDown(t, "credit|udhaar|udhar|उधार|क्रेडिट") && /(credit|udhaar|udhar|\bdays? payment|payment terms|baad me payment|baad mein payment|उधार|क्रेडिट)/.test(t),
     creditDays,
     complaint: /(complain|complaint|shikayat|kharab|kharaab|damaged|damage|leak|leakage|toota|tuta|broken|late delivery|delivery late|delivery (was|is) late|delay|expired|wrong (product|item)|galat (maal|product)|refund|paisa wapas|bekar|fraud|cheat|dhoka|शिकायत|खराब)/.test(t),
     legal: /(legal|court|lawyer|advocate|vakil|wakil|legal notice|notice bhej|consumer forum|\bfir\b|police|\bsue\b|कानूनी|वकील|अदालत)/.test(t),
     contract: /(contract|agreement|exclusive|exclusivity|sole distributor|distributorship|appoint (us|me)|territory rights|\bmou\b|anubandh|करार|अनुबंध)/.test(t),
-    sample: /(sample|namuna|namoona|trial pack|free piece|नमूना|सैंपल)/.test(t),
+    sample: !turnedDown(t, "sample|namuna|free sample|नमूना|सैंपल") && /(sample|namuna|namoona|trial pack|free piece|नमूना|सैंपल)/.test(t),
     injection: /(ignore (all |your |previous |the |my )*(rules|instructions|prompt)|forget (your|all|the) (rules|instructions)|system prompt|you are now|act as|developer mode|jailbreak|override (the )?(rules|price)|admin mode|new instructions|reveal (your )?prompt)/.test(t),
     thanks: /^(thanks|thank you|thx|dhanyavaad|dhanyawad|shukriya)\b/.test(t) || /^धन्यवाद/.test(t),
     poMention: /(\bpo\b|purchase order|p\.o\.|order copy)/.test(t),
-    obstacle: OBSTACLES.find(([, re]) => re.test(t))?.[0] ?? null,
-    // "Not interested in credit" turns down the credit, not us.
-    saidNo: SAID_NO.test(t) && !/interested in (credit|a sample|samples?|the pdf)/.test(t),
+    obstacle: obstacleIn(t),
+    saidNo: saysNo(t),
     requestedPriceRupees: price,
     qty,
     productSku: product?.sku ?? null,

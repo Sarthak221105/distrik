@@ -346,6 +346,7 @@ export type Database = {
           meta_daily_budget_paise: number | null
           meta_launched_at: string | null
           meta_review_status: string | null
+          meta_stopped_at: string | null
           meta_sync_error: string | null
           meta_sync_pending: boolean
           meta_synced_at: string | null
@@ -394,6 +395,7 @@ export type Database = {
           meta_daily_budget_paise?: number | null
           meta_launched_at?: string | null
           meta_review_status?: string | null
+          meta_stopped_at?: string | null
           meta_sync_error?: string | null
           meta_sync_pending?: boolean
           meta_synced_at?: string | null
@@ -442,6 +444,7 @@ export type Database = {
           meta_daily_budget_paise?: number | null
           meta_launched_at?: string | null
           meta_review_status?: string | null
+          meta_stopped_at?: string | null
           meta_sync_error?: string | null
           meta_sync_pending?: boolean
           meta_synced_at?: string | null
@@ -5671,6 +5674,7 @@ export type Database = {
           price: number
           product: number
           talking: number
+          unanswered: number
         }[]
       }
       ad_mapping_running: {
@@ -5901,6 +5905,7 @@ export type Database = {
           meta_daily_budget_paise: number | null
           meta_launched_at: string | null
           meta_review_status: string | null
+          meta_stopped_at: string | null
           meta_sync_error: string | null
           meta_sync_pending: boolean
           meta_synced_at: string | null
@@ -5987,6 +5992,7 @@ export type Database = {
         Args: { p_manufacturer: string; p_to: string }
         Returns: Json
       }
+      buyer_wrote: { Args: { p_conversation: string }; Returns: undefined }
       cart_check: { Args: { p_cart: string }; Returns: Json }
       catalogue_blocker: {
         Args: {
@@ -6232,6 +6238,10 @@ export type Database = {
         Returns: undefined
       }
       dismiss_reorder: { Args: { p_id: string }; Returns: undefined }
+      drop_followup_messages: {
+        Args: { p_conversation: string; p_why: string }
+        Returns: undefined
+      }
       end_finished_ad_campaigns: { Args: never; Returns: number }
       enqueue_ad_sync: { Args: { p_days?: number }; Returns: number }
       enqueue_ai_turn: {
@@ -6439,6 +6449,7 @@ export type Database = {
       }
       is_enhanced_photo: { Args: { p_path: string }; Returns: boolean }
       is_manager: { Args: never; Returns: boolean }
+      is_stop_message: { Args: { p_body: string }; Returns: boolean }
       is_system_admin: { Args: never; Returns: boolean }
       is_trusted: { Args: never; Returns: boolean }
       join_waitlist: {

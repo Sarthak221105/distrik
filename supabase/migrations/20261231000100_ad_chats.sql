@@ -185,12 +185,63 @@ end $$;
 create or replace function public.stop_ad_followups(p_conversation uuid, p_why text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  update public.ad_arrivals set followups_off = p_why where conversation_id = p_conversation and followups_off is null;
+  -- Only chats from an ad have a plan; follow-ups in other chats go on as they always did.
+  if not exists (select 1 from public.ad_arrivals where conversation_id = p_conversation) then
+    return;
+  end if;
+  -- A person taking over can hand the chat back; a no, an order or STOP that comes later is for good.
+  update public.ad_arrivals set followups_off = p_why
+  where conversation_id = p_conversation and (followups_off is null or (followups_off = 'person' and p_why <> 'person'));
+  -- What a person planned themselves is not ended by their own message.
   update public.followups set status = 'cancelled', outcome = p_why
-  where conversation_id = p_conversation and (status = 'pending' or (status = 'processing' and step is not null));
-  update public.messages m set status = 'cancelled', error = 'followup_' || p_why
-  from public.ai_turns t
-  where m.conversation_id = p_conversation and m.status = 'queued' and t.id = m.turn_id and t.reason = 'followup';
+  where conversation_id = p_conversation and ((status = 'pending' and (step is not null or p_why <> 'person')) or (status = 'processing' and step is not null));
+  perform public.drop_followup_messages(p_conversation, p_why);
+end $$;
+
+/** Follow-ups still in the sending queue are not sent, and so don't count as sent. */
+create or replace function public.drop_followup_messages(p_conversation uuid, p_why text) returns void
+language sql security definer set search_path = public as $$
+  with gone as (
+    update public.messages m set status = 'cancelled', error = 'followup_' || p_why
+    from public.ai_turns t
+    where m.conversation_id = p_conversation and m.status = 'queued' and t.id = m.turn_id and t.reason = 'followup'
+    returning t.context ->> 'followup_id' as id)
+  update public.followups f set status = 'cancelled', outcome = p_why from gone where f.id::text = gone.id and f.status = 'done'
+$$;
+
+/** The buyer wrote: whatever we were about to send by ourselves would talk past them. */
+create or replace function public.buyer_wrote(p_conversation uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.followups set status = 'cancelled', outcome = coalesce(outcome, 'buyer_replied') where conversation_id = p_conversation and status in ('pending', 'processing');
+  select public.drop_followup_messages(p_conversation, 'buyer_replied');
+$$;
+
+/**
+ * Does this message ask us to stop? The whole message has to say so ("please stop", "message mat bhejo", "STOP STOP");
+ * "don't stop the supply" or "shop near bus stop" does not.
+ */
+create or replace function public.is_stop_message(p_body text) returns boolean
+language sql immutable set search_path = public as $$
+  select btrim(regexp_replace(regexp_replace(regexp_replace(lower(coalesce(p_body, '')), '[''’]', '', 'g'),
+      '[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D[:punct:]।]+', ' ', 'g'), '\s+', ' ', 'g'))
+    ~ ('^((please|pls|plz|kindly|ok|okay|bhai|sir|ji|just|hi|hello|no|कृपया|प्लीज|भाई) )*' || x.core || '( (' || x.core || '|please|pls|plz|now|bhai|sir|ji|thanks|thank you|abhi|again|anymore|immediately|(i am |im )?not interested|कृपया|प्लीज|भाई|जी|अभी))*$')
+  from (select '(stop|unsubscribe|unsubscribe me|opt ?out|opt me out|stop (it|this|all|messaging|texting|spamming)( me)?|stop (sending |the )?(me )?(these |this |any |all |more |your |the )*(message|messages|msg|msgs|texts|ads|promotions|offers|whatsapp|whatsapp messages|updates)( to me)?|'
+    || '(dont|do not) (send|message|msg|text|contact|disturb)( me)?( any| more| these| your)*( message| messages| msg| msgs| ads| offers)?|no more (messages|msgs|messages please)|remove (me|my number)( from (the |your |this )?list)?|'
+    || '(message |messages |msg |msgs |ye |yeh |sab )?band (karo|kar do|kardo|kare|karein|kariye|kijiye|kar dijiye)|(message|messages|msg|msgs) (mat|na) (bhejo|bhejna|bhejiye|karo|karna|kijiye|kariye|bhejo mujhe)|(mujhe )?(message|messages|msg|msgs) nahi chahiye|'
+    || 'स्टॉप|स्टाप|(मैसेज |मेसेज |संदेश )?बंद (करो|कर दो|करें|कीजिए|कीजिये|कर दीजिए)|(मैसेज |मेसेज |संदेश )?मत (भेजो|भेजिए|भेजना|करो))' as core) x
+$$;
+
+/** As before; STOP is understood in more words, and a reply also ends a follow-up the agent already works on. */
+do $$
+declare
+  v text := pg_get_functiondef('public.ingest_inbound_message'::regproc);
+  v_stop constant text := $x$v_lower ~ '^\s*(stop|unsubscribe|band karo|बंद करो|मत भेजो|opt out|optout)\s*[.!]*\s*$'$x$;
+  v_followups constant text := $x$update public.followups set status = 'cancelled' where conversation_id = v_conv.id and status = 'pending';$x$;
+begin
+  if position(v_stop in v) = 0 or position(v_followups in v) = 0 then
+    raise exception 'ingest_inbound_message is not the version this migration changes';
+  end if;
+  execute replace(replace(v, v_stop, 'public.is_stop_message(p_body)'), v_followups, 'perform public.buyer_wrote(v_conv.id);');
 end $$;
 
 create or replace function public.ad_chat_on_message() returns trigger
@@ -250,6 +301,11 @@ declare
   v_hour integer := extract(hour from now() at time zone 'Asia/Kolkata');
   v_prospect public.prospects%rowtype;
 begin
+  -- One whose worker died for good would hold up the plan for ever.
+  update public.followups f set status = 'cancelled', outcome = 'failed'
+  where f.status = 'processing' and f.due_at < now() - interval '1 hour' and not exists (
+    select 1 from public.ai_turns t where t.conversation_id = f.conversation_id and t.context ->> 'followup_id' = f.id::text
+      and t.status in ('queued', 'running') and t.created_at > now() - interval '6 hours');
   for r in
     select f.*, c.prospect_id, c.ai_paused, c.contact_id, c.channel
     from public.followups f join public.conversations c on c.id = f.conversation_id
@@ -322,7 +378,10 @@ begin
     outcome = coalesce(p_outcome, case when p_sent then 'sent' end)
   where id = p_followup and status in ('pending', 'processing')
   returning conversation_id into v_conversation;
-  if v_conversation is not null and not p_sent and p_outcome = 'window_closed' then
+  -- Or the message left before this report came: that moment could not plan the next step yet.
+  if v_conversation is not null and ((not p_sent and p_outcome = 'window_closed') or (p_sent and exists (
+       select 1 from public.messages m join public.ai_turns t on t.id = m.turn_id
+       where m.conversation_id = v_conversation and t.context ->> 'followup_id' = p_followup::text and m.sent_at is not null))) then
     perform public.plan_ad_followup(v_conversation);
   end if;
 end $$;
@@ -410,6 +469,10 @@ begin
   if v_actor = 'ai' and v_conv.ai_paused then
     perform public.app_error('ai_paused', 'The AI is paused on this thread until a human resumes it', 'conversation_id');
   end if;
+  if p_turn is not null and exists (select 1 from public.ai_turns t join public.followups f on f.id::text = t.context ->> 'followup_id'
+      where t.id = p_turn and t.reason = 'followup' and f.status = 'cancelled') then
+    perform public.app_error('followup_over', 'This follow-up was cancelled while it was being written', null);
+  end if;
 
   -- Consent gate
   v_consent := public.consent_status_for(v_conv.contact_id, v_conv.channel);
@@ -493,6 +556,8 @@ declare
   v_mfr public.manufacturers%rowtype;
   v_tpl public.message_templates%rowtype;
   v_consent public.consent_status;
+  v_followup uuid;
+  v_over text;
 begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
@@ -521,12 +586,15 @@ begin
       return null;
     end if;
   end if;
-  -- The buyer wrote while this follow-up waited to be sent: it would talk past them.
-  if v_conv.last_inbound_at > v_msg.created_at
-     and exists (select 1 from public.ai_turns where id = v_msg.turn_id and reason = 'followup') then
-    update public.messages set status = 'cancelled', error = 'buyer_replied' where id = p_message;
-    update public.followups f set status = 'cancelled', outcome = 'buyer_replied' from public.ai_turns t
-    where t.id = v_msg.turn_id and f.id::text = t.context ->> 'followup_id';
+  -- While this follow-up waited to be sent the buyer wrote or ordered, or a person took over: it would talk past them.
+  select f.id, case when v_conv.last_inbound_at > v_msg.created_at then 'buyer_replied' when f.status = 'cancelled' then coalesce(f.outcome, 'cancelled')
+      when f.step is not null then public.followup_block(f.arrival_id) end
+  into v_followup, v_over
+  from public.ai_turns t left join public.followups f on f.id::text = t.context ->> 'followup_id'
+  where t.id = v_msg.turn_id and t.reason = 'followup';
+  if v_over is not null then
+    update public.messages set status = 'cancelled', error = 'followup_' || v_over where id = p_message;
+    update public.followups set status = 'cancelled', outcome = v_over where id = v_followup and status <> 'cancelled';
     return null;
   end if;
 
@@ -643,17 +711,19 @@ begin
       perform public.app_error('invalid_gstin', 'That is not a GSTIN: it has 15 letters and numbers', 'value');
     end if;
   end if;
-  -- What the buyer tells us about their shop also fills the lead's own card, where nothing better is known.
+  -- What the buyer tells us about their shop also fills the lead's own card, where nothing better is known. A
+  -- correction changes both, so that erasing the buyer finds every copy.
   if p_field = 'shop_name' and v_prospect.research ->> 'origin' in ('inbound_whatsapp', 'ctwa_ad', 'qr', 'referral', 'expo', 'google_ads', 'whatsapp_inbound')
-     and length(v_value) >= 2 and not v_prospect.qualification ? 'shop_name' then
+     and length(v_value) >= 2 and (not v_prospect.qualification ? 'shop_name' or v_prospect.name = left(v_prospect.qualification #>> '{shop_name,value}', 200)) then
     update public.prospects set name = left(v_value, 200), normalized_name = public.normalize_business_name(left(v_value, 200)) where id = p_prospect;
   elsif p_field = 'business_type' then
     update public.prospects set type = lower(replace(v_value, ' ', '_')) where id = p_prospect and type = 'other'
       and lower(replace(v_value, ' ', '_')) in ('distributor', 'super_stockist', 'wholesaler', 'dealer', 'retailer', 'modern_trade');
   elsif p_field = 'area' and length(v_value) >= 2 then
-    update public.prospects set address = left(v_value, 300) where id = p_prospect and address is null;
+    update public.prospects set address = left(v_value, 300) where id = p_prospect
+      and (address is null or address = left(v_prospect.qualification #>> '{area,value}', 300));
   elsif p_field = 'gstin' then
-    update public.prospects set gstin = v_value where id = p_prospect and gstin is null;
+    update public.prospects set gstin = v_value where id = p_prospect and (gstin is null or gstin = v_prospect.qualification #>> '{gstin,value}');
   end if;
   v_q := v_prospect.qualification || jsonb_build_object(p_field, jsonb_build_object('value', left(v_value, 500), 'at', now()));
   update public.prospects set qualification = v_q where id = p_prospect;
@@ -711,11 +781,17 @@ begin
   end if;
   foreach v_key in array array['shop_name', 'business_type', 'area', 'gstin', 'monthly_volume'] loop
     v_value := nullif(btrim(regexp_replace(coalesce(p_fields ->> v_key, ''), '\s+', ' ', 'g')), '');
+    if v_key = 'gstin' then
+      v_value := nullif(upper(replace(v_value, ' ', '')), '');
+    end if;
     continue when v_value is null;
     -- A wrong GSTIN is not worth losing the rest for.
-    continue when v_key = 'gstin' and upper(v_value) !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$';
-    perform public.log_qualification_field(v_a.prospect_id, v_key, left(v_value, 200));
-    v_seen := v_seen || jsonb_build_object('field', v_key, 'value', left(case when v_key = 'gstin' then upper(v_value) else v_value end, 200));
+    continue when v_key = 'gstin' and v_value !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$';
+    -- "Not sure yet" is shown, but it tells us nothing about their need.
+    if lower(v_value) <> 'not sure yet' then
+      perform public.log_qualification_field(v_a.prospect_id, v_key, left(v_value, 200));
+    end if;
+    v_seen := v_seen || jsonb_build_object('field', v_key, 'value', left(v_value, 200));
   end loop;
   update public.messages set interactive = jsonb_build_object('kind', 'form_reply', 'answers', v_seen) where id = p_message and interactive is null;
   update public.conversations set last_message_preview = 'Filled in the form' where id = v_a.conversation_id;
@@ -814,6 +890,8 @@ begin
       where a.slow_alert_at is null and a.arrived_at between now() - interval '1 day' and now() - interval '60 seconds'
         and (a.first_reply_at is null or a.first_reply_at > a.arrived_at + interval '60 seconds')
         and public.consent_status_for(c.contact_id, c.channel) <> 'opted_out' and p.review_status <> 'rejected'
+        -- At most one message every quarter of an hour. Who comes in between stays unmarked and is in the next one.
+        and not exists (select 1 from public.ad_arrivals b where b.manufacturer_id = a.manufacturer_id and b.slow_alert_at > now() - interval '15 minutes')
       for update of a skip locked
     ), marked as (
       update public.ad_arrivals a set slow_alert_at = now() from slow where a.id = slow.id returning a.id
@@ -823,12 +901,12 @@ begin
       array_agg(distinct assigned_rep_id) filter (where assigned_rep_id is not null) as reps
     from slow s join marked m on m.id = s.id group by s.manufacturer_id
   loop
-    -- One message for a burst, and at most one every quarter of an hour.
+    -- One message for a burst.
     perform public.notify_users(r.manufacturer_id, public.tenant_users(r.manufacturer_id, '{owner,sales_head}') || coalesce(r.reps, '{}'),
       'slow_first_reply', case when r.n = 1 then r.name || ' waited more than a minute' else r.n || ' buyers waited more than a minute' end,
       case when r.waiting > 0 then 'They came from an ad and have no answer yet. Open the chat and reply.' else 'They came from an ad and have an answer now, but it was late.' end,
       case when r.n = 1 then '/prospects/' || r.prospect_id else '/ads#chats' end,
-      'slow_reply:' || r.manufacturer_id || ':' || floor(extract(epoch from now()) / 900), '{in_app,push}');
+      'slow_reply:' || r.manufacturer_id || ':' || floor(extract(epoch from now()) / 60), '{in_app,push}');
     if r.agent > 0 then
       select name into v_name from public.manufacturers where id = r.manufacturer_id;
       perform public.notify_users(null, public.sysadmin_users(), 'slow_first_reply', 'The agent is slow to answer for ' || v_name,
@@ -900,6 +978,10 @@ begin
   end if;
 
   if v_prospect.stage = p_to then
+    -- Already lost, for example by a change made offline: the reason still counts.
+    if p_to = 'lost' and p_reason is not null then
+      update public.prospects set lost_reason = p_reason, lost_reason_by = 'team', lost_reason_at = now() where id = p_prospect;
+    end if;
     v_result := jsonb_build_object('ok', true, 'stage', p_to, 'changed', false);
   else
     if p_to in ('first_order', 'repeat_order') and not public.is_trusted() then
@@ -927,21 +1009,36 @@ begin
 end
 $function$;
 
-/** Leads per ad campaign that did not buy, and why. Quiet for a week without a reason is "no reply". */
+/** A lead that comes back starts afresh: the old reason no longer holds. */
+create or replace function public.lead_reopened() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.lost_reason := null;
+  new.lost_reason_by := null;
+  new.lost_reason_at := null;
+  return new;
+end $$;
+create trigger lead_reopened before update of stage on public.prospects
+  for each row when (old.stage = 'lost' and new.stage <> 'lost') execute function public.lead_reopened();
+
+/** Leads per ad campaign that did not buy, and why. Quiet for a week without a reason is "no reply", unless we never answered them. */
 create or replace function public.ad_lost_reasons(p_manufacturer uuid, p_since timestamptz)
-returns table (campaign_id uuid, leads bigint, bought bigint, talking bigint, price bigint, area bigint, moq bigint, product bigint, no_reply bigint, other bigint)
+returns table (campaign_id uuid, leads bigint, bought bigint, talking bigint, price bigint, area bigint, moq bigint, product bigint, no_reply bigint, other bigint, unanswered bigint)
 language sql stable security definer set search_path = public as $$
   select l.campaign_id, count(*), count(*) filter (where l.bought), count(*) filter (where not l.bought and not l.gone),
     count(*) filter (where l.gone and l.reason = 'price'), count(*) filter (where l.gone and l.reason = 'area'),
     count(*) filter (where l.gone and l.reason = 'moq'), count(*) filter (where l.gone and l.reason = 'product'),
-    count(*) filter (where l.gone and l.reason = 'no_reply'), count(*) filter (where l.gone and l.reason = 'other')
+    count(*) filter (where l.gone and l.reason = 'no_reply'), count(*) filter (where l.gone and l.reason = 'other'),
+    count(*) filter (where l.gone and l.reason = 'unanswered')
   from (
     select x.campaign_id, x.bought, not x.bought and (x.stage = 'lost' or x.stopped or coalesce(x.last_in, x.at) < now() - interval '7 days') as gone,
-      coalesce(x.lost_reason, case when x.stage = 'lost' or x.stopped then 'other' else 'no_reply' end) as reason
+      coalesce(x.lost_reason, case when x.stage = 'lost' or x.stopped then 'other' when x.answered then 'no_reply' else 'unanswered' end) as reason
     from (
       select a.campaign_id, a.at, p.stage, p.lost_reason,
         exists (select 1 from public.orders o where o.prospect_id = p.id and o.status <> 'cancelled' and o.created_at >= a.at) as bought,
         exists (select 1 from public.conversations c where c.prospect_id = p.id and public.consent_status_for(c.contact_id, c.channel) = 'opted_out') as stopped,
+        exists (select 1 from public.conversations c join public.messages m on m.conversation_id = c.id where c.prospect_id = p.id
+          and m.direction = 'outbound' and m.status in ('sent', 'delivered', 'read') and coalesce(m.sent_at, m.created_at) >= c.last_inbound_at) as answered,
         (select max(c.last_inbound_at) from public.conversations c where c.prospect_id = p.id) as last_in
       from (select t.campaign_id, t.prospect_id, min(t.created_at) as at from public.prospect_attributions t
             where t.manufacturer_id = p_manufacturer and t.kind = 'ctwa_ad' and t.created_at >= p_since group by 1, 2) a
@@ -970,7 +1067,8 @@ begin
   end if;
   return jsonb_build_object(
     'speed', public.ad_reply_speed(v_mid, v_since),
-    'free_open', (select count(*) from public.ad_arrivals where manufacturer_id = v_mid and free_until > now()),
+    'free_open', (select count(distinct a.conversation_id) from public.ad_arrivals a join public.conversations c on c.id = a.conversation_id
+      where a.manufacturer_id = v_mid and a.free_until > now() and public.consent_status_for(c.contact_id, c.channel) <> 'opted_out'),
     'followups', (select jsonb_build_object(
         'waiting', count(*) filter (where f.status = 'pending'),
         'sent', count(*) filter (where f.status = 'done'),
@@ -997,7 +1095,7 @@ begin
   select m.id, m.name, public.ad_reply_speed(m.id, v_since),
     (select count(*) from public.followups f where f.manufacturer_id = m.id and f.step is not null and f.status = 'done' and f.created_at >= v_since),
     coalesce(lf.mode, 'off'), coalesce(lf.state, 'none'),
-    (select jsonb_build_object('price', sum(r.price), 'area', sum(r.area), 'moq', sum(r.moq), 'product', sum(r.product), 'no_reply', sum(r.no_reply), 'other', sum(r.other))
+    (select jsonb_build_object('price', sum(r.price), 'area', sum(r.area), 'moq', sum(r.moq), 'product', sum(r.product), 'no_reply', sum(r.no_reply), 'other', sum(r.other), 'unanswered', sum(r.unanswered))
      from public.ad_lost_reasons(m.id, v_since) r)
   from public.manufacturers m left join public.lead_forms lf on lf.manufacturer_id = m.id
   where exists (select 1 from public.ad_arrivals a where a.manufacturer_id = m.id and a.arrived_at >= v_since)
@@ -1036,9 +1134,9 @@ begin
   perform set_config('app.erasing', 'off', true);
   -- Also where the answers were copied to the lead's own card.
   update public.prospects p set
-    name = case when p.name = q.shop then 'Erased buyer' else p.name end,
-    normalized_name = case when p.name = q.shop then 'erased buyer' else p.normalized_name end,
-    address = nullif(p.address, q.area), gstin = nullif(p.gstin, q.gstin),
+    name = case when p.name = left(q.shop, 200) then 'Erased buyer' else p.name end,
+    normalized_name = case when p.name = left(q.shop, 200) then 'erased buyer' else p.normalized_name end,
+    address = nullif(p.address, left(q.area, 300)), gstin = nullif(p.gstin, q.gstin),
     qualification = p.qualification - 'shop_name' - 'area' - 'gstin' - 'business_type'
   from (select qualification #>> '{shop_name,value}' as shop, qualification #>> '{area,value}' as area, qualification #>> '{gstin,value}' as gstin
         from public.prospects where id = new.prospect_id) q
@@ -1050,7 +1148,7 @@ create trigger erase_form_answers after update of erased_at on public.contacts
 
 -- ---------------------------------------------------------------- grants and schedule
 revoke all on function public.note_ad_arrival(), public.followup_time(timestamptz, text, timestamptz), public.followup_block(uuid), public.plan_ad_followup(uuid),
-  public.stop_ad_followups(uuid, text), public.ad_chat_on_message(), public.ad_chat_on_change(), public.finish_followup(uuid, boolean, text), public.close_quiet_ad_chats(),
+  public.stop_ad_followups(uuid, text), public.drop_followup_messages(uuid, text), public.buyer_wrote(uuid), public.is_stop_message(text), public.lead_reopened(), public.ad_chat_on_message(), public.ad_chat_on_change(), public.finish_followup(uuid, boolean, text), public.close_quiet_ad_chats(),
   public.stop_marketing(uuid, text, jsonb), public.marketing_preference(text, text, boolean, timestamptz), public.marketing_refused(), public.confirm_free_window(text),
   public.enqueue_lead_form(uuid, text, text, uuid), public.save_lead_form(uuid, text, jsonb),
   public.ingest_form_reply(text, jsonb, text, text, text, timestamptz, text), public.lead_form_results(uuid), public.lead_form_minimum(), public.set_lead_form(text),

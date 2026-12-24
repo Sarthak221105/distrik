@@ -46,7 +46,7 @@ export function SystemAdChats() {
           </THead>
           <TBody>
             {q.data.map((r) => {
-              const top = LOST_REASONS.map((x) => ({ label: x.label, n: r.reasons[x.value] ?? 0 })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 2);
+              const top = [...LOST_REASONS, { value: "unanswered", label: "We never answered" }].map((x) => ({ label: x.label, n: r.reasons[x.value] ?? 0 })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 2);
               return (
                 <TR key={r.manufacturer_id}>
                   <TD className="font-medium">{r.manufacturer_name}</TD>

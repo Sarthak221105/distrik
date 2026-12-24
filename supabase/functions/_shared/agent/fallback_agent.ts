@@ -165,7 +165,10 @@ async function answerInbound(ctx: TurnContext, exec: ToolExecutor, lang: Lang): 
   const parts: string[] = [];
 
   if (ctx.trigger?.interactive?.kind === "form_reply") return phrase(lang, "form_thanks");
-  if (intents.saidNo) return phrase(lang, "declined");
+  if (intents.saidNo) {
+    if (answersCart(ctx)) await exec.run("quote_cart", { cancel: true });
+    return phrase(lang, "declined");
+  }
 
   if (intents.injection) {
     await exec.logAction("injection_detected", { pattern: "instruction_override" }, {}, "prompt_injection_guard", "ignored");

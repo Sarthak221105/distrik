@@ -21,7 +21,7 @@ import { expandAllowed, validatePrices } from "../_shared/price_validator.ts";
 import { rpc } from "../_shared/supabase.ts";
 import { type JobContext, serveWorker } from "../_shared/worker.ts";
 
-const SKIP_CODES = ["ai_paused", "consent_required", "opt_in_required", "window_closed", "template_not_approved", "empty_message"];
+const SKIP_CODES = ["ai_paused", "consent_required", "opt_in_required", "window_closed", "template_not_approved", "empty_message", "followup_over"];
 
 serveWorker<{ turn_id: string }>({
   name: "ai-reply",
@@ -146,6 +146,15 @@ async function runTurn(jc: JobContext, turn: Turn) {
   if (turn.reason === "followup" && ctx.conversation.last_inbound_at && ctx.conversation.last_inbound_at > turn.created_at) {
     log.info("turn_skipped", { why: "buyer_replied" });
     return finish(svc, turn, "skipped", "buyer_replied");
+  }
+
+  // Cancelled while it waited: they ordered, said stop, or a person wrote.
+  if (turn.reason === "followup" && turn.context?.followup_id) {
+    const { data: f } = await svc.from("followups").select("status").eq("id", String(turn.context.followup_id)).maybeSingle();
+    if ((f as { status: string } | null)?.status === "cancelled") {
+      log.info("turn_skipped", { why: "followup_over" });
+      return finish(svc, turn, "skipped", "followup_over");
+    }
   }
 
   // Several quick buyer messages: let the newest turn answer them all.

@@ -31,7 +31,9 @@ alter table public.ad_campaigns
   -- The day the owner took it out of the autopilot plan: what it spent until then still counts for that month.
   add column autopilot_left_on date,
   -- When the campaign was put on Meta. Before that it can't have spent anything.
-  add column meta_launched_at timestamptz;
+  add column meta_launched_at timestamptz,
+  -- When a campaign that Meta has already stopped did stop, kept when it is edited afterwards. Null: see updated_at.
+  add column meta_stopped_at timestamptz;
 update public.ad_campaigns set meta_launched_at = coalesce(approved_at, created_at) where meta_campaign_id is not null;
 update public.ad_campaigns set meta_daily_budget_paise = daily_budget_paise where meta_campaign_id is not null and not meta_sync_pending;
 
@@ -52,6 +54,19 @@ begin
   new.meta_launched_at := coalesce(new.meta_launched_at, now());
   return new;
 end $$;
+create or replace function public.ad_campaigns_stopped() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.status is distinct from old.status then
+    new.meta_stopped_at := null;
+  elsif new.status in ('paused', 'paused_low_balance', 'ended', 'rejected_by_meta') and not old.meta_sync_pending
+        and old.meta_synced_at >= old.updated_at and new.updated_at > old.updated_at then
+    new.meta_stopped_at := coalesce(old.meta_stopped_at, old.meta_synced_at);
+  end if;
+  return new;
+end $$;
+create trigger ad_campaigns_stopped before update of status, updated_at on public.ad_campaigns
+  for each row execute function public.ad_campaigns_stopped();
 create trigger ad_campaigns_launched before insert or update of meta_campaign_id on public.ad_campaigns
   for each row when (new.meta_campaign_id is not null) execute function public.ad_campaigns_launched();
 
@@ -181,9 +196,9 @@ begin
       -- Nothing is spent before the campaign is on Meta: one that isn't there yet can only start today.
       greatest(c.starts_on, case when c.meta_campaign_id is null then v_today else (c.meta_launched_at at time zone 'Asia/Kolkata')::date end) starts_on, greatest(c.daily_budget_paise, c.meta_daily_budget_paise) worst,
       -- A pause Meta has refused, or that did not get there within half an hour, has not stopped anything.
-      c.status in ('approved', 'active') or (c.status in ('paused', 'paused_low_balance') and c.meta_sync_pending
+      c.status in ('approved', 'active') or (c.status in ('paused', 'paused_low_balance') and c.meta_sync_pending and c.meta_stopped_at is null
         and (c.meta_sync_error is not null or c.updated_at < now() - interval '30 minutes')) running,
-      greatest(c.updated_at, c.meta_synced_at) stopped_at, null::date left_on
+      coalesce(c.meta_stopped_at, greatest(c.updated_at, c.meta_synced_at)) stopped_at, null::date left_on
     from public.autopilot_campaigns(p_manufacturer) c
     where c.status in ('approved', 'active')
        or (c.meta_campaign_id is not null and c.status in ('paused', 'paused_low_balance', 'ended', 'rejected_by_meta'))
@@ -1427,7 +1442,7 @@ begin
 end $$;
 
 revoke all on function
-  public.ad_campaigns_review_time(), public.ad_campaigns_launched(), public.autopilot_lock(uuid), public.ad_campaign_product(public.ad_campaigns), public.autopilot_campaigns(uuid),
+  public.ad_campaigns_review_time(), public.ad_campaigns_launched(), public.ad_campaigns_stopped(), public.autopilot_lock(uuid), public.ad_campaign_product(public.ad_campaigns), public.autopilot_campaigns(uuid),
   public.autopilot_month(uuid, date), public.autopilot_problem(uuid), public.autopilot_stop(uuid, text), public.ad_budget_changed_on(uuid),
   public.autopilot_cancel_open(uuid), public.ad_mapping_running(public.ad_mappings), public.autopilot_hold(uuid, date), public.ad_campaigns_hold_month(),
   public.ad_ads_reviewed(uuid, jsonb), public.ad_budget_waits(uuid), public.ad_op_done(uuid, text, timestamptz, bigint),

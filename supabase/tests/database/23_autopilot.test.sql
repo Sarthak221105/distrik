@@ -385,6 +385,18 @@ update ad_campaigns set meta_campaign_id = 'm-first' where name = 'one';
 select isnt((select meta_launched_at from ad_campaigns where name = 'one'), null, 'the start is dated');
 rollback to first;
 
+-- A campaign paused long ago is still paused long ago after somebody edits it
+savepoint edited;
+update ad_campaigns set status = 'paused', updated_at = now() - interval '8 days' where name = 'two';
+update ad_campaigns set meta_sync_pending = false, meta_synced_at = now() - interval '8 days' + interval '1 minute' where name = 'two';
+update meta_assets set insights_synced_at = now() - interval '55 minutes' where manufacturer_id = pg_temp.id('mid');
+create temp table before_edit as select autopilot_month(pg_temp.id('mid')) as m;
+update ad_campaigns set updated_at = clock_timestamp() where name = 'two';
+select is((select autopilot_month(pg_temp.id('mid'))), (select m from before_edit), 'an edit to a campaign paused last week reserves nothing');
+update ad_campaigns set status = 'active', updated_at = clock_timestamp() where name = 'two';
+select is((select meta_stopped_at from ad_campaigns where name = 'two'), null, 'and it is forgotten when it runs again');
+rollback to edited;
+
 -- Late figures are late, whatever was pushed to Meta since
 savepoint late;
 update ad_wallets set balance_paise = 100000000, arrears_paise = 0 where manufacturer_id = pg_temp.id('mid');

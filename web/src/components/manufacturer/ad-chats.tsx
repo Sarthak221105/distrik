@@ -25,7 +25,7 @@ type Overview = {
   speed: Speed;
   free_open: number;
   followups: { waiting: number; sent: number; people: number; came_back: number };
-  campaigns: ({ campaign_id: string | null; name: string; leads: number; bought: number; talking: number } & Record<(typeof LOST_REASONS)[number]["value"], number>)[];
+  campaigns: ({ campaign_id: string | null; name: string; leads: number; bought: number; talking: number; unanswered: number } & Record<(typeof LOST_REASONS)[number]["value"], number>)[];
   form: { mode: Mode; state: "none" | "making" | "ready" | "error"; reason: string | null; sandbox: boolean } | null;
   form_results: Partial<Record<"form" | "chat", Arm>>;
   form_minimum: number;
@@ -91,6 +91,7 @@ function Reasons({ campaigns }: { campaigns: Overview["campaigns"] }) {
               <TH className="text-right">Leads</TH>
               <TH className="text-right">Ordered</TH>
               <TH className="text-right">Still talking</TH>
+              <TH className="text-right" title="Quiet for a week without an answer from us">We never answered</TH>
               {LOST_REASONS.map((r) => <TH key={r.value} className="text-right" title={r.label}>{r.short}</TH>)}
             </TR>
           </THead>
@@ -103,6 +104,7 @@ function Reasons({ campaigns }: { campaigns: Overview["campaigns"] }) {
                   <TD className="tabular text-right">{c.leads}</TD>
                   <TD className="tabular text-right">{c.bought}</TD>
                   <TD className="tabular text-right">{c.talking}</TD>
+                  <TD className={`tabular text-right ${c.unanswered ? "font-semibold text-danger" : "text-muted-foreground"}`}>{c.unanswered}</TD>
                   {LOST_REASONS.map((r) => (
                     <TD key={r.value} className={`tabular text-right ${c[r.value] === 0 ? "text-muted-foreground" : c[r.value] === most ? "font-semibold" : ""}`}>{c[r.value]}</TD>
                   ))}
