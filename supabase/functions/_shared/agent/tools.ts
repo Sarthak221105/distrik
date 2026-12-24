@@ -23,8 +23,14 @@ export const QUALIFICATION_FIELDS = [
   "brands_carried",
   "retail_reach",
   "credit_expectation",
+  "shop_name",
+  "business_type",
+  "area",
+  "gstin",
   "notes",
 ] as const;
+
+export const LOST_REASONS = ["price", "area", "moq", "product", "other"] as const;
 
 const APPROVAL_KINDS = ["payment_terms", "credit", "sample", "custom_quotation", "other"] as const;
 const KIND_POLICY: Record<string, string> = {
@@ -130,7 +136,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: "log_qualification_field",
-    description: "Record a qualification fact the buyer shared (suppliers, monthly volume, decision maker, timeline, objections, brands, retail reach, credit expectation).",
+    description: "Record a qualification fact the buyer shared (suppliers, monthly volume, decision maker, timeline, objections, brands, retail reach, credit expectation, shop or firm name, area, GSTIN). business_type is one of retailer, wholesaler, distributor, super_stockist, dealer, modern_trade, other.",
     input_schema: {
       type: "object",
       properties: {
@@ -138,6 +144,17 @@ export const TOOL_DEFINITIONS = [
         value: { type: "string" },
       },
       required: ["field", "value"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "record_lost_reason",
+    description:
+      "Record what keeps this buyer from ordering, when they say it: price too high, we don't deliver to their area, minimum order too big, or the product isn't what they need. Set said_no only when they clearly say they are not interested; follow-ups then stop.",
+    input_schema: {
+      type: "object",
+      properties: { reason: { type: "string", enum: [...LOST_REASONS] }, said_no: { type: "boolean" } },
+      required: ["reason"],
       additionalProperties: false,
     },
   },
@@ -297,6 +314,8 @@ export class ToolExecutor {
         return await this.requestApproval(input);
       case "log_qualification_field":
         return await this.logQualification(input);
+      case "record_lost_reason":
+        return await this.recordLostReason(input);
       case "schedule_followup":
         return await this.scheduleFollowup(input);
       case "escalate_to_human":
@@ -710,6 +729,14 @@ export class ToolExecutor {
     if (!value) throw new AppError(400, "invalid_value", "value is required");
     await rpc(this.svc, "log_qualification_field", { p_prospect: this.ctx.prospect.id, p_field: field, p_value: value });
     return { result: { ok: true, output: { recorded: true, field } }, rule: null };
+  }
+
+  // --- record_lost_reason ---------------------------------------------------
+  async recordLostReason(input: Record<string, unknown>) {
+    const reason = String(input.reason ?? "");
+    if (!(LOST_REASONS as readonly string[]).includes(reason)) throw new AppError(400, "invalid_reason", "Unknown reason");
+    await rpc(this.svc, "note_lost_reason", { p_prospect: this.ctx.prospect.id, p_reason: reason, p_said_no: input.said_no === true });
+    return { result: { ok: true, output: { recorded: true, reason } }, rule: null };
   }
 
   // --- schedule_followup -----------------------------------------------------

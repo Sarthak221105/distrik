@@ -5,6 +5,7 @@
 //
 // POST { manufacturer_id, from_phone, profile_name?, text?, media?: { type: "document"|"image", filename, mime, base64 },
 //        cart?: { product_id, qty }[], about_product_id?, (what a buyer does in the WhatsApp catalogue)
+//        form?: { shop_name?, business_type?, area?, gstin?, monthly_volume? } (fills in the form this buyer was sent)
 //        referral?: { source_id, source_type?: "ad"|"post", headline?, body?, ctwa_clid? } }
 //      referral simulates a buyer arriving from a Click to WhatsApp ad or boosted post.
 // POST { manufacturer_id, indiamart: { mobile, name?, company?, city?, product?, message?, query_id? } }
@@ -59,7 +60,10 @@ Deno.serve(async (req) => {
     const cart = (Array.isArray(body.cart) ? body.cart as Record<string, unknown>[] : []).slice(0, 30)
       .map((x) => ({ id: requireUuid(x.product_id, "cart"), qty: Math.max(1, Math.min(100_000, Math.floor(Number(x.qty) || 1))) }));
     const about = body.about_product_id ? requireUuid(body.about_product_id, "about_product_id") : null;
-    if (!text && !media && !cart.length) throw new AppError(400, "invalid_text", "Send text or media", "text");
+    const form = body.form && typeof body.form === "object"
+      ? Object.fromEntries(Object.entries(body.form as Record<string, unknown>).slice(0, 10).map(([k, v]) => [k, String(v ?? "").slice(0, 300)]))
+      : null;
+    if (!text && !media && !cart.length && !form) throw new AppError(400, "invalid_text", "Send text or media", "text");
 
     const svc = serviceClient();
     const { data: mfr } = await svc.from("manufacturers").select("id, whatsapp_phone_number_id, whatsapp_display_number").eq("id", mid).maybeSingle();
@@ -105,6 +109,14 @@ Deno.serve(async (req) => {
       }).filter(([, v]) => v !== undefined)) as Record<string, string>;
     }
 
+    let token: string | null = null;
+    if (form) {
+      const { data } = await svc.from("ad_arrivals").select("id, conversations!inner(contacts!inner(phone_e164))").eq("manufacturer_id", mid)
+        .eq("conversations.contacts.phone_e164", `+${from}`).not("form_sent_at", "is", null).order("form_sent_at", { ascending: false }).limit(1).maybeSingle();
+      token = (data as { id: string } | null)?.id ?? null;
+      if (!token) throw new AppError(400, "no_form", "This buyer has not been sent the form", "form");
+    }
+
     const payload = buildMetaInboundPayload({
       phoneNumberId: mfr.whatsapp_phone_number_id,
       displayNumber: mfr.whatsapp_display_number,
@@ -116,6 +128,7 @@ Deno.serve(async (req) => {
       referral,
       order: cart.length ? { catalogueId: "sandbox", items: cart } : null,
       aboutProduct: about ? { catalogueId: "sandbox", id: about } : null,
+      form: form && token ? { token, fields: form } : null,
     });
     const result = await processWebhookPayload(svc, getAdapter("whatsapp"), payload, log.child({ simulated: true, by: caller.userId }), preuploaded);
     return json({ ok: result.messages.every((m) => m.ok), provider_message_id: providerMessageId, results: result.messages });

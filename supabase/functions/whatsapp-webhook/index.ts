@@ -69,7 +69,8 @@ Deno.serve(async (req) => {
     const svc = serviceClient();
     const result = await processWebhookPayload(svc, adapter, payload, base.child({ provider: adapter.provider }));
     // Transient failures return 500 so the provider redelivers (ingestion is idempotent).
-    const transient = result.messages.some((m) => !m.ok && !m.permanent);
+    // A buyer's "stop marketing" that could not be saved counts too: it must not get lost.
+    const transient = result.messages.some((m) => !m.ok && !m.permanent) || result.statuses.some((s) => s.status === "user_preference" && s.error);
     return json(
       {
         ok: !transient,

@@ -9,6 +9,106 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      ad_arrivals: {
+        Row: {
+          arrived_at: string
+          campaign_id: string | null
+          conversation_id: string
+          created_at: string
+          first_reply_at: string | null
+          followups_off: string | null
+          form_arm: string | null
+          form_filled_at: string | null
+          form_sent_at: string | null
+          free_confirmed_at: string | null
+          free_until: string | null
+          id: string
+          manufacturer_id: string
+          message_id: string
+          prospect_id: string
+          slow_alert_at: string | null
+        }
+        Insert: {
+          arrived_at: string
+          campaign_id?: string | null
+          conversation_id: string
+          created_at?: string
+          first_reply_at?: string | null
+          followups_off?: string | null
+          form_arm?: string | null
+          form_filled_at?: string | null
+          form_sent_at?: string | null
+          free_confirmed_at?: string | null
+          free_until?: string | null
+          id?: string
+          manufacturer_id: string
+          message_id: string
+          prospect_id: string
+          slow_alert_at?: string | null
+        }
+        Update: {
+          arrived_at?: string
+          campaign_id?: string | null
+          conversation_id?: string
+          created_at?: string
+          first_reply_at?: string | null
+          followups_off?: string | null
+          form_arm?: string | null
+          form_filled_at?: string | null
+          form_sent_at?: string | null
+          free_confirmed_at?: string | null
+          free_until?: string | null
+          id?: string
+          manufacturer_id?: string
+          message_id?: string
+          prospect_id?: string
+          slow_alert_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_arrivals_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_arrivals_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_arrivals_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_arrivals_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "ad_arrivals_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: true
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_arrivals_prospect_id_fkey"
+            columns: ["prospect_id"]
+            isOneToOne: false
+            referencedRelation: "prospects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ad_autopilot_actions: {
         Row: {
           ad_campaign_id: string | null
@@ -244,6 +344,7 @@ export type Database = {
           meta_adset_id: string | null
           meta_campaign_id: string | null
           meta_daily_budget_paise: number | null
+          meta_launched_at: string | null
           meta_review_status: string | null
           meta_sync_error: string | null
           meta_sync_pending: boolean
@@ -291,6 +392,7 @@ export type Database = {
           meta_adset_id?: string | null
           meta_campaign_id?: string | null
           meta_daily_budget_paise?: number | null
+          meta_launched_at?: string | null
           meta_review_status?: string | null
           meta_sync_error?: string | null
           meta_sync_pending?: boolean
@@ -338,6 +440,7 @@ export type Database = {
           meta_adset_id?: string | null
           meta_campaign_id?: string | null
           meta_daily_budget_paise?: number | null
+          meta_launched_at?: string | null
           meta_review_status?: string | null
           meta_sync_error?: string | null
           meta_sync_pending?: boolean
@@ -2179,6 +2282,7 @@ export type Database = {
       }
       followups: {
         Row: {
+          arrival_id: string | null
           attempt: number
           conversation_id: string
           created_at: string
@@ -2186,10 +2290,13 @@ export type Database = {
           due_at: string
           id: string
           manufacturer_id: string
+          outcome: string | null
           reason: string
           status: Database["public"]["Enums"]["followup_status"]
+          step: string | null
         }
         Insert: {
+          arrival_id?: string | null
           attempt?: number
           conversation_id: string
           created_at?: string
@@ -2197,10 +2304,13 @@ export type Database = {
           due_at: string
           id?: string
           manufacturer_id: string
+          outcome?: string | null
           reason: string
           status?: Database["public"]["Enums"]["followup_status"]
+          step?: string | null
         }
         Update: {
+          arrival_id?: string | null
           attempt?: number
           conversation_id?: string
           created_at?: string
@@ -2208,10 +2318,19 @@ export type Database = {
           due_at?: string
           id?: string
           manufacturer_id?: string
+          outcome?: string | null
           reason?: string
           status?: Database["public"]["Enums"]["followup_status"]
+          step?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "followups_arrival_id_fkey"
+            columns: ["arrival_id"]
+            isOneToOne: false
+            referencedRelation: "ad_arrivals"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "followups_conversation_id_fkey"
             columns: ["conversation_id"]
@@ -2606,6 +2725,54 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "products"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_forms: {
+        Row: {
+          flow_id: string | null
+          manufacturer_id: string
+          mode: string
+          mode_since: string | null
+          reason: string | null
+          sandbox: boolean
+          state: string
+          updated_at: string
+        }
+        Insert: {
+          flow_id?: string | null
+          manufacturer_id: string
+          mode?: string
+          mode_since?: string | null
+          reason?: string | null
+          sandbox?: boolean
+          state?: string
+          updated_at?: string
+        }
+        Update: {
+          flow_id?: string | null
+          manufacturer_id?: string
+          mode?: string
+          mode_since?: string | null
+          reason?: string | null
+          sandbox?: boolean
+          state?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_forms_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_forms_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
           },
         ]
       }
@@ -4115,6 +4282,9 @@ export type Database = {
           last_checked_at: string | null
           lat: number | null
           lng: number | null
+          lost_reason: string | null
+          lost_reason_at: string | null
+          lost_reason_by: string | null
           manufacturer_id: string
           merged_into: string | null
           name: string
@@ -4164,6 +4334,9 @@ export type Database = {
           last_checked_at?: string | null
           lat?: number | null
           lng?: number | null
+          lost_reason?: string | null
+          lost_reason_at?: string | null
+          lost_reason_by?: string | null
           manufacturer_id: string
           merged_into?: string | null
           name: string
@@ -4213,6 +4386,9 @@ export type Database = {
           last_checked_at?: string | null
           lat?: number | null
           lng?: number | null
+          lost_reason?: string | null
+          lost_reason_at?: string | null
+          lost_reason_by?: string | null
           manufacturer_id?: string
           merged_into?: string | null
           name?: string
@@ -5435,6 +5611,7 @@ export type Database = {
         }
         Returns: string
       }
+      ad_chats_overview: { Args: { p_days?: number }; Returns: Json }
       ad_check_copy: {
         Args: {
           p_body: string
@@ -5481,6 +5658,21 @@ export type Database = {
         }[]
       }
       ad_launch_issues: { Args: { p_ad_campaign: string }; Returns: Json }
+      ad_lost_reasons: {
+        Args: { p_manufacturer: string; p_since: string }
+        Returns: {
+          area: number
+          bought: number
+          campaign_id: string
+          leads: number
+          moq: number
+          no_reply: number
+          other: number
+          price: number
+          product: number
+          talking: number
+        }[]
+      }
       ad_mapping_running: {
         Args: { p_ad: Database["public"]["Tables"]["ad_mappings"]["Row"] }
         Returns: boolean
@@ -5551,6 +5743,10 @@ export type Database = {
           p_spend_cap_paise?: number
         }
         Returns: undefined
+      }
+      ad_reply_speed: {
+        Args: { p_manufacturer: string; p_since: string }
+        Returns: Json
       }
       ad_set_ad_paused: {
         Args: { p_meta_ad: string; p_paused: boolean }
@@ -5703,6 +5899,7 @@ export type Database = {
           meta_adset_id: string | null
           meta_campaign_id: string | null
           meta_daily_budget_paise: number | null
+          meta_launched_at: string | null
           meta_review_status: string | null
           meta_sync_error: string | null
           meta_sync_pending: boolean
@@ -5766,6 +5963,7 @@ export type Database = {
         Args: { p_manufacturer: string; p_today?: string }
         Returns: Json
       }
+      autopilot_lock: { Args: { p_manufacturer: string }; Returns: undefined }
       autopilot_month: {
         Args: { p_manufacturer: string; p_today?: string }
         Returns: Json
@@ -5843,6 +6041,7 @@ export type Database = {
         Returns: undefined
       }
       catalogue_touch: { Args: { p_manufacturer: string }; Returns: undefined }
+      check_ad_replies: { Args: never; Returns: number }
       check_autopilots: { Args: never; Returns: number }
       claim_ai_turn: {
         Args: { p_max_attempts?: number; p_turn: string }
@@ -5868,6 +6067,7 @@ export type Database = {
       }
       claim_outbound_message: { Args: { p_message: string }; Returns: Json }
       close_cart: { Args: { p_cart: string }; Returns: undefined }
+      close_quiet_ad_chats: { Args: never; Returns: number }
       complete_rep_task: { Args: { p_task: string }; Returns: undefined }
       complete_tenant_activation: {
         Args: { p_actor?: string; p_application: string; p_owner_user: string }
@@ -5876,6 +6076,10 @@ export type Database = {
       compute_reorders: { Args: never; Returns: number }
       confirm_document: {
         Args: { p_approved_for_sharing?: boolean; p_document: string }
+        Returns: undefined
+      }
+      confirm_free_window: {
+        Args: { p_provider_message_id: string }
         Returns: undefined
       }
       confirm_order: {
@@ -6043,6 +6247,15 @@ export type Database = {
       enqueue_catalogue_syncs: { Args: never; Returns: number }
       enqueue_catalogues: { Args: never; Returns: number }
       enqueue_indiamart_pulls: { Args: never; Returns: number }
+      enqueue_lead_form: {
+        Args: {
+          p_arrival: string
+          p_body: string
+          p_button: string
+          p_turn?: string
+        }
+        Returns: string
+      }
       enqueue_outbound_message: {
         Args: {
           p_actor?: Database["public"]["Enums"]["message_actor"]
@@ -6095,9 +6308,18 @@ export type Database = {
         Args: { p_error?: string; p_status: string; p_turn: string }
         Returns: undefined
       }
+      finish_followup: {
+        Args: { p_followup: string; p_outcome?: string; p_sent: boolean }
+        Returns: undefined
+      }
       flag_prospect: {
         Args: { p_id: string; p_reason: string }
         Returns: undefined
+      }
+      followup_block: { Args: { p_arrival: string }; Returns: string }
+      followup_time: {
+        Args: { p_last_inbound: string; p_not_before?: string; p_step: string }
+        Returns: string
       }
       gst_state_code: { Args: { p_state: string }; Returns: string }
       has_permission: { Args: { p_permission: string }; Returns: boolean }
@@ -6155,6 +6377,18 @@ export type Database = {
       indiamart_vault_name: {
         Args: { p_manufacturer: string }
         Returns: string
+      }
+      ingest_form_reply: {
+        Args: {
+          p_fields: Json
+          p_from: string
+          p_phone_number_id: string
+          p_profile_name?: string
+          p_provider_message_id: string
+          p_sent_at?: string
+          p_token: string
+        }
+        Returns: Json
       }
       ingest_inbound_message: {
         Args: {
@@ -6223,6 +6457,17 @@ export type Database = {
         Args: { p_campaign: string; p_min_fit?: number }
         Returns: Json
       }
+      lead_form_made: {
+        Args: {
+          p_error?: string
+          p_flow: string
+          p_manufacturer: string
+          p_sandbox: boolean
+        }
+        Returns: undefined
+      }
+      lead_form_minimum: { Args: never; Returns: number }
+      lead_form_results: { Args: { p_manufacturer: string }; Returns: Json }
       lead_source_performance: {
         Args: { p_from: string; p_to: string }
         Returns: {
@@ -6274,6 +6519,15 @@ export type Database = {
       mark_message_sent: {
         Args: { p_message: string; p_provider_message_id: string }
         Returns: undefined
+      }
+      marketing_preference: {
+        Args: {
+          p_at?: string
+          p_from: string
+          p_phone_number_id: string
+          p_stop: boolean
+        }
+        Returns: boolean
       }
       match_knowledge: {
         Args: {
@@ -6332,6 +6586,10 @@ export type Database = {
         Returns: Json
       }
       normalize_phone_e164: { Args: { p_raw: string }; Returns: string }
+      note_lost_reason: {
+        Args: { p_prospect: string; p_reason: string; p_said_no?: boolean }
+        Returns: undefined
+      }
       notify_users: {
         Args: {
           p_body: string
@@ -6366,6 +6624,7 @@ export type Database = {
       }
       photo_under_review: { Args: { p_name: string }; Returns: boolean }
       pick_rep: { Args: { p_manufacturer: string }; Returns: string }
+      plan_ad_followup: { Args: { p_conversation: string }; Returns: string }
       process_approval_timers: { Args: never; Returns: number }
       process_due_followups: { Args: never; Returns: number }
       product_source_photo: {
@@ -6556,6 +6815,10 @@ export type Database = {
         }
         Returns: string
       }
+      save_lead_form: {
+        Args: { p_fields: Json; p_message: string; p_token: string }
+        Returns: boolean
+      }
       schedule_followup: {
         Args: {
           p_conversation: string
@@ -6615,6 +6878,7 @@ export type Database = {
         }
         Returns: Database["public"]["Enums"]["consent_status"]
       }
+      set_lead_form: { Args: { p_mode: string }; Returns: string }
       set_member_permissions: {
         Args: { p_permissions: string[]; p_user: string }
         Returns: string[]
@@ -6639,6 +6903,7 @@ export type Database = {
           p_idempotency_key?: string
           p_note?: string
           p_prospect: string
+          p_reason?: string
           p_to: Database["public"]["Enums"]["prospect_stage"]
         }
         Returns: Json
@@ -6664,6 +6929,14 @@ export type Database = {
       start_purchase_campaign: {
         Args: { p_daily_budget_paise: number; p_source: string }
         Returns: string
+      }
+      stop_ad_followups: {
+        Args: { p_conversation: string; p_why: string }
+        Returns: undefined
+      }
+      stop_marketing: {
+        Args: { p_contact: string; p_evidence: Json; p_source: string }
+        Returns: boolean
       }
       submit_ad_campaign: {
         Args: {
@@ -6709,6 +6982,18 @@ export type Database = {
           optimize_for: string
           waiting_reason: string
           waiting_since: string
+        }[]
+      }
+      sysadmin_ad_chats: {
+        Args: { p_days?: number }
+        Returns: {
+          followups_sent: number
+          form_mode: string
+          form_state: string
+          manufacturer_id: string
+          manufacturer_name: string
+          reasons: Json
+          speed: Json
         }[]
       }
       sysadmin_ad_creative_results: {

@@ -3,7 +3,7 @@
 // (the sandbox speaks the same payload format so simulations exercise the
 // exact production parsing code).
 
-import type { InboundExtra, InboundMessage, InboundReferral, StatusUpdate } from "./types.ts";
+import type { InboundExtra, InboundMessage, InboundReferral, MarketingPreference, StatusUpdate } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -35,8 +35,24 @@ export function parseReferral(r: Any): InboundReferral | null {
   return out.source_id || out.ctwa_clid || out.source_url ? out : null;
 }
 
-/** A cart, or a question asked from a product's page (docs read 2026-12-24). */
+/** The answers to a WhatsApp Flow come as a JSON string that includes the token we sent (docs read 2026-12-24). */
+function parseForm(raw: unknown): InboundExtra | null {
+  let a: Any;
+  try {
+    a = JSON.parse(String(raw));
+  } catch {
+    return null;
+  }
+  const token = str(a?.flow_token, 100);
+  if (!token) return null;
+  const fields = Object.entries(a).filter(([k, v]) => k !== "flow_token" && (typeof v === "string" || typeof v === "number")).slice(0, 20)
+    .map(([k, v]) => [k.slice(0, 40), str(v, 300) ?? ""]);
+  return { kind: "form", token, fields: Object.fromEntries(fields) };
+}
+
+/** A cart, a filled form, or a question asked from a product's page (docs read 2026-12-24). */
 function parseExtra(m: Any): InboundExtra | null {
+  if (m.type === "interactive" && m.interactive?.nfm_reply) return parseForm(m.interactive.nfm_reply.response_json);
   if (m.type === "order") {
     const items = (Array.isArray(m.order?.product_items) ? m.order.product_items : [])
       .map((x: Any) => ({ id: str(x?.product_retailer_id, 100) ?? "", qty: Math.floor(Number(x?.quantity)) }))
@@ -47,13 +63,13 @@ function parseExtra(m: Any): InboundExtra | null {
   return about ? { kind: "about_product", id: about } : null;
 }
 
-function* changeValues(payload: Any): Generator<Any> {
+function* changeValues(payload: Any, field = "messages"): Generator<Any> {
   if (!payload || typeof payload !== "object") return;
   const entries = Array.isArray(payload.entry) ? payload.entry : [];
   for (const entry of entries) {
     const changes = Array.isArray(entry?.changes) ? entry.changes : [];
     for (const change of changes) {
-      if (change?.field && change.field !== "messages") continue;
+      if ((change?.field ?? "messages") !== field) continue;
       if (change?.value && typeof change.value === "object") yield change.value;
     }
   }
@@ -133,7 +149,19 @@ export function parseMetaStatus(payload: unknown): StatusUpdate[] {
       const err = Array.isArray(s.errors) && s.errors.length
         ? [s.errors[0].code, s.errors[0].title, s.errors[0].error_data?.details].filter(Boolean).join(": ")
         : null;
-      out.push({ providerMessageId: String(s.id), status: String(s.status), at: tsToIso(s.timestamp), error: err });
+      out.push({ providerMessageId: String(s.id), status: String(s.status), at: tsToIso(s.timestamp), error: err, free: s.pricing?.type === "free_entry_point" });
+    }
+  }
+  return out;
+}
+
+/** Webhook field `user_preferences` (docs read 2026-12-24). A buyer who hides their number behind a username has no wa_id and can't be matched. */
+export function parseMetaPreferences(payload: unknown): MarketingPreference[] {
+  const out: MarketingPreference[] = [];
+  for (const value of changeValues(payload, "user_preferences")) {
+    for (const p of Array.isArray(value.user_preferences) ? value.user_preferences : []) {
+      if (!p?.wa_id || p.category !== "marketing_messages" || !["stop", "resume"].includes(p.value)) continue;
+      out.push({ phoneNumberId: String(value?.metadata?.phone_number_id ?? ""), from: String(p.wa_id), stop: p.value === "stop", at: tsToIso(p.timestamp) });
     }
   }
   return out;
@@ -176,6 +204,7 @@ export function buildMetaInboundPayload(opts: {
   /** A cart: the prices are filled in as WhatsApp would, so tests prove they are ignored. */
   order?: { catalogueId: string; items: { id: string; qty: number; price?: number }[] } | null;
   aboutProduct?: { catalogueId: string; id: string } | null;
+  form?: { token: string; fields: Record<string, string> } | null;
 }): Record<string, unknown> {
   const ts = String(opts.timestamp ?? Math.floor(Date.now() / 1000));
   // deno-lint-ignore no-explicit-any
@@ -187,6 +216,12 @@ export function buildMetaInboundPayload(opts: {
       mime_type: opts.media.mime,
       ...(opts.media.type === "document" ? { filename: opts.media.filename ?? "document.pdf" } : {}),
       ...(opts.text ? { caption: opts.text } : {}),
+    };
+  } else if (opts.form) {
+    message.type = "interactive";
+    message.interactive = {
+      type: "nfm_reply",
+      nfm_reply: { name: "flow", body: "Sent", response_json: JSON.stringify({ ...opts.form.fields, flow_token: opts.form.token }) },
     };
   } else if (opts.order) {
     message.type = "order";

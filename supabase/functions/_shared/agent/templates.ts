@@ -4,6 +4,9 @@ import type { Template } from "./context.ts";
 import type { Lang } from "./intents.ts";
 
 const PURPOSE_ALIASES: Record<string, string[]> = {
+  // A reminder may use the older nudge; a last message must say that it is the last.
+  followup_reminder: ["followup_reminder", "followup", "followup_nudge"],
+  followup_last: ["followup_last"],
   followup: ["followup", "follow_up", "followup_nudge"],
   approval_update: ["approval_update"],
   quotation_ready: ["quotation_ready", "quotation"],
@@ -19,6 +22,7 @@ export function pickTemplate(templates: Template[], purpose: string, lang: Lang,
   if (!matches.length) return null;
   const wantLang = lang === "en" ? "en" : "hi";
   const score = (t: Template) =>
+    ((t.purpose ?? "").toLowerCase() === aliases[0] || t.name.toLowerCase() === aliases[0] ? 4 : 0) +
     (t.language.toLowerCase().startsWith(wantLang) ? 2 : 0) + (manufacturerId && t.manufacturer_id === manufacturerId ? 1 : 0);
   return [...matches].sort((a, b) => score(b) - score(a))[0];
 }

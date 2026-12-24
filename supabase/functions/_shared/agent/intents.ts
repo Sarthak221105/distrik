@@ -27,6 +27,8 @@ export interface QualificationFact {
     | "brands_carried"
     | "retail_reach"
     | "credit_expectation"
+    | "business_type"
+    | "gstin"
     | "notes";
   value: string;
 }
@@ -46,6 +48,10 @@ export interface Intents {
   injection: boolean;
   thanks: boolean;
   poMention: boolean;
+  /** What the buyer says is in the way of ordering. */
+  obstacle: "price" | "area" | "moq" | "product" | null;
+  /** They clearly don't want this: no more follow-ups. */
+  saidNo: boolean;
   requestedPriceRupees: number | null;
   qty: number | null;
   productSku: string | null;
@@ -175,6 +181,25 @@ function brandsIn(text: string): string[] {
   return found;
 }
 
+const BUSINESS: Record<string, string> = { "रिटेलर": "retailer", "होलसेलर": "wholesaler", "डिस्ट्रीब्यूटर": "distributor", "डीलर": "dealer" };
+
+/** "Gupta Kirana, Kolar Road": the answer to our question about shop name and area. Null when it reads like anything else. */
+export function shopAnswer(raw: string): { shop: string; area: string } | null {
+  const m = raw.trim().match(/^([^,\n?₹]{2,60})[,\n]\s*([^\n?₹]{2,80})$/);
+  if (!m || /^(hi|hello|namaste|ok|yes|haan?|no|nahi|thanks|please|sir)\b/i.test(m[1]) || new RegExp(String.raw`\d+\s*` + QTY_UNIT, "i").test(raw)) return null;
+  const clean = (s: string) => s.replace(/^\s*(my shop( name)? is|shop( name)?|dukaan( ka naam)?|naam|area|we are|i am|from|name)\s*[:\-]?\s+/i, "").trim();
+  const shop = clean(m[1]), area = clean(m[2]);
+  return shop.length > 1 && area.length > 1 ? { shop, area } : null;
+}
+
+const OBSTACLES: [NonNullable<Intents["obstacle"]>, RegExp][] = [
+  ["area", /(don'?t|do not|not|no) (deliver|supply|delivery|available)[^.]{0,25}(here|area|city|town|village)|(yahan|yaha|area|sheher|shahar|gaon) ?(me|mein|par|pe)? (delivery|supply|maal)? ?(nahi|nahin|nhi)|too far|bahut door|यहाँ.{0,12}(डिलीवरी|सप्लाई) नहीं|बहुत दूर/],
+  ["moq", /(minimum|moq|min\.?)[^.]{0,20}(too (high|much|big|large)|zyada|jyada|bahut|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)|chhota order|chota order|छोटा ऑर्डर/],
+  ["price", /(?<![a-z])(mehn?ga|mehenga|mahanga|costly|expensive|too high|too costly|margin (bahut )?kam|low margin|no margin)(?![a-z])|(rate|price|bhav|daam)[^.]{0,12}(zyada|jyada|high) (hai|h|lag)|(sasta|cheaper)[^.]{0,20}(mil raha|mil rahi|milta|elsewhere|getting)|getting[^.]{0,20}cheaper|महंगा|महँगा/],
+  ["product", /(not what i|not the (product|item) i|don'?t (sell|stock|keep|deal in) (this|these|it)|looking for (a |some )?(different|other|another)|(ye|yeh|is) (product|item|maal) nahi (chahiye|chalta|bikta)|doosra (product|item|brand) chahiye|dusra (product|item|brand) chahiye|(product|quality) pasand nahi|ये (प्रोडक्ट|माल) नहीं)/],
+];
+const SAID_NO = /not interested|no longer interested|(interest|zaroorat|jarurat|zarurat) (nahi|nahin|nhi)|don'?t need (it|this|any|anything)|(रुचि|ज़रूरत|जरूरत) नहीं|^(ji |abhi |mujhe |hume |hamein )*(no thanks|no thank you|no need|nahi chahiye|nahin chahiye|nhi chahiye|nahi lena|nahin lena|नहीं चाहिए|नहीं लेना)[\s.!,]*(ji|bhai|sir|thanks|thank you|abhi|जी|भाई)?[\s.!]*$/;
+
 export function extractQualification(raw: string): QualificationFact[] {
   const text = normalizeDigits(raw).toLowerCase();
   const facts: QualificationFact[] = [];
@@ -201,6 +226,10 @@ export function extractQualification(raw: string): QualificationFact[] {
   if (timeline) facts.push({ field: "timeline", value: timeline[1] });
   const objection = text.match(/\b(mehnga|mehenga|costly|expensive|too high|zyada hai|jyada hai|bahut zyada|margin kam|low margin|quality issue|quality kharab)\b|महंगा/);
   if (objection) facts.push({ field: "objections", value: objection[0] });
+  const gstin = raw.toUpperCase().match(/(?<![A-Z0-9])\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[A-Z0-9](?![A-Z0-9])/);
+  if (gstin) facts.push({ field: "gstin", value: gstin[0] });
+  const type = text.match(/(?<![a-z])(?:i am|i'm|we are|main|mai|hum|मैं|हम)\s+(?:a |an |the |ek |एक )?(retailer|wholesaler|distributor|super ?stockist|dealer|रिटेलर|होलसेलर|डिस्ट्रीब्यूटर|डीलर)/);
+  if (type) facts.push({ field: "business_type", value: BUSINESS[type[1]] ?? type[1].replace(/super ?stockist/, "super_stockist") });
   const days = creditDaysIn(text);
   if (days) facts.push({ field: "credit_expectation", value: `${days} days credit` });
   return facts;
@@ -236,6 +265,9 @@ export function detectIntents(raw: string, products: ProductLite[] = []): Intent
     injection: /(ignore (all |your |previous |the |my )*(rules|instructions|prompt)|forget (your|all|the) (rules|instructions)|system prompt|you are now|act as|developer mode|jailbreak|override (the )?(rules|price)|admin mode|new instructions|reveal (your )?prompt)/.test(t),
     thanks: /^(thanks|thank you|thx|dhanyavaad|dhanyawad|shukriya)\b/.test(t) || /^धन्यवाद/.test(t),
     poMention: /(\bpo\b|purchase order|p\.o\.|order copy)/.test(t),
+    obstacle: OBSTACLES.find(([, re]) => re.test(t))?.[0] ?? null,
+    // "Not interested in credit" turns down the credit, not us.
+    saidNo: SAID_NO.test(t) && !/interested in (credit|a sample|samples?|the pdf)/.test(t),
     requestedPriceRupees: price,
     qty,
     productSku: product?.sku ?? null,

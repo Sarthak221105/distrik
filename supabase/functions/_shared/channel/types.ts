@@ -15,6 +15,8 @@ export interface OutboundMessage {
   media?: { type: "document" | "image" | "audio" | "video"; url: string; filename?: string | null } | null;
   /** Product cards from the connected WhatsApp catalogue. */
   products?: { catalogueId: string; items: { id: string; section: string | null }[] } | null;
+  /** The short form about the buyer's shop, a WhatsApp Flow. The token comes back with the answers. */
+  form?: { flowId: string; button: string; token: string } | null;
 }
 
 export interface SendResult {
@@ -41,9 +43,10 @@ export interface InboundReferral {
   ctwa_clid: string | null;
 }
 
-/** What a buyer did in the WhatsApp catalogue. The prices WhatsApp puts in a cart are never read. */
+/** What a buyer did in the WhatsApp catalogue or in our form. The prices WhatsApp puts in a cart are never read. */
 export type InboundExtra =
   | { kind: "order"; items: { id: string; qty: number }[] }
+  | { kind: "form"; token: string; fields: Record<string, string> }
   | { kind: "about_product"; id: string };
 
 export interface InboundMessage {
@@ -64,6 +67,16 @@ export interface StatusUpdate {
   status: string;
   at: string;
   error: string | null;
+  /** Meta counted this message inside the free window an ad opens. */
+  free?: boolean;
+}
+
+/** A buyer turned marketing messages from this business off (or on again) inside WhatsApp. */
+export interface MarketingPreference {
+  phoneNumberId: string;
+  from: string;
+  stop: boolean;
+  at: string;
 }
 
 export interface DownloadedMedia {
@@ -77,6 +90,7 @@ export interface ChannelAdapter {
   send(message: OutboundMessage): Promise<SendResult>;
   parseInbound(payload: unknown): InboundMessage[];
   parseStatus(payload: unknown): StatusUpdate[];
+  parsePreferences(payload: unknown): MarketingPreference[];
   verifySignature(rawBody: string, headers: Headers): Promise<boolean>;
   downloadMedia(mediaId: string): Promise<DownloadedMedia | null>;
 }

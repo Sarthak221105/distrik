@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Label, NativeSelect } from "@/components/ui/input";
 import { EmptyState, ErrorState, Skeleton } from "@/components/domain/states";
 import { STAGES, StagePill } from "@/components/domain/badges";
+import { LostDialog } from "@/components/domain/lost-reason";
 import { ProspectCard, type PipelineProspect } from "@/components/manufacturer/prospect-card";
 import { stageBlockReason, useStageTransitions, type Stage } from "@/components/manufacturer/stage-menu";
 import { unwrapList, useProductsLite, useTeam } from "@/components/manufacturer/hooks";
@@ -46,6 +47,7 @@ export function PipelineBoard() {
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<Stage | null>(null);
   const [moving, setMoving] = useState<Set<string>>(new Set());
+  const [losing, setLosing] = useState<PipelineProspect | null>(null);
 
   const board = useQuery({
     queryKey: KEY,
@@ -86,8 +88,8 @@ export function PipelineBoard() {
   useRealtime({ table: "conversations", invalidate: [KEY] });
 
   const move = useRpc(
-    async (vars: { id: string; from: Stage; to: Stage }) =>
-      unwrap(await supabase.rpc("set_stage", { p_prospect: vars.id, p_to: vars.to })),
+    async (vars: { id: string; from: Stage; to: Stage; reason?: string }) =>
+      unwrap(await supabase.rpc("set_stage", { p_prospect: vars.id, p_to: vars.to, p_reason: vars.reason })),
     {
       success: (_d, v) => `Moved to ${t(`stage.${v.to}`)}`,
       onSuccess: (_d, v) => {
@@ -115,10 +117,14 @@ export function PipelineBoard() {
     },
   );
 
-  function requestMove(p: PipelineProspect, to: Stage) {
+  function requestMove(p: PipelineProspect, to: Stage, lost?: { reason?: string }) {
     const reason = stageBlockReason(p.stage, to, allowed);
     if (reason) {
       if (p.stage !== to) toast.error(`${p.name}: ${reason}`);
+      return;
+    }
+    if (to === "lost" && !lost) {
+      setLosing(p);
       return;
     }
     qc.setQueryData<BoardData>(KEY, (old) =>
@@ -132,7 +138,7 @@ export function PipelineBoard() {
         : old,
     );
     setMoving((s) => new Set(s).add(p.id));
-    move.mutate({ id: p.id, from: p.stage, to });
+    move.mutate({ id: p.id, from: p.stage, to, reason: lost?.reason });
   }
 
   const cities = useMemo(
@@ -324,6 +330,14 @@ export function PipelineBoard() {
           );
         })}
       </div>
+      <LostDialog
+        name={losing?.name ?? null}
+        onClose={() => setLosing(null)}
+        onConfirm={(reason) => {
+          if (losing) requestMove(losing, "lost", { reason });
+          setLosing(null);
+        }}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CloudOff, Phone, StickyNote } from "lucide-react";
 import { useViewer } from "@/components/providers";
+import { LostReasonField } from "@/components/domain/lost-reason";
 import { StagePill } from "@/components/domain/badges";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -196,6 +197,7 @@ export function StageSheet({
   const { write, busy, error } = useLeadWrite(target);
   const [to, setTo] = useState<ProspectStage | "">("");
   const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
   const options = STAGE_TRANSITIONS[current] ?? [];
 
   return (
@@ -215,12 +217,13 @@ export function StageSheet({
           e.preventDefault();
           if (!to) return;
           const ok = await write(
-            { kind: "stage", payload: { to, from: current, note: note.trim() || null } },
+            { kind: "stage", payload: { to, from: current, note: note.trim() || null, reason: (to === "lost" && reason) || null } },
             { done: `Moved to ${t(`stage.${to}`)}` },
           );
           if (ok) {
             setTo("");
             setNote("");
+            setReason("");
             onOpenChange(false);
           }
         }}
@@ -248,6 +251,7 @@ export function StageSheet({
             ))}
           </fieldset>
         )}
+        {to === "lost" && <LostReasonField value={reason} onChange={setReason} />}
         <Field label="Note (optional)" htmlFor="stage-note">
           <Textarea id="stage-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
         </Field>

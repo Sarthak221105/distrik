@@ -108,6 +108,13 @@ Works without any secret. Ads are made as plain layouts from the product's own p
 4. For the first company, leave every "may do without asking" box unticked for two weeks. It then only suggests, and you can compare its suggestions with your own judgement.
 5. It runs once a day after the nightly spend sync (2:30 am in India). The Ads page shows what it did; the console shows changes, undone changes and why it stopped.
 
+## 10. Follow-ups and the short form
+1. In the Meta app, subscribe the WhatsApp webhook to **user_preferences** next to **messages**. Without it, a buyer who stops marketing messages inside WhatsApp is noticed only when Meta refuses the next one.
+2. Each company has two new templates in English and Hindi, **ad_reminder** and **ad_last_message**. They are drafts: submit them to Meta for that company's number and mark them approved under **Templates**. Until then the plan ends after the second follow-up.
+3. Deploy `ai-reply`, `outbound-sender`, `whatsapp-webhook`, `simulate-inbound` and `catalogue-worker` together.
+4. The owner starts the form test under **Ads → After the tap → Short form**. Distrik makes the form on the company's WhatsApp account; if Meta refuses, the page shows the reason and the agent asks in the chat.
+5. Before the test, tap an ad on your own phone, fill in the form, and check the answers appear on the lead. Then say STOP and check that nothing more is planned.
+
 ## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
 The go-live test settles the first three; the first real ad settles the rest:
 - Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
@@ -123,5 +130,7 @@ The go-live test settles the first three; the first real ad settles the rest:
 - The "View catalogue" button next to a filled-in message in an ad. The fields are documented; an example with both is not. A refusal launches the ad without the button.
 - Whether India needs more product fields, such as origin or importer. If a product is refused, Meta's reason is shown next to it.
 - When exactly WhatsApp demands the Indian seller details. We always send them first.
+- The WhatsApp form follows Meta's documented format, but no real account has accepted it yet.
+- Buyers who hide their phone number behind a WhatsApp username: a "stop marketing" from them can't be matched to a lead. Their STOP in the chat still works.
 - What a budget change does to Meta's learning phase, and any daily limit on budget changes for a campaign. The documented limits are four changes an hour and one edit every 30 seconds. We change a budget at most once in three days, by a fifth at most.
 - The exact ad set for ads that look for buyers. Meta's Click to WhatsApp guide allows the sales objective, another page leaves WhatsApp off it, and none shows the full request. Ask Meta settles it per account.

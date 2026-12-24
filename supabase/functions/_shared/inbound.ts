@@ -156,7 +156,12 @@ export async function processInboundMessage(
       p_media_mime: mediaPath ? mediaMime : null,
       p_media_filename: mediaPath ? mediaFilename : null,
     };
-    const result = msg.extra
+    const result = msg.extra?.kind === "form"
+      ? await rpc<Record<string, unknown>>(svc, "ingest_form_reply", {
+        p_token: msg.extra.token, p_fields: msg.extra.fields, p_phone_number_id: msg.phoneNumberId, p_from: msg.from,
+        p_provider_message_id: msg.providerMessageId, p_sent_at: msg.sentAt, p_profile_name: msg.profileName,
+      })
+      : msg.extra
       ? await rpc<Record<string, unknown>>(svc, "ingest_inbound_rich", { ...common, p_extra: msg.extra })
       : await rpc<Record<string, unknown>>(svc, "ingest_inbound_message", common);
 
@@ -205,10 +210,21 @@ export async function processWebhookPayload(
         p_at: s.at,
         p_error: s.error,
       });
+      if (s.free) await rpc(svc, "confirm_free_window", { p_provider_message_id: s.providerMessageId });
       statusResults.push({ provider_message_id: s.providerMessageId, status: s.status, applied: Boolean(applied) });
     } catch (e) {
       log.error("status_failed", { provider_message_id: s.providerMessageId, error: errorMessage(e) });
       statusResults.push({ provider_message_id: s.providerMessageId, status: s.status, applied: false, error: errorMessage(e) });
+    }
+  }
+  for (const p of adapter.parsePreferences(payload)) {
+    try {
+      await rpc(svc, "marketing_preference", { p_phone_number_id: p.phoneNumberId, p_from: p.from, p_stop: p.stop, p_at: p.at });
+      log.info("marketing_preference", { stop: p.stop });
+    } catch (e) {
+      // Reported as a failed status, so that Meta delivers it again: a buyer's "stop" must not get lost.
+      log.error("marketing_preference_failed", { error: errorMessage(e) });
+      statusResults.push({ provider_message_id: "", status: "user_preference", applied: false, error: errorMessage(e) });
     }
   }
   return { messages, statuses: statusResults };

@@ -520,6 +520,16 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - Every Monday the owner gets a summary in the app and by email: spend, new customers, cost per first order, what changed and one next step.
 - Not yet tested with a real Meta account.
 
+### After the tap: free window, follow-ups, short form, lost reasons
+- **Free window:** each arrival from an ad is recorded with the time of the first answer. When Distrik answers within 24 hours, Meta does not charge for messages in the next 7 days (Meta's pages, read 24 December 2026; phones only, not WhatsApp on a computer). The chat and the Ads page show it. Free or not, only approved templates may be sent more than 24 hours after the buyer's last message.
+- **Follow-ups:** the rate list after 3 hours, a small first order or a sample after 20 hours, a reminder after 3 days, a last message after 6 days, all counted from the buyer's last message and never between 9 pm and 9 am in India. The first two are plain replies inside the 24 hours and name no price. The reminder and the last message are Meta marketing templates.
+- **They stop at once** when the buyer replies, orders, says STOP or "not interested", when a person writes or takes the chat over, or when the lead is lost; a message already in the queue is withdrawn too. After a reply and a new silence only the steps not sent yet follow. The times are our choice. A rule under Rules → Follow up switches them off.
+- **Offers need an opt in.** Every marketing template to a buyer who has not opted in is refused when it is queued and again when it is sent, whoever sends it. A buyer who stops marketing messages inside WhatsApp, or whom Meta reports as having stopped them, loses the opt in; replies to their own messages go on.
+- **Short form:** a WhatsApp form asks for shop name, type of business, area, monthly need and GSTIN (optional), and saves into the same qualification fields as the chat. Skipped, or not available, the agent asks once in the chat. It is off at first. A test gives it to half of the new buyers; only after 30 on each side can the owner make it the default, and the comparison leads with orders, not with forms filled in.
+- **Speed:** a first answer that takes longer than 60 seconds alerts the owner and sales heads, grouped when several wait; the admin sees how fast each company answers.
+- **Lost reasons:** price, area, minimum order, product, no reply or other. The agent records what the buyer says; a person who marks a lead lost is asked why, and that answer wins. A week of silence counts as no reply. The Ads page shows them by campaign, next to orders; the admin sees counts only.
+- Not yet tested with a real WhatsApp account.
+
 ### IndiaMART Lead Manager
 - The owner connects with a CRM key (pull: Distrik checks about every 6 minutes, within IndiaMART's one call per 5 minutes; regular use also keeps the key from expiring) or a webhook URL (push: enquiries arrive in seconds). The key is kept in Vault; only a hash of the webhook secret is stored.
 - Each enquiry becomes a prospect with consent none: IndiaMART has no reply API and the buyer has not written on WhatsApp. The assigned rep gets a call task due in 10 minutes, with the enquiry and a click to chat link; overdue calls go to the owner and sales heads. When the buyer writes on WhatsApp, the task closes and the normal flow takes over.
@@ -555,6 +565,7 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 
 - No trade price appears in the WhatsApp catalogue, the PDF or the web page. Nothing is public before the manufacturer approves.
 - Over 30 made-up days in which Meta overspends every budget, autopilot never passes the approved month, and it changes nothing on thin data.
+- A STOP ends the follow-ups at once, and no offer reaches a buyer who has not opted in, whoever sends it.
 - A cart is quoted at the trade price, never at a price WhatsApp sent, and never twice.
 
 ### Going live

@@ -24,7 +24,10 @@ interface Claimed {
   media_type: "document" | "image" | "audio" | "video" | null;
   media_filename: string | null;
   template: { name: string; language: string; params: unknown } | null;
-  interactive: { items: { id: string; name: string; section: string | null }[]; catalogue_id: string | null; slug: string | null } | null;
+  interactive:
+    | { kind: "form"; token: string; button: string; flow_id: string | null }
+    | { kind: "products"; items: { id: string; name: string; section: string | null }[]; catalogue_id: string | null; slug: string | null }
+    | null;
   attempts: number;
 }
 
@@ -63,6 +66,7 @@ serveWorker<{ message_id: string }>({
         };
       }
       const params = Array.isArray(claimed.template?.params) ? (claimed.template!.params as unknown[]).map(String) : [];
+      const x = claimed.interactive, cards = x?.kind === "products" ? x : null;
       const message: OutboundMessage = {
         messageId: claimed.message_id,
         channel: claimed.channel,
@@ -71,19 +75,22 @@ serveWorker<{ message_id: string }>({
         body: claimed.body,
         template: claimed.template ? { name: claimed.template.name, language: claimed.template.language, params } : null,
         media,
-        products: claimed.interactive?.catalogue_id ? { catalogueId: claimed.interactive.catalogue_id, items: claimed.interactive.items } : null,
+        products: cards?.catalogue_id ? { catalogueId: cards.catalogue_id, items: cards.items } : null,
+        form: x?.kind === "form" && x.flow_id ? { flowId: x.flow_id, button: x.button, token: x.token } : null,
       };
       // Cards Meta will not send (an item just went back into review, say) still reach the buyer as a list and a link.
+      // The words around the form ask for the same things, so a form Meta refuses still does its job.
       const asText = (): OutboundMessage => {
-        const x = claimed.interactive!, page = x.slug ? `${config.appUrl()}/c/${x.slug}` : null;
-        return { ...message, products: null, body: [claimed.body, ...x.items.slice(0, 10).map((i) => `• ${i.name}`), page].filter(Boolean).join("\n") };
+        if (!cards) return { ...message, form: null };
+        const page = cards.slug ? `${config.appUrl()}/c/${cards.slug}` : null;
+        return { ...message, products: null, body: [claimed.body, ...cards.items.slice(0, 10).map((i) => `• ${i.name}`), page].filter(Boolean).join("\n") };
       };
       let sent;
       try {
-        sent = await adapter.send(claimed.interactive && !message.products ? asText() : message);
+        sent = await adapter.send(x && !message.products && !message.form ? asText() : message);
       } catch (e) {
-        if (!message.products || !(e instanceof ChannelError) || e.retryable) throw e;
-        log.warn("product_cards_refused", { error: errorMessage(e) });
+        if ((!message.products && !message.form) || !(e instanceof ChannelError) || e.retryable) throw e;
+        log.warn(message.form ? "form_refused" : "product_cards_refused", { error: errorMessage(e) });
         sent = await adapter.send(asText());
       }
       await rpc(svc, "mark_message_sent", { p_message: claimed.message_id, p_provider_message_id: sent.providerMessageId });

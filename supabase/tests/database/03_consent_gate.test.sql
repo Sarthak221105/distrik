@@ -8,7 +8,7 @@ begin
   perform set_config('request.jwt.claims', '', true);
 end $$;
 
-select plan(11);
+select plan(12);
 select pg_temp.as_service();
 
 -- A discovered contact with no consent, given an open window to isolate the consent rule.
@@ -35,8 +35,11 @@ select throws_ok($$ select enqueue_outbound_message((select conversation_id from
   'P0001', 'window_closed', 'outside the window without a template is rejected');
 
 select lives_ok($$ select enqueue_outbound_message((select conversation_id from t), null,
-  (select id from message_templates where name = 'followup_nudge')) $$,
+  (select id from message_templates where name = 'approval_update')) $$,
   'outside the window an approved template is allowed');
+select throws_ok($$ select enqueue_outbound_message((select conversation_id from t), null,
+  (select id from message_templates where name = 'followup_nudge')) $$,
+  'P0001', 'opt_in_required', 'but an offer only to a buyer who agreed to offers');
 
 select throws_ok($$ select enqueue_outbound_message((select conversation_id from t), null,
   (select id from message_templates where name = 'festive_offer')) $$,

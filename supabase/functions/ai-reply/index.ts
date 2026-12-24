@@ -8,7 +8,7 @@
 import { aiEnabled, aiModel, isRetryableAiError } from "../_shared/ai.ts";
 import { describeError, runClaudeAgent, type Validation } from "../_shared/agent/claude_agent.ts";
 import { loadTurnContext, pendingInboundText, type Turn, type TurnContext } from "../_shared/agent/context.ts";
-import { cartReply, fallbackEvent, fallbackInbound } from "../_shared/agent/fallback_agent.ts";
+import { cartReply, fallbackEvent, fallbackInbound, planStep } from "../_shared/agent/fallback_agent.ts";
 import { detectIntents, detectLanguage, forcedEscalationReason, type Lang } from "../_shared/agent/intents.ts";
 import { holdingMessage, phrase } from "../_shared/agent/phrases.ts";
 import { pickTemplate, renderTemplate } from "../_shared/agent/templates.ts";
@@ -21,7 +21,7 @@ import { expandAllowed, validatePrices } from "../_shared/price_validator.ts";
 import { rpc } from "../_shared/supabase.ts";
 import { type JobContext, serveWorker } from "../_shared/worker.ts";
 
-const SKIP_CODES = ["ai_paused", "consent_required", "window_closed", "template_not_approved", "empty_message"];
+const SKIP_CODES = ["ai_paused", "consent_required", "opt_in_required", "window_closed", "template_not_approved", "empty_message"];
 
 serveWorker<{ turn_id: string }>({
   name: "ai-reply",
@@ -41,17 +41,26 @@ serveWorker<{ turn_id: string }>({
       await runTurn(jc, turn);
     } catch (e) {
       await rpc(jc.svc, "finish_ai_turn", { p_turn: turn.id, p_status: "failed", p_error: errorMessage(e) }).catch(() => {});
+      if (jc.readCt >= 5) await closeFollowup(jc.svc, turn, false, "failed").catch(() => {});
       throw e;
     }
   },
 });
 
-async function finish(svc: SupabaseClient, turnId: string, status: "done" | "skipped" | "failed", error?: string) {
-  await rpc(svc, "finish_ai_turn", { p_turn: turnId, p_status: status, p_error: error ?? null });
+async function finish(svc: SupabaseClient, turn: Turn, status: "done" | "skipped" | "failed", error?: string) {
+  await closeFollowup(svc, turn, status === "done" && !error, error);
+  await rpc(svc, "finish_ai_turn", { p_turn: turn.id, p_status: status, p_error: error ?? null });
+}
+
+/** A follow-up is over once its turn is, sent or not: left open it would hold up the next step for good. */
+async function closeFollowup(svc: SupabaseClient, turn: Turn, sent: boolean, why?: string) {
+  if (turn.reason !== "followup" || !turn.context?.followup_id) return;
+  await rpc(svc, "finish_followup", { p_followup: String(turn.context.followup_id), p_sent: sent, p_outcome: why ?? null });
 }
 
 function languageOf(ctx: TurnContext): Lang {
-  const text = pendingInboundText(ctx);
+  // A filled form or a photo has no words: the language is the one they wrote in before.
+  const text = pendingInboundText(ctx) || [...ctx.messages].reverse().find((m) => m.direction === "inbound" && m.body)?.body;
   return text ? detectLanguage(text) : "en";
 }
 
@@ -63,14 +72,24 @@ function productName(ctx: TurnContext, id?: unknown): string {
 }
 
 /** First contact from an ad, QR code or expo: tell the agent where the buyer came from and what to learn. */
-function arrivalNote(c: Record<string, unknown>): string {
+function arrivalNote(c: Record<string, unknown>, form: boolean): string {
   const clean = (v: unknown) => String(v ?? "").replace(/[\r\n"]+/g, " ").trim().slice(0, 160);
   const where = c.lead_source === "ctwa_ad"
     ? (c.ad_headline ? `a Click to WhatsApp ad titled "${clean(c.ad_headline)}"` : "a Click to WhatsApp ad")
     : `the manufacturer's ${clean(c.lead_source)} link${c.lead_source_label ? ` (${clean(c.lead_source_label)})` : ""}`;
-  return `This buyer has just written for the first time, from ${where}. Welcome them, answer what they asked, and ` +
-    "learn naturally over the conversation: shop or firm name, type of business, area, GSTIN and monthly volume " +
-    "(record each with log_qualification_field).";
+  return `This buyer has just written for the first time, from ${where}. Welcome them, answer what they asked` + (form
+    ? ". A short form that asks for their shop name, type of business, area, GSTIN and monthly need goes out right after your reply, so don't ask for these yourself."
+    : ", and learn naturally over the conversation: shop or firm name, type of business, area, GSTIN and monthly volume (record each with log_qualification_field).");
+}
+
+/** What the short form still needs from the agent. */
+function formNote(ctx: TurnContext): string {
+  const a = ctx.arrival, x = ctx.trigger?.interactive;
+  if (x?.kind === "form_reply") return "The buyer filled in the short form; the answers are saved already. Thank them briefly, don't ask for the same things again, and ask which product and quantity they need. ";
+  if (a?.form_sent_at && !a.form_filled_at && !ctx.prospect.qualification.shop_name) {
+    return "The buyer did not fill in the short form. Answer first, then ask for their shop name and area in the chat, unless you have asked already. ";
+  }
+  return "";
 }
 
 function eventDescription(ctx: TurnContext): string {
@@ -81,8 +100,8 @@ function eventDescription(ctx: TurnContext): string {
         return "The buyer sent a cart from the WhatsApp catalogue. It is a request, not an order. Call quote_cart, then tell them what happens next in one or two sentences.";
       }
       if (c.po_id) return "The buyer sent a purchase order document. Thank them and say the team will verify it against the quotation.";
-      if (c.lead_source) return arrivalNote(c) + " Reply to the buyer's latest message(s). Use tools for any facts or prices.";
-      return "Reply to the buyer's latest message(s). Use tools for any facts or prices.";
+      if (c.lead_source) return arrivalNote(c, ctx.arrival?.form_arm === "form" && !ctx.arrival.form_sent_at) + " Reply to the buyer's latest message(s). Use tools for any facts or prices.";
+      return formNote(ctx) + "Reply to the buyer's latest message(s). Use tools for any facts or prices.";
     case "approval_decided": {
       const appr = ctx.approvals.find((a) => a.id === c.approval_id);
       const kind = appr?.kind ?? "request";
@@ -116,11 +135,17 @@ async function runTurn(jc: JobContext, turn: Turn) {
 
   if (ctx.conversation.ai_paused) {
     log.info("turn_skipped", { why: "ai_paused" });
-    return finish(svc, turn.id, "skipped", "ai_paused");
+    return finish(svc, turn, "skipped", "ai_paused");
   }
   if (!["engaged", "opted_in"].includes(ctx.consent)) {
     log.info("turn_skipped", { why: "consent_" + ctx.consent });
-    return finish(svc, turn.id, "skipped", "consent_" + ctx.consent);
+    return finish(svc, turn, "skipped", "consent_" + ctx.consent);
+  }
+
+  // They wrote while this waited: their message gets an answer of its own.
+  if (turn.reason === "followup" && ctx.conversation.last_inbound_at && ctx.conversation.last_inbound_at > turn.created_at) {
+    log.info("turn_skipped", { why: "buyer_replied" });
+    return finish(svc, turn, "skipped", "buyer_replied");
   }
 
   // Several quick buyer messages: let the newest turn answer them all.
@@ -131,7 +156,7 @@ async function runTurn(jc: JobContext, turn: Turn) {
         .in("status", ["queued", "running"]).maybeSingle();
       if (later) {
         log.info("turn_skipped", { why: "superseded", by: (later as { id: string }).id });
-        return finish(svc, turn.id, "skipped", "superseded_by_newer_message");
+        return finish(svc, turn, "skipped", "superseded_by_newer_message");
       }
     }
   }
@@ -142,7 +167,7 @@ async function runTurn(jc: JobContext, turn: Turn) {
       .eq("reason", "reorder_due").eq("status", "done").gte("completed_at", since).limit(1);
     if (recent?.length) {
       log.info("turn_skipped", { why: "reorder_already_reminded" });
-      return finish(svc, turn.id, "skipped", "reorder_reminder_already_sent");
+      return finish(svc, turn, "skipped", "reorder_reminder_already_sent");
     }
     const { data: rp } = await svc.from("reorder_predictions").select("last_order_date")
       .eq("prospect_id", ctx.prospect.id).eq("product_id", String(turn.context?.product_id ?? "")).maybeSingle();
@@ -180,19 +205,22 @@ async function runTurn(jc: JobContext, turn: Turn) {
     }
   }
 
+  /** A step of the plan after an ad. Fixed words, whichever agent runs: an offer can't slip in. */
+  const step = turn.reason === "followup" && turn.context?.step ? String(turn.context.step) : null;
   let reply: string | null = null;
   let template: { id: string; params: string[] } | null = null;
   let path: "claude" | "fallback" | "template" | "guardrail" = useClaude ? "claude" : "fallback";
 
   if (!ctx.windowOpen) {
     // Outside the session window: approved templates only, no free text.
-    if (turn.reason === "inbound_message") return finish(svc, turn.id, "skipped", "window_closed");
-    const purpose = ({ followup: "followup", approval_decided: "approval_update", approval_expired: "approval_update", reorder_due: "reorder", outreach_opener: "outreach_opener" } as Record<string, string>)[turn.reason] ?? "followup";
+    if (turn.reason === "inbound_message") return finish(svc, turn, "skipped", "window_closed");
+    if (step === "rate_list" || step === "first_order") return finish(svc, turn, "skipped", "window_closed");
+    const purpose = step ? (step === "last_message" ? "followup_last" : "followup_reminder") : ({ followup: "followup", approval_decided: "approval_update", approval_expired: "approval_update", reorder_due: "reorder", outreach_opener: "outreach_opener" } as Record<string, string>)[turn.reason] ?? "followup";
     const tpl = pickTemplate(ctx.templates, purpose, lang, ctx.manufacturer.id);
     if (!tpl) {
       log.warn("no_template", { purpose });
       await exec.logAction("reply", { reason: turn.reason, purpose }, {}, "template_required", "skipped:no_approved_template");
-      return finish(svc, turn.id, "skipped", `no approved template for ${purpose}`);
+      return finish(svc, turn, "skipped", `no approved template for ${purpose}`);
     }
     let quotationNumber = "";
     if (turn.context?.quotation_id) {
@@ -218,6 +246,7 @@ async function runTurn(jc: JobContext, turn: Turn) {
     // legal, contract terms, credit beyond policy.
     if (turn.reason === "inbound_message") {
       const intents = detectIntents(pendingInboundText(ctx), ctx.products);
+      if (intents.obstacle || intents.saidNo) await exec.run("record_lost_reason", { reason: intents.obstacle ?? "other", said_no: intents.saidNo });
       const maxDays = Number((ctx.manufacturer.settings as Record<string, unknown>)?.max_credit_days ?? 45);
       const reason = forcedEscalationReason(intents, maxDays);
       if (reason) {
@@ -231,6 +260,12 @@ async function runTurn(jc: JobContext, turn: Turn) {
     if (!reply && turn.reason === "inbound_message" && turn.context?.lead_source === "ctwa_ad" && !ctx.cart) {
       const p = ctx.products.find((x) => x.id === ctx.campaignProductIds[0]);
       if (p && ctx.cards.some((x) => x.id === p.id)) await exec.run("send_products", { product_skus: [p.sku] });
+    }
+
+    if (!reply && step) {
+      reply = await planStep(ctx, exec, lang, step);
+      path = "fallback";
+      if (!reply) return finish(svc, turn, "skipped", "nothing_to_say");
     }
 
     // The owner decided about a cart: say so.
@@ -270,8 +305,7 @@ async function runTurn(jc: JobContext, turn: Turn) {
   if (!reply) {
     log.info("no_reply", { path });
     await exec.applyEscalation();
-    await markFollowup(svc, turn);
-    return finish(svc, turn.id, "done", "no_reply");
+    return finish(svc, turn, "done", "no_reply");
   }
 
   // Final validation for every path (the Claude path validated already; this is cheap and catches templates too).
@@ -315,23 +349,30 @@ async function runTurn(jc: JobContext, turn: Turn) {
       await exec.logAction("reply", { reason: turn.reason, path }, { error: errorMessage(e) }, "enqueue_outbound_message", "blocked:" + code, { id: actionId });
       await exec.applyEscalation().catch(() => {});
       log.info("turn_skipped", { why: code });
-      return finish(svc, turn.id, "skipped", code);
+      return finish(svc, turn, "skipped", code);
     }
     if (isAppCode(e, "daily_cap_reached")) {
       await exec.logAction("reply", { reason: turn.reason }, { error: errorMessage(e) }, "daily_outbound_cap", "blocked:daily_cap_reached", { id: actionId });
-      return finish(svc, turn.id, "failed", "daily_cap_reached");
+      return finish(svc, turn, "failed", "daily_cap_reached");
     }
     throw e;
   }
 
   await exec.applyEscalation();
-  await markFollowup(svc, turn);
-  await finish(svc, turn.id, "done");
+  await sendForm(svc, ctx, exec, lang, path === "guardrail", log);
+  await finish(svc, turn, "done");
 }
 
-async function markFollowup(svc: SupabaseClient, turn: Turn) {
-  if (turn.reason === "followup" && turn.context?.followup_id) {
-    await svc.from("followups").update({ status: "done" }).eq("id", String(turn.context.followup_id));
+/** The short form goes out once, right after the first answer to a buyer from an ad who is on that side of the test. */
+async function sendForm(svc: SupabaseClient, ctx: TurnContext, exec: ToolExecutor, lang: Lang, held: boolean, log: Logger) {
+  const a = ctx.arrival, q = ctx.prospect.qualification;
+  if (ctx.turn.reason !== "inbound_message" || a?.form_arm !== "form" || a.form_sent_at || held || exec.escalation || ctx.cart || q.shop_name || !ctx.windowOpen) return;
+  try {
+    const id = await rpc<string | null>(svc, "enqueue_lead_form", { p_arrival: a.id, p_body: phrase(lang, "form_invite"), p_button: phrase(lang, "form_button"), p_turn: ctx.turn.id });
+    log.info("form_queued", { sent: Boolean(id) });
+  } catch (e) {
+    // The answer has gone out; without the form the agent asks in the chat.
+    log.warn("form_not_sent", { error: errorMessage(e) });
   }
 }
 

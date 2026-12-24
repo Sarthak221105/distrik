@@ -28,7 +28,7 @@ export type MutationStatus = "pending" | "synced" | "failed";
 
 export type CallLogPayload = { outcome: CallOutcome; notes: string; nextFollowup: string | null };
 export type NotePayload = { body: string };
-export type StagePayload = { to: ProspectStage; from: ProspectStage | null; note: string | null };
+export type StagePayload = { to: ProspectStage; from: ProspectStage | null; note: string | null; /** Absent in changes saved before it existed. */ reason?: string | null };
 
 type MutationBase = {
   id: string;

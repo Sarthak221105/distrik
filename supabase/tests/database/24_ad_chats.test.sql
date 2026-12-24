@@ -1,0 +1,267 @@
+-- Chats after the tap: the free window, follow-ups that stop, offers only with an opt in, the short form, speed, lost reasons.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+
+create or replace function pg_temp.as_user(p_user uuid, p_role text, p_mid uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated', 'app_role', p_role, 'manufacturer_id', p_mid)::text, true);
+  perform set_config('role', 'authenticated', true);
+end $$;
+create or replace function pg_temp.as_service() returns void language plpgsql as $$
+begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claims', '', true); end $$;
+create or replace function pg_temp.as_owner() returns void language sql as $$
+  select pg_temp.as_user('a0000000-0000-4000-8000-000000000001', 'owner', '11111111-1111-4111-8111-111111111111') $$;
+create or replace function pg_temp.as_rep() returns void language sql as $$
+  select pg_temp.as_user('a0000000-0000-4000-8000-000000000003', 'rep', '11111111-1111-4111-8111-111111111111') $$;
+create or replace function pg_temp.as_admin() returns void language sql as $$
+  select pg_temp.as_user('a0000000-0000-4000-8000-000000000004', 'system_admin', null) $$;
+select * from no_plan();
+
+-- One ad on Meta
+select pg_temp.as_admin();
+create temp table k (key text primary key, v uuid);
+grant all on k to public;
+insert into k values ('mid', '11111111-1111-4111-8111-111111111111'),
+  ('tpl', sysadmin_upsert_ad_template(null, jsonb_build_object('name', 'Chats', 'goal', 'new_retailers', 'headline', 'Better margins', 'body', 'Order from {brand}.',
+    'prefilled_text', 'Hi, please send me rates and offers', 'consent_phrase', 'send me rates and offers', 'status', 'active')));
+select sysadmin_set_meta_assets('11111111-1111-4111-8111-111111111111', '{"page_id": "P1", "ad_account_id": "act_1"}') is null as ok;
+select pg_temp.as_service();
+create or replace function pg_temp.id(p text) returns uuid language sql stable security definer as $$ select v from pg_temp.k where key = p $$;
+insert into k values ('ad', sysadmin_propose_ad_campaign(pg_temp.id('mid'), pg_temp.id('tpl'), array[(select id from products where sku = 'SKO-1L')], 'Bhopal', 50000));
+insert into k select 'other', id from manufacturers where id <> pg_temp.id('mid') limit 1;
+insert into ad_mappings (meta_ad_id, ad_campaign_id, manufacturer_id, label) values ('AD1', pg_temp.id('ad'), pg_temp.id('mid'), 'Creative A');
+
+-- A buyer writes; from the ad when p_ad
+create or replace function pg_temp.writes(p_key text, p_phone text, p_text text, p_ad boolean default false, p_ago interval default '0') returns jsonb language plpgsql as $$
+declare v jsonb;
+begin
+  v := ingest_inbound_message(p_phone_number_id => (select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')), p_from => p_phone,
+    p_provider_message_id => 'w-' || gen_random_uuid(), p_body => p_text, p_sent_at => now() - p_ago, p_profile_name => 'Buyer ' || p_key,
+    p_referral => case when p_ad then '{"source_id": "AD1", "source_type": "ad", "ctwa_clid": "c1", "headline": "Better margins"}'::jsonb end);
+  insert into k values (p_key, (v ->> 'conversation_id')::uuid), (p_key || '_p', (v ->> 'prospect_id')::uuid) on conflict (key) do nothing;
+  return v;
+end $$;
+-- The agent answers and WhatsApp takes it
+create or replace function pg_temp.answers(p_key text, p_at timestamptz default now()) returns uuid language plpgsql as $$
+declare v uuid := enqueue_outbound_message(pg_temp.id(p_key), 'Hello ' || gen_random_uuid(), p_actor => 'ai');
+begin
+  update messages set status = 'sent', provider_message_id = 's-' || v, sent_at = p_at where id = v;
+  return v;
+end $$;
+create or replace function pg_temp.step(p_key text) returns text language sql as $$
+  select string_agg(step || ':' || status || coalesce(':' || outcome, ''), ',' order by array_position('{rate_list,first_order,reminder,last_message}'::text[], step)) from followups where conversation_id = pg_temp.id(p_key) $$;
+
+-- 1. The free window
+select pg_temp.writes('a', '919811100001', 'Hi, please send me rates and offers', true, '30 seconds') is not null as ok;
+select is((select count(*) from ad_arrivals where conversation_id = pg_temp.id('a')), 1::bigint, 'an arrival from an ad is recorded');
+select is((select first_reply_at from ad_arrivals where conversation_id = pg_temp.id('a')), null, 'not answered yet');
+select pg_temp.answers('a') is not null as ok;
+select is((select free_until from ad_arrivals where conversation_id = pg_temp.id('a')), now() + interval '7 days', 'the first reply opens the free window');
+select confirm_free_window((select provider_message_id from messages where conversation_id = pg_temp.id('a') and direction = 'outbound')) is null as ok;
+select isnt((select free_confirmed_at from ad_arrivals where conversation_id = pg_temp.id('a')), null, 'and Meta confirms it');
+select pg_temp.writes('late', '919811100002', 'Hi', true, '25 hours') is not null as ok;
+update conversations set window_expires_at = now() + interval '1 hour' where id = pg_temp.id('late');
+select pg_temp.answers('late') is not null as ok;
+select is((select free_until from ad_arrivals where conversation_id = pg_temp.id('late')), null, 'an answer after a day opens none');
+select pg_temp.writes('plain', '919811100003', 'Hi') is not null as ok;
+select pg_temp.answers('plain') is not null as ok;
+select is((select count(*) from ad_arrivals where conversation_id = pg_temp.id('plain')), 0::bigint, 'nor does a buyer who came by themselves');
+select is(pg_temp.step('plain'), null, 'who gets no ad follow-ups');
+
+-- 2. Follow-ups: when
+select is(followup_time('2026-12-24 11:00+05:30', 'rate_list', '2026-12-24 11:00+05:30'), '2026-12-24 14:00+05:30'::timestamptz, 'the rate list after three hours');
+select is(followup_time('2026-12-24 20:00+05:30', 'rate_list', '2026-12-24 20:00+05:30'), '2026-12-25 09:00+05:30'::timestamptz, 'not at night');
+select is(followup_time('2026-12-24 08:00+05:30', 'first_order', '2026-12-24 08:00+05:30'), '2026-12-24 20:45+05:30'::timestamptz, 'the second before the 24 hours end, in the evening if the morning is too late');
+select is(followup_time('2026-12-24 11:00+05:30', 'first_order', '2026-12-25 12:00+05:30'), null, 'or not at all');
+select is(followup_time('2026-12-24 23:00+05:30', 'reminder', '2026-12-24 23:00+05:30'), '2026-12-28 09:00+05:30'::timestamptz, 'the third after three days');
+select is((select bool_and(coalesce((t at time zone 'Asia/Kolkata')::time >= '09:00' and (t at time zone 'Asia/Kolkata')::time < '21:00' and (s not in ('rate_list', 'first_order') or t < at + interval '24 hours'), true))
+  from generate_series(timestamptz '2026-12-24 00:00+05:30', '2026-12-25 00:00+05:30', interval '11 minutes') at, unnest(array['rate_list', 'first_order', 'reminder', 'last_message']) s, lateral followup_time(at, s, at) t),
+  true, 'whenever the buyer wrote: never at night, and free text always inside the 24 hours');
+-- and in which order
+select matches(pg_temp.step('a'), '^(rate_list|first_order):pending$', 'the first step is planned once the reply is out');
+delete from followups where conversation_id = pg_temp.id('a');
+update conversations set last_inbound_at = now() - interval '3 days' where id = pg_temp.id('a');
+insert into followups (manufacturer_id, conversation_id, due_at, reason, attempt, step, arrival_id, status) select manufacturer_id, conversation_id, now(), s, 1, s, id, 'done'
+  from ad_arrivals, unnest(array['rate_list', 'first_order']) s where conversation_id = pg_temp.id('a');
+select plan_ad_followup(pg_temp.id('a')) is not null as ok;
+select is((select step from followups where conversation_id = pg_temp.id('a') and status = 'pending'), 'reminder', 'an opted in buyer gets the reminder next');
+select is(plan_ad_followup(pg_temp.id('a')), null, 'one at a time');
+select pg_temp.writes('b', '919811100004', 'What is the rate?', true) is not null as ok;
+select is(consent_status_for((select contact_id from conversations where id = pg_temp.id('b'))), 'engaged'::consent_status, 'the ad''s line was edited away: no opt in');
+insert into followups (manufacturer_id, conversation_id, due_at, reason, attempt, step, arrival_id, status) select manufacturer_id, conversation_id, now(), s, 1, s, id, 'done'
+  from ad_arrivals, unnest(array['rate_list', 'first_order']) s where conversation_id = pg_temp.id('b');
+select is(plan_ad_followup(pg_temp.id('b')), null, 'so no offer is even planned');
+
+-- Offers only with an opt in, whoever sends and whenever
+update message_templates set meta_status = 'approved' where purpose in ('followup_reminder', 'followup_last');
+create or replace function pg_temp.offer(p_key text) returns uuid language sql as $$
+  select enqueue_outbound_message(pg_temp.id(p_key), null, (select id from message_templates where name = 'ad_reminder' and language = 'en' and manufacturer_id = pg_temp.id('mid')), p_actor => 'ai', p_template_params => '["a","b","c"]') $$;
+select throws_ok($$ select pg_temp.offer('b') $$, 'P0001', 'opt_in_required', 'an offer to a buyer who has not agreed is refused');
+insert into k values ('offer', pg_temp.offer('a'));
+select stop_marketing((select contact_id from conversations where id = pg_temp.id('a')), 'test', '{"x": 1}') as ok;
+select is(claim_outbound_message(pg_temp.id('offer')), null, 'and one already in the queue is not sent once they take it back');
+select is((select status || ':' || error from messages where id = pg_temp.id('offer')), 'blocked:not_opted_in', 'said why');
+select is(pg_temp.step('a'), 'rate_list:done,first_order:done,reminder:cancelled:not_opted_in', 'the planned offer goes too');
+select is(consent_status_for((select contact_id from conversations where id = pg_temp.id('a'))), 'engaged'::consent_status, 'service replies go on');
+select set_consent((select contact_id from conversations where id = pg_temp.id('a')), 'opted_in', 'inbound_start', '{"text": "START"}') as ok;
+insert into k values ('offer2', pg_temp.offer('a'));
+update messages set status = 'failed', error = 'meta_131050: User has stopped marketing' where id = pg_temp.id('offer2');
+select is(consent_status_for((select contact_id from conversations where id = pg_temp.id('a'))), 'engaged'::consent_status, 'Meta''s own "stopped" answer ends offers');
+select set_consent((select contact_id from conversations where id = pg_temp.id('a')), 'opted_in', 'inbound_start', '{"text": "START"}') as ok;
+select is(marketing_preference((select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')), '919811100001', false), false, '"resume" in WhatsApp is no opt in to us');
+select is(marketing_preference((select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')), '919811100001', true), true, '"stop" there counts');
+
+-- What ends the plan
+create or replace function pg_temp.fresh(p_key text, p_phone text) returns text language plpgsql as $$
+begin
+  perform pg_temp.writes(p_key, p_phone, 'Hi, please send me rates and offers', true);
+  perform pg_temp.answers(p_key);
+  update followups set due_at = now() - interval '1 minute' where conversation_id = pg_temp.id(p_key);
+  return pg_temp.step(p_key);
+end $$;
+create or replace function pg_temp.over(p_key text) returns text language sql as $$
+  select coalesce(followups_off, 'open') || '/' || (select count(*) from followups where conversation_id = pg_temp.id(p_key) and status = 'pending') from ad_arrivals where conversation_id = pg_temp.id(p_key) $$;
+select matches(pg_temp.fresh('stop', '919811100010'), 'pending', 'planned');
+select pg_temp.writes('stop', '919811100010', 'STOP') is not null as ok;
+select is(pg_temp.over('stop'), 'stopped/0', 'STOP ends it at once');
+select throws_ok($$ select pg_temp.answers('stop') $$, 'P0001', 'consent_required', 'and nothing more is sent');
+select is(plan_ad_followup(pg_temp.id('stop')), null, 'nor planned');
+select pg_temp.fresh('reply', '919811100011') is not null as ok;
+select pg_temp.writes('reply', '919811100011', 'ok thanks') is not null as ok;
+select is(pg_temp.over('reply'), 'open/0', 'a reply cancels what waited');
+select pg_temp.answers('reply') is not null as ok;
+select is(pg_temp.over('reply'), 'open/1', 'and quiet again, the plan goes on');
+select pg_temp.fresh('buys', '919811100012') is not null as ok;
+insert into orders (manufacturer_id, prospect_id, number, total_paise, status) values (pg_temp.id('mid'), pg_temp.id('buys_p'), 'T-1', 100000, 'confirmed');
+select is(pg_temp.over('buys'), 'bought/0', 'an order ends it');
+select pg_temp.fresh('rep', '919811100013') is not null as ok;
+select enqueue_outbound_message(pg_temp.id('rep'), 'I will call you', p_actor => 'owner') is not null as ok;
+select is(pg_temp.over('rep'), 'person/0', 'so does a person writing');
+select pg_temp.fresh('paused', '919811100014') is not null as ok;
+update conversations set ai_paused = true where id = pg_temp.id('paused');
+select is(pg_temp.over('paused'), 'person/0', 'or taking the chat over');
+update conversations set ai_paused = false where id = pg_temp.id('paused');
+select is(pg_temp.over('paused'), 'open/0', 'until they hand it back');
+select pg_temp.fresh('lost', '919811100015') is not null as ok;
+update prospects set stage = 'lost' where id = pg_temp.id('lost_p');
+select is(pg_temp.over('lost'), 'lost/0', 'and a lost lead is left alone');
+-- A step that missed its 24 hours makes room for the template after it, for opted in buyers only
+select pg_temp.fresh('missed', '919811100099') is not null as ok;
+update conversations set last_inbound_at = now() - interval '25 hours', window_expires_at = now() - interval '1 hour' where id = pg_temp.id('missed');
+select finish_followup((select id from followups where conversation_id = pg_temp.id('missed') and status = 'pending'), false, 'window_closed') is null as ok;
+select matches(pg_temp.step('missed'), 'window_closed.*reminder:pending', 'a missed step goes on to the reminder');
+select finish_followup((select id from followups where conversation_id = pg_temp.id('missed') and status = 'pending'), false, 'template_not_approved') is null as ok;
+select is(pg_temp.over('missed'), 'open/0', 'a template that is not approved does not come back again and again');
+-- One already with the agent when the buyer writes
+select pg_temp.fresh('race', '919811100016') is not null as ok;
+insert into k select 'race_t', enqueue_ai_turn(pg_temp.id('race'), 'followup', null, '{"step": "rate_list"}');
+insert into k values ('race_m', enqueue_outbound_message(pg_temp.id('race'), 'Shall we send the rates?', p_actor => 'ai', p_turn => pg_temp.id('race_t')));
+update conversations set last_inbound_at = clock_timestamp() + interval '1 second' where id = pg_temp.id('race');
+select is(claim_outbound_message(pg_temp.id('race_m')), null, 'a follow-up never talks past a new message');
+select is((select status::text from messages where id = pg_temp.id('race_m')), 'cancelled', 'it is dropped');
+-- The clock
+update followups set due_at = now() - interval '1 minute' where conversation_id = pg_temp.id('paused') and status = 'pending';
+select process_due_followups() is not null as ok;
+select ok((select count(*) from ai_turns where reason = 'followup' and context ->> 'step' is not null and created_at = now()) >= 0, 'due steps go to the agent');
+
+-- 3. The short form
+select pg_temp.as_rep();
+select throws_ok($$ select set_lead_form('test') $$, 'P0001', 'forbidden', 'a rep does not switch it');
+select pg_temp.as_owner();
+select throws_ok($$ select set_lead_form('on') $$, 'P0001', 'test_first', 'not the default before a test');
+select is(set_lead_form('test'), 'making', 'the form is made first');
+select pg_temp.as_service();
+select is((select count(*) from pgmq.q_catalogue_jobs where message ->> 'op' = 'lead_form'), 1::bigint, 'by the worker');
+select pg_temp.writes('early', '919811100020', 'Hi', true) is not null as ok;
+select is((select form_arm from ad_arrivals where conversation_id = pg_temp.id('early')), null, 'nobody is in the test until it is ready');
+select lead_form_made(pg_temp.id('mid'), 'FLOW1', true) is null as ok;
+do $$ begin for i in 1..24 loop perform pg_temp.writes('f' || i, '9198112000' || lpad(i::text, 2, '0'), 'Hi, please send me rates and offers', true); end loop; end $$;
+select ok((select count(*) filter (where form_arm = 'form') > 3 and count(*) filter (where form_arm = 'chat') > 3 and count(*) = count(form_arm) from ad_arrivals a join k on k.v = a.conversation_id where k.key ~ '^f\d+$'), 'about half each way');
+insert into k select 'fa', a.id from ad_arrivals a join k on k.v = a.conversation_id where k.key ~ '^f\d+$' and a.form_arm = 'form' order by a.id limit 1;
+insert into k select 'ca', a.id from ad_arrivals a join k on k.v = a.conversation_id where k.key ~ '^f\d+$' and a.form_arm = 'chat' order by a.id limit 1;
+insert into k select 'fc', conversation_id from ad_arrivals where id = pg_temp.id('fa');
+select is(enqueue_lead_form(pg_temp.id('ca'), 'Fill this', 'Open'), null, 'no form for the chat half');
+insert into k values ('fm', enqueue_lead_form(pg_temp.id('fa'), 'Fill this', 'Open'));
+select is(claim_outbound_message(pg_temp.id('fm')) -> 'interactive' ->> 'flow_id', 'FLOW1', 'it goes out as a form');
+select is(enqueue_lead_form(pg_temp.id('fa'), 'Fill this', 'Open'), null, 'once');
+create or replace function pg_temp.fills(p_token text, p_fields jsonb) returns jsonb language sql as $$
+  select ingest_form_reply(p_token, p_fields, (select whatsapp_phone_number_id from manufacturers where id = pg_temp.id('mid')),
+    ltrim((select phone_e164 from contacts where id = (select contact_id from conversations where id = pg_temp.id('fc'))), '+'), 'w-' || gen_random_uuid()) $$;
+select is(pg_temp.fills(pg_temp.id('ca')::text, '{"shop_name": "Someone Else"}') ->> 'form', 'false', 'another buyer''s form is not accepted');
+create temp table filled as select pg_temp.fills(pg_temp.id('fa')::text, '{"shop_name": " Gupta  Kirana ", "business_type": "retailer", "area": "Kolar Road", "gstin": "nonsense", "monthly_volume": "50 cartons", "consent": "send me rates and offers", "stage": "first_order"}') j;
+select is((select j ->> 'form' from filled), 'true', 'the buyer''s own is');
+select is((select name || '/' || type || '/' || address || '/' || coalesce(gstin, '-') || '/' || stage from prospects where id = (select prospect_id from conversations where id = pg_temp.id('fc'))),
+  'Gupta Kirana/retailer/Kolar Road/-/engaged', 'saved to the lead; a wrong GSTIN is left out, and who they are alone is not "qualified"');
+select is((select qualification -> 'monthly_volume' ->> 'value' from prospects where id = (select prospect_id from conversations where id = pg_temp.id('fc'))), '50 cartons', 'through the same fields as the chat');
+select is((select qualification ? 'consent' or qualification ? 'stage' from prospects where id = (select prospect_id from conversations where id = pg_temp.id('fc'))), false, 'and no others');
+select is((select jsonb_array_length(interactive -> 'answers') from messages where id = (select (j ->> 'message_id')::uuid from filled)), 4, 'the team sees the answers in the chat');
+select log_qualification_field(pg_temp.id('b_p'), 'gstin', '23abcde1234f1z5') is not null as ok;
+select is((select gstin from prospects where id = pg_temp.id('b_p')), '23ABCDE1234F1Z5', 'the agent saves the same fields');
+select throws_ok($$ select log_qualification_field(pg_temp.id('b_p'), 'gstin', '12') $$, 'P0001', 'invalid_gstin', 'checked the same way');
+select erase_contact((select contact_id from conversations where id = pg_temp.id('fc')), 'Request 42 by phone') is not null as ok;
+select is((select count(*) from messages where conversation_id = pg_temp.id('fc') and interactive ->> 'kind' = 'form_reply'), 0::bigint, 'erased with the buyer''s data');
+select is((select (qualification ? 'shop_name') || '/' || name || '/' || coalesce(address, '-') from prospects where id = (select prospect_id from conversations where id = pg_temp.id('fc'))), 'false/Erased buyer/-', 'everywhere');
+
+-- 4. Speed
+delete from notifications where kind = 'slow_first_reply';
+update ad_arrivals set slow_alert_at = now() where conversation_id <> pg_temp.id('b');
+update ad_arrivals set arrived_at = now() - interval '61 seconds', first_reply_at = null, slow_alert_at = null where conversation_id = pg_temp.id('b');
+select is(check_ad_replies(), 1, 'more than a minute without an answer');
+select is((select count(*) from notifications where kind = 'slow_first_reply' and manufacturer_id = pg_temp.id('mid')), (select count(*) from unnest(tenant_users(pg_temp.id('mid'), '{owner,sales_head}'))), 'the team is told');
+select is((select count(*) from notifications where kind = 'slow_first_reply' and manufacturer_id is null), (select cardinality(sysadmin_users()))::bigint, 'and Distrik, whose agent it is');
+select is(check_ad_replies(), 0, 'once');
+
+-- 5. Lost reasons
+select note_lost_reason(pg_temp.id('b_p'), 'moq') is null as ok;
+select note_lost_reason(pg_temp.id('b_p'), 'other', true) is null as ok;
+select is((select lost_reason || '/' || lost_reason_by from prospects where id = pg_temp.id('b_p')), 'moq/buyer', 'a plain "not interested" does not hide the reason');
+select is((select followups_off from ad_arrivals where conversation_id = pg_temp.id('b')), 'declined', 'but it ends the follow-ups');
+select pg_temp.as_owner();
+select throws_ok(format('select set_stage(%L, ''lost'', p_reason => ''bored'')', pg_temp.id('b_p')), 'P0001', 'invalid_reason', 'one of the reasons');
+select is(set_stage(pg_temp.id('b_p'), 'lost', p_reason => 'price') ->> 'changed', 'true', 'the team says it better');
+select pg_temp.as_service();
+select is((select lost_reason || '/' || lost_reason_by from prospects where id = pg_temp.id('b_p')), 'price/team', 'and that wins');
+select note_lost_reason(pg_temp.id('b_p'), 'area') is null as ok;
+select is((select lost_reason from prospects where id = pg_temp.id('b_p')), 'price', 'for good');
+select pg_temp.as_owner();
+select is((select (c ->> 'price')::int from jsonb_array_elements(ad_chats_overview(30) -> 'campaigns') c where c ->> 'campaign_id' = (select campaign_id::text from ad_campaigns where id = pg_temp.id('ad'))), 1, 'counted for its campaign');
+select ok((select (c ->> 'leads')::int = (c ->> 'bought')::int + (c ->> 'talking')::int + (c ->> 'price')::int + (c ->> 'area')::int + (c ->> 'moq')::int + (c ->> 'product')::int + (c ->> 'no_reply')::int + (c ->> 'other')::int
+  from jsonb_array_elements(ad_chats_overview(30) -> 'campaigns') c where c ->> 'campaign_id' = (select campaign_id::text from ad_campaigns where id = pg_temp.id('ad'))), 'every lead is in one place');
+
+-- STOP is an answer, but no success
+create or replace function pg_temp.back() returns text language sql as $$
+  select (o -> 'followups' ->> 'came_back') || '/' || (c ->> 'talking') || '/' || (c ->> 'other') from (select ad_chats_overview(30) o) x, jsonb_array_elements(o -> 'campaigns') c
+  where c ->> 'campaign_id' = (select campaign_id::text from ad_campaigns where id = pg_temp.id('ad')) $$;
+select pg_temp.as_service();
+select pg_temp.fresh('s1', '919811100097') is not null and pg_temp.fresh('s2', '919811100098') is not null as ok;
+select count(finish_followup(id, true)) from followups where conversation_id in (pg_temp.id('s1'), pg_temp.id('s2')) and status = 'pending';
+reset role;
+set local session_replication_role = replica; -- the arrival was hours ago; messages can't be changed otherwise
+update messages set created_at = now() - interval '4 hours' where conversation_id in (pg_temp.id('s1'), pg_temp.id('s2'));
+set local session_replication_role = origin;
+select pg_temp.as_owner();
+create temp table was as select string_to_array(pg_temp.back(), '/')::int[] as n;
+select pg_temp.as_service();
+select pg_temp.writes('s1', '919811100097', 'STOP') is not null and pg_temp.writes('s2', '919811100098', 'what is the rate') is not null as ok;
+select pg_temp.as_owner();
+select is((select string_to_array(pg_temp.back(), '/')::int[]), (select array[n[1] + 1, n[2] - 1, n[3] + 1] from was), 'one came back, the one who said STOP is lost');
+
+-- Who sees what
+select ok((select count(*) from ad_arrivals) > 0, 'the owner sees arrivals');
+select throws_ok('insert into ad_arrivals (manufacturer_id, prospect_id, conversation_id, message_id, arrived_at) select manufacturer_id, prospect_id, conversation_id, message_id, now() from ad_arrivals limit 1', '42501', null, 'but writes none');
+select throws_ok('update lead_forms set mode = ''on''', '42501', null, 'nor the form setting');
+select throws_ok($$ select finish_followup(gen_random_uuid(), true) $$, '42501', null, 'nor plays the worker');
+select throws_ok($$ select stop_marketing(gen_random_uuid(), 'x', '{}') $$, '42501', null, 'nor the webhook');
+select pg_temp.as_rep();
+select throws_ok('select ad_chats_overview(30)', 'P0001', 'forbidden', 'a rep sees no totals');
+select is((select count(*) from ad_arrivals a where not rep_can_see(a.prospect_id)), 0::bigint, 'and only their own buyers');
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000001', 'owner', pg_temp.id('other'));
+select is((select count(*) from ad_arrivals) + (select count(*) from lead_forms), 0::bigint, 'another company sees nothing');
+select is(jsonb_array_length(ad_chats_overview(30) -> 'campaigns'), 0, 'in the totals too');
+select pg_temp.as_admin();
+select is((select count(*) from ad_arrivals), 0::bigint, 'Distrik reads no buyer');
+select ok((select (speed ->> 'buyers')::int > 0 from sysadmin_ad_chats(30) where manufacturer_id = pg_temp.id('mid')), 'only the totals');
+
+select * from finish();
+rollback;

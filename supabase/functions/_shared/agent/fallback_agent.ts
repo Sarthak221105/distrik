@@ -4,7 +4,7 @@
 
 import type { Negotiation, Product, TurnContext } from "./context.ts";
 import { pendingInboundText } from "./context.ts";
-import { detectIntents, type Intents, type Lang } from "./intents.ts";
+import { detectIntents, type Intents, type Lang, shopAnswer } from "./intents.ts";
 import { phrase } from "./phrases.ts";
 import type { ToolExecutor } from "./tools.ts";
 
@@ -111,7 +111,10 @@ export async function cartReply(exec: ToolExecutor, lang: Lang, accept: boolean,
 /** "No", or a yes with something attached ("ok but not the oil"): neither is an agreement to the whole cart. */
 const NOT_THIS = /(?<![a-z])(no|nope|not|don'?t|nahi+n?|nai|mat|without|except|instead|only|sirf|but|lekin|magar|cancel|remove|hata(o|do| do)?|less|kam|zyada|jyada|change|badal\w*)(?![a-z])|(?<![\p{L}\p{M}])(नहीं|मत|लेकिन|सिर्फ|कम|ज़्यादा|ज्यादा|रद्द)(?![\p{L}\p{M}])/iu;
 /** "Yes, no problem" has a no in it and is a yes. "Quotation issue nahi karna" is a no. */
-const NO_TROUBLE = /(?<![a-z])(no|not an?|any) (problem|issue|worries|tension)|(koi )?(dikkat|problem|issue|baat|tension) nahi+n?(?![a-z])(?!\s+(kar|kijiye|bhej|chah|bana|do|dena)\w*)|(कोई )?(दिक्कत|बात|समस्या) नहीं/giu;
+const NO_TROUBLE = /(?<![a-z])(no|not an?|any) (problem|issue|worries|tension)|koi (dikkat|problem|issue|baat|tension) nahi+n?(?![a-z])(?!\s+(karna|karni)(?![a-z]))|(dikkat|problem|issue|baat|tension) nahi+n?(?![a-z])(?!\s+(abhi\s+)?(karn[aeio]|karo|kariye|karein|kijiye|chahiye)(?![a-z]))|(कोई )?(दिक्कत|बात|समस्या) नहीं/giu;
+
+/** Nothing in the message takes back or changes a yes. */
+export const agreesToCart = (text: string) => !NOT_THIS.test(text.replace(NO_TROUBLE, ""));
 
 /** Is the message an answer to our question about the minimum order? Not once we have said something else since. */
 function answersCart(ctx: TurnContext): boolean {
@@ -119,10 +122,50 @@ function answersCart(ctx: TurnContext): boolean {
     ctx.messages.filter((m) => m.direction === "outbound" && new Date(m.created_at) > new Date(ctx.cart!.updated_at)).length <= 1;
 }
 
+/** Shop name and area, asked once in the chat: right away, or after the form when the buyer skipped it. */
+function askShop(ctx: TurnContext, lang: Lang): string {
+  const q = ctx.prospect.qualification;
+  if (!ctx.arrival || q.shop_name || q.area || (ctx.arrival.form_arm === "form" && !ctx.arrival.form_sent_at) || askedShop(ctx)) return "";
+  return " " + phrase(lang, "ask_shop");
+}
+const askedShop = (ctx: TurnContext) =>
+  ctx.messages.some((m) => m.direction === "outbound" && !m.interactive && (["en", "hinglish", "hi"] as const).some((l) => m.body?.includes(phrase(l, "ask_shop"))));
+
 export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang: Lang): Promise<string> {
+  // The answer to "shop name and area?" can also come as a line of its own next to a question.
+  const answer = ctx.arrival && !ctx.prospect.qualification.shop_name && (askedShop(ctx) || ctx.arrival.form_sent_at) ? shopAnswer(pendingInboundText(ctx)) : null;
+  if (answer) {
+    await exec.run("log_qualification_field", { field: "shop_name", value: answer.shop });
+    await exec.run("log_qualification_field", { field: "area", value: answer.area });
+    return phrase(lang, "form_thanks");
+  }
+  const reply = await answerInbound(ctx, exec, lang);
+  return exec.escalation || ctx.trigger?.media_type || reply === phrase(lang, "declined") ? reply : reply + askShop(ctx, lang);
+}
+
+/** One step of the plan after an ad: free text, so only inside 24 hours. Null when there is nothing useful to say. */
+export async function planStep(ctx: TurnContext, exec: ToolExecutor, lang: Lang, step: string): Promise<string | null> {
+  const neg = ctx.negotiations[0];
+  if (step === "rate_list") {
+    if (!ctx.cards.length && !ctx.catalogues.length) return phrase(lang, "step_rate_list_seen");
+    const r = await exec.run(ctx.cards.length ? "send_products" : "send_catalogue", {});
+    return phrase(lang, r.ok && r.output.sent && !r.output.already_sent_today ? "step_rate_list" : "step_rate_list_seen");
+  }
+  if (step === "first_order") {
+    if (ctx.negotiations.some((n) => n.status === "quoted")) return phrase(lang, "step_quoted");
+    const p = productById(ctx, neg?.product_id) ?? productById(ctx, ctx.campaignProductIds[0]) ?? ctx.products[0];
+    return p ? phrase(lang, "step_first_order", { product: p.name, moq: p.moq, unit: unitWord(p.unit) }) : null;
+  }
+  return null;
+}
+
+async function answerInbound(ctx: TurnContext, exec: ToolExecutor, lang: Lang): Promise<string> {
   const text = pendingInboundText(ctx);
   const intents = detectIntents(text, ctx.products);
   const parts: string[] = [];
+
+  if (ctx.trigger?.interactive?.kind === "form_reply") return phrase(lang, "form_thanks");
+  if (intents.saidNo) return phrase(lang, "declined");
 
   if (intents.injection) {
     await exec.logAction("injection_detected", { pattern: "instruction_override" }, {}, "prompt_injection_guard", "ignored");
@@ -136,7 +179,7 @@ export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang
   // A cart is answered before anything else in the message.
   if (ctx.cart?.status === "new") return await cartReply(exec, lang, false);
   if (answersCart(ctx)) {
-    if (NOT_THIS.test(text.replace(NO_TROUBLE, ""))) {
+    if (!agreesToCart(text)) {
       await exec.run("quote_cart", { cancel: true });
       // More than a no: whatever they asked for instead is answered below. The "ok" in "ok but not the oil" agrees to nothing.
       if (!intents.priceAsk && !intents.catalogue && !(intents.productSku && intents.qty)) return phrase(lang, "cart_change");

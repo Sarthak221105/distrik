@@ -206,6 +206,47 @@ const P: Record<string, Record<Lang, string>> = {
     hinglish: "{product} ke baare me follow up kar raha hoon. Agle order ka rate ya latest catalogue bhej doon?",
     hi: "{product} के बारे में फॉलो अप कर रहा हूँ। अगले ऑर्डर का रेट या नया कैटलॉग भेज दूँ?",
   },
+  step_rate_list: {
+    en: "Hello, here is our product list. Tell me the product and the quantity you need, and I will send you the rate.",
+    hinglish: "Namaste, ye hamari product list hai. Kaun sa product aur kitni quantity chahiye bataiye, rate bhej dete hain.",
+    hi: "नमस्ते, यह हमारी प्रोडक्ट लिस्ट है। कौन सा प्रोडक्ट और कितनी मात्रा चाहिए बताइए, रेट भेज देते हैं।",
+  },
+  step_rate_list_seen: {
+    en: "Hello, did you get a chance to look at our products? Tell me what you need and how much, and I will send you the rate.",
+    hinglish: "Namaste, kya aapne hamare products dekhe? Kya aur kitna chahiye bataiye, rate bhej dete hain.",
+    hi: "नमस्ते, क्या आपने हमारे प्रोडक्ट देखे? क्या और कितना चाहिए बताइए, रेट भेज देते हैं।",
+  },
+  step_first_order: {
+    en: "You can start small: the minimum order for {product} is {moq} {unit}. If you would like to try it first, I can ask our team about a sample. Which suits you?",
+    hinglish: "Aap chhote order se shuru kar sakte hain: {product} ka minimum order {moq} {unit} hai. Pehle try karna ho to sample ke liye team se pooch sakta hoon. Kya theek rahega?",
+    hi: "आप छोटे ऑर्डर से शुरू कर सकते हैं: {product} का न्यूनतम ऑर्डर {moq} {unit} है। पहले ट्राई करना हो तो सैंपल के लिए टीम से पूछ सकता हूँ। क्या ठीक रहेगा?",
+  },
+  step_quoted: {
+    en: "Hello, did you get a chance to look at the quotation? If the quantity or the products should change, just tell me.",
+    hinglish: "Namaste, kya aapne quotation dekha? Quantity ya products badalne ho to bata dijiye.",
+    hi: "नमस्ते, क्या आपने कोटेशन देखा? मात्रा या प्रोडक्ट बदलने हों तो बता दीजिए।",
+  },
+  form_invite: {
+    en: "So that we can send you the right rate, please tell us your shop name, type of business, area and monthly need. Use the short form, or just write it here.",
+    hinglish: "Sahi rate bhejne ke liye apni dukaan ka naam, business type, area aur mahine ki zaroorat bata dijiye. Chhota form bhariye, ya yahin likh dijiye.",
+    hi: "सही रेट भेजने के लिए अपनी दुकान का नाम, बिज़नेस का प्रकार, एरिया और महीने की ज़रूरत बता दीजिए। छोटा फ़ॉर्म भरिए, या यहीं लिख दीजिए।",
+  },
+  form_button: { en: "Fill the short form", hinglish: "Form bhariye", hi: "फ़ॉर्म भरिए" },
+  form_thanks: {
+    en: "Thank you, I have noted your details. Which product do you need and how much? I will send you the rate.",
+    hinglish: "Dhanyavaad, aapki details note kar li hain. Kaun sa product aur kitna chahiye? Rate bhej dete hain.",
+    hi: "धन्यवाद, आपकी जानकारी नोट कर ली है। कौन सा प्रोडक्ट और कितना चाहिए? रेट भेज देते हैं।",
+  },
+  ask_shop: {
+    en: "Please also tell me your shop name and area.",
+    hinglish: "Apni dukaan ka naam aur area bhi bata dijiye.",
+    hi: "अपनी दुकान का नाम और एरिया भी बता दीजिए।",
+  },
+  declined: {
+    en: "No problem, thank you for telling us. If you need anything later, just write here.",
+    hinglish: "Koi baat nahi, batane ke liye dhanyavaad. Baad me kabhi zaroorat ho to yahin likh dijiye.",
+    hi: "कोई बात नहीं, बताने के लिए धन्यवाद। बाद में कभी ज़रूरत हो तो यहीं लिख दीजिए।",
+  },
   reorder: {
     en: "Your last order of {product} was on {date}. Shall we book your next order? Just reply with the quantity.",
     hinglish: "Aapka pichhla {product} order {date} ko aaya tha. Naya order book karein? Bas quantity bata dijiye.",

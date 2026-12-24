@@ -7,6 +7,7 @@ import {
   Bot,
   Check,
   CheckCheck,
+  ClipboardList,
   Clock,
   FileText,
   Hand,
@@ -22,7 +23,7 @@ import {
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { qk } from "@/lib/query-keys";
 import { unwrap } from "@/lib/errors";
-import { formatDateTime, formatPhone, timeAgo } from "@/lib/format";
+import { formatDate, formatDateTime, formatPhone, timeAgo } from "@/lib/format";
 import { signedUrlForFullPath } from "@/lib/storage";
 import { useRealtime } from "@/hooks/use-realtime";
 import { useRpc } from "@/hooks/use-rpc";
@@ -88,6 +89,15 @@ export function ConversationThread({
           .eq("contact_id", conversation.data!.contact_id)
           .eq("channel", "whatsapp")
           .maybeSingle(),
+      ),
+  });
+
+  // Buyers from an ad: WhatsApp doesn't charge for messages in the 7 days after our first answer.
+  const arrival = useQuery({
+    queryKey: ["ad-arrival", conversationId],
+    queryFn: async () =>
+      unwrap(
+        await supabase.from("ad_arrivals").select("free_until").eq("conversation_id", conversationId).order("arrived_at", { ascending: false }).limit(1).maybeSingle(),
       ),
   });
 
@@ -167,6 +177,7 @@ export function ConversationThread({
   const conv = conversation.data!;
   const contact = conv.contact as { name: string | null; phone_e164: string | null } | null;
   const windowOpen = !!conv.window_expires_at && new Date(conv.window_expires_at) > new Date();
+  const freeUntil = arrival.data?.free_until ?? null;
 
   return (
     <div className={cn("flex flex-col overflow-hidden rounded-lg border border-border bg-surface", className)}>
@@ -181,6 +192,11 @@ export function ConversationThread({
             <Clock aria-hidden />
             {windowOpen ? `Window open · closes ${timeAgo(conv.window_expires_at)}` : "Window closed"}
           </Badge>
+          {freeUntil && new Date(freeUntil) > new Date() && (
+            <Badge tone="info" title="This buyer came from an ad. WhatsApp doesn't charge for messages in this time. Outside 24 hours you can still only send templates.">
+              Free until {formatDate(freeUntil)}
+            </Badge>
+          )}
           {conv.ai_paused ? (
             <Badge tone="warning">
               <Hand aria-hidden /> Human handling
@@ -234,12 +250,32 @@ export function ConversationThread({
 type Interactive =
   | { kind: "products"; items: { id: string; name: string }[] }
   | { kind: "order"; items: { name: string; unit: string | null; qty: number }[] }
-  | { kind: "about_product"; name: string };
+  | { kind: "about_product"; name: string }
+  | { kind: "form" }
+  | { kind: "form_reply"; answers: { field: string; value: string }[] };
+
+const FORM_LABEL: Record<string, string> = { shop_name: "Shop", business_type: "Business", area: "Area", gstin: "GSTIN", monthly_volume: "Monthly need" };
 
 /** Product cards we sent, and what the buyer did in the WhatsApp catalogue. */
 function Shown({ interactive: x }: { interactive: Interactive | null }) {
   if (!x) return null;
   if (x.kind === "about_product") return <p className="mt-1 text-xs text-muted-foreground">Asked from the page of {x.name}</p>;
+  if (x.kind === "form") return <p className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground"><ClipboardList className="size-3" aria-hidden /> With the short form about their shop</p>;
+  if (x.kind === "form_reply") {
+    return (
+      <div className="mt-1.5 rounded-lg border border-border bg-surface p-2">
+        <p className="mb-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground"><ClipboardList className="size-3" aria-hidden /> Filled in the short form</p>
+        <dl className="grid gap-0.5 text-xs">
+          {x.answers.map((a) => (
+            <div key={a.field} className="flex gap-1.5">
+              <dt className="text-muted-foreground">{FORM_LABEL[a.field] ?? a.field}</dt>
+              <dd className="break-words font-medium">{a.field === "business_type" ? a.value.replace(/_/g, " ") : a.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
+  }
   const cart = x.kind === "order";
   return (
     <div className="mt-1.5 rounded-lg border border-border bg-surface p-2">

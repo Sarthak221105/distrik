@@ -34,6 +34,8 @@ function interactiveNote(m: TurnContext["messages"][number]): string {
   if (!x) return "";
   if (x.kind === "products") return ` [product cards: ${x.items.map((i) => i.name).join(", ")}]`;
   if (x.kind === "about_product") return ` [asked from the page of: ${x.name}]`;
+  if (x.kind === "form") return " [with the short form about their shop]";
+  if (x.kind === "form_reply") return ` [filled in the form: ${x.answers.map((a) => `${a.field.replace(/_/g, " ")} "${a.value}"`).join(", ")}]`;
   return ` [cart: ${x.items.map((i) => `${i.qty} x ${i.name}${i.unit ? ` (${i.unit})` : ""}`).join(", ")}]`;
 }
 

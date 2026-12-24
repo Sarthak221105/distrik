@@ -89,7 +89,12 @@ export interface ChatMessage {
 export type Interactive =
   | { kind: "products"; items: { id: string; name: string }[] }
   | { kind: "order"; cart_id: string; items: { name: string; unit: string | null; qty: number }[] }
-  | { kind: "about_product"; product_id: string; name: string };
+  | { kind: "about_product"; product_id: string; name: string }
+  | { kind: "form"; button: string }
+  | { kind: "form_reply"; answers: { field: string; value: string }[] };
+
+/** The buyer's latest tap on an ad. form_arm: who gets the short form ('form') and who is asked in the chat. */
+export interface Arrival { id: string; form_arm: "form" | "chat" | null; form_sent_at: string | null; form_filled_at: string | null }
 
 /** new: not answered. asked: we asked about the minimum order. pending: the owner is deciding. */
 export interface Cart { id: string; status: "new" | "asked" | "pending"; updated_at: string; lines: { name: string; unit: string | null; qty: number }[] }
@@ -140,6 +145,8 @@ export interface TurnContext {
   cards: { id: string; name: string; sku: string; category: string | null }[];
   /** The buyer's latest cart that has not been quoted yet. */
   cart: Cart | null;
+  /** Null when the buyer did not come from an ad. */
+  arrival: Arrival | null;
 }
 
 function rows<T>(res: { data: unknown; error: unknown }, what: string): T[] {
@@ -162,7 +169,7 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
   );
   const mid = turn.manufacturer_id;
 
-  const [mfrRes, prospectRes, contactRes, msgRes, negRes, apprRes, prodRes, tplRes, docRes, polRes, promptRes, shopRes, cardRes, cartRes] = await Promise.all([
+  const [mfrRes, prospectRes, contactRes, msgRes, negRes, apprRes, prodRes, tplRes, docRes, polRes, promptRes, shopRes, cardRes, cartRes, arrivalRes] = await Promise.all([
     svc.from("manufacturers").select("id, name, legal_name, settings").eq("id", mid).single(),
     svc.from("prospects")
       .select("id, name, city, state, type, category, stage, fit_score, qualification, campaign_id, research")
@@ -193,6 +200,8 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
     svc.from("buyer_carts").select("id, status, updated_at, lines").eq("conversation_id", conv.id).in("status", ["new", "asked", "pending"])
       .gte("updated_at", new Date(Date.now() - 7 * 86400_000).toISOString())
       .order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    svc.from("ad_arrivals").select("id, form_arm, form_sent_at, form_filled_at").eq("conversation_id", conv.id)
+      .order("arrived_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const manufacturer = one<TurnContext["manufacturer"]>(mfrRes, "manufacturer");
@@ -278,6 +287,7 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
     campaignProductIds,
     cards,
     cart: (cartRes.data as Cart | null) ?? null,
+    arrival: (arrivalRes.data as Arrival | null) ?? null,
   };
 }
 

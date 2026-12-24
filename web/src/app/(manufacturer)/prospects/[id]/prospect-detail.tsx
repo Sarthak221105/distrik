@@ -25,10 +25,15 @@ import { FitBreakdownPanel, ResearchPanel } from "@/components/manufacturer/fit-
 import { ContactsCard } from "@/components/manufacturer/contacts-card";
 import { NegotiationTimeline } from "@/components/manufacturer/negotiation-timeline";
 import { OpenPdfButton } from "@/components/manufacturer/quotation-preview";
+import { LostDialog } from "@/components/domain/lost-reason";
 import { StageMenu, type Stage } from "@/components/manufacturer/stage-menu";
 import { unwrapList, useTeam, useTrackScreen } from "@/components/manufacturer/hooks";
 
 const QUAL_LABELS: Record<string, string> = {
+  shop_name: "Shop",
+  business_type: "Business",
+  area: "Area",
+  gstin: "GSTIN",
   current_suppliers: "Current suppliers",
   monthly_volume: "Monthly volume",
   decision_maker: "Decision maker",
@@ -47,6 +52,7 @@ export function ProspectDetail({ id }: { id: string }) {
   const team = useTeam();
   useTrackScreen("prospect_detail", { prospect_id: id });
   const [stageError, setStageError] = useState<string | null>(null);
+  const [losing, setLosing] = useState(false);
   const [note, setNote] = useState("");
   const canManage = viewer.role === "owner" || viewer.role === "sales_head";
 
@@ -117,10 +123,10 @@ export function ProspectDetail({ id }: { id: string }) {
   useRealtime({ table: "purchase_orders", filter: `prospect_id=eq.${id}`, invalidate: [["prospect-docs", id]] });
 
   const setStage = useRpc(
-    async (to: Stage) => unwrap(await supabase.rpc("set_stage", { p_prospect: id, p_to: to })),
+    async ({ to, reason }: { to: Stage; reason?: string }) => unwrap(await supabase.rpc("set_stage", { p_prospect: id, p_to: to, p_reason: reason })),
     {
       invalidate: [qk.prospect(id), qk.prospectEvents(id), qk.prospects()],
-      success: (_d, to) => `Moved to ${t(`stage.${to}`)}`,
+      success: (_d, { to }) => `Moved to ${t(`stage.${to}`)}`,
       onSuccess: () => setStageError(null),
       onError: (e) => setStageError(e.message),
     },
@@ -229,10 +235,18 @@ export function ProspectDetail({ id }: { id: string }) {
                     ))}
                 </NativeSelect>
               </div>
-              <StageMenu stage={p.stage as Stage} onSelect={(to) => setStage.mutate(to)} disabled={setStage.isPending} label="Change stage" />
+              <StageMenu stage={p.stage as Stage} onSelect={(to) => (to === "lost" ? setLosing(true) : setStage.mutate({ to }))} disabled={setStage.isPending} label="Change stage" />
             </>
           ) : null
         }
+      />
+      <LostDialog
+        name={losing ? p.name : null}
+        onClose={() => setLosing(false)}
+        onConfirm={(reason) => {
+          setLosing(false);
+          setStage.mutate({ to: "lost", reason });
+        }}
       />
       {stageError && (
         <p role="alert" className="-mt-4 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">

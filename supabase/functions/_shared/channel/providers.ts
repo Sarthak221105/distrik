@@ -4,13 +4,15 @@
 
 import { GRAPH_VERSION, redactToken } from "../ads/meta.ts";
 import { config } from "../env.ts";
-import { parseMetaInbound, parseMetaStatus, verifyMetaSignature } from "./meta_format.ts";
+import { LEAD_FORM_SCREEN } from "./lead_form.ts";
+import { parseMetaInbound, parseMetaPreferences, parseMetaStatus, verifyMetaSignature } from "./meta_format.ts";
 import {
   type ChannelAdapter,
   ChannelError,
   type ChannelName,
   type DownloadedMedia,
   type InboundMessage,
+  type MarketingPreference,
   type OutboundMessage,
   type SendResult,
   type StatusUpdate,
@@ -47,6 +49,21 @@ export function productsPayload(body: string, p: NonNullable<OutboundMessage["pr
   };
 }
 
+/** The short form (Meta docs, read 2026-12-24). Not yet tested with a real account. */
+export function formPayload(body: string, f: NonNullable<OutboundMessage["form"]>): Record<string, unknown> {
+  return {
+    type: "flow",
+    body: { text: body.slice(0, 1024) },
+    action: {
+      name: "flow",
+      parameters: {
+        flow_message_version: "3", flow_id: f.flowId, flow_cta: f.button.slice(0, 30), flow_token: f.token,
+        flow_action: "navigate", flow_action_payload: { screen: LEAD_FORM_SCREEN },
+      },
+    },
+  };
+}
+
 /** Local and staging: never touches a network. Delivery callbacks are simulated by the sender. */
 export class SandboxWhatsApp implements ChannelAdapter {
   readonly channel: ChannelName = "whatsapp";
@@ -70,6 +87,9 @@ export class SandboxWhatsApp implements ChannelAdapter {
   }
   parseStatus(payload: unknown): StatusUpdate[] {
     return parseMetaStatus(payload);
+  }
+  parsePreferences(payload: unknown): MarketingPreference[] {
+    return parseMetaPreferences(payload);
   }
   verifySignature(rawBody: string, headers: Headers): Promise<boolean> {
     return verifyMetaSignature(this.secret, rawBody, headers);
@@ -108,6 +128,7 @@ export class MetaCloudWhatsApp implements ChannelAdapter {
       };
     }
     if (message.products) return { ...base, type: "interactive", interactive: productsPayload(message.body ?? "", message.products) };
+    if (message.form) return { ...base, type: "interactive", interactive: formPayload(message.body ?? "", message.form) };
     if (message.media) {
       const t = message.media.type;
       const obj: Record<string, unknown> = { link: message.media.url };
@@ -169,6 +190,9 @@ export class MetaCloudWhatsApp implements ChannelAdapter {
   parseStatus(payload: unknown): StatusUpdate[] {
     return parseMetaStatus(payload);
   }
+  parsePreferences(payload: unknown): MarketingPreference[] {
+    return parseMetaPreferences(payload);
+  }
   verifySignature(rawBody: string, headers: Headers): Promise<boolean> {
     return verifyMetaSignature(this.secret, rawBody, headers);
   }
@@ -198,6 +222,9 @@ export class DisabledChannel implements ChannelAdapter {
     throw new ChannelError("channel_disabled", this.reason, false);
   }
   parseStatus(_p: unknown): StatusUpdate[] {
+    throw new ChannelError("channel_disabled", this.reason, false);
+  }
+  parsePreferences(_p: unknown): MarketingPreference[] {
     throw new ChannelError("channel_disabled", this.reason, false);
   }
   verifySignature(_r: string, _h: Headers): Promise<boolean> {

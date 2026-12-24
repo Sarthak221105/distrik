@@ -35,6 +35,7 @@ async function callRpc(m: Executable) {
         p_prospect: m.prospectId,
         p_to: m.payload.to,
         p_note: m.payload.note ?? undefined,
+        p_reason: m.payload.reason ?? undefined,
         p_client_ts: m.clientTs,
         p_idempotency_key: m.idempotencyKey,
       });

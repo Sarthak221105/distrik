@@ -2,6 +2,7 @@
 //
 //   { op: "publish", manufacturer_id }  public photo copies, then the PDF, then Meta
 //   { op: "sync", manufacturer_id }     Meta only: nightly, after switching on or off, and while items are in review
+//   { op: "lead_form", manufacturer_id } the short form for buyers from ads, a WhatsApp Flow
 //   { op: "remove_photo", path }        a public copy that is no longer wanted
 //
 // One photo per message keeps a run inside a function's CPU limit; the rest
@@ -11,6 +12,7 @@ import { AdsProviderError, tokenFromRef } from "../_shared/ads/provider.ts";
 import { hashOf, type Loaded, productLink } from "../_shared/catalogue/items.ts";
 import { buildCataloguePdf } from "../_shared/catalogue/pdf.ts";
 import { type CatalogueApi, MetaCatalogue, SandboxCatalogue, syncCatalogue } from "../_shared/catalogue/provider.ts";
+import { ensureLeadForm } from "../_shared/channel/lead_form.ts";
 import { toJpeg } from "../_shared/catalogue/photo.ts";
 import { initRaster } from "../_shared/creative/raster.ts";
 import { createTextEngine } from "../_shared/creative/text.ts";
@@ -106,6 +108,22 @@ async function sync(l: Loaded, ctx: JobContext, look: number) {
   }
 }
 
+async function leadForm(manufacturer: string, ctx: JobContext) {
+  const sandbox = config.whatsappProvider() === "sandbox";
+  const done = (flow: string | null, error: string | null) => rpc(ctx.svc, "lead_form_made", { p_manufacturer: manufacturer, p_flow: flow, p_sandbox: sandbox, p_error: error });
+  if (sandbox) return void await done("sandbox-flow", null);
+  const { data, error } = await ctx.svc.from("meta_assets").select("waba_id").eq("manufacturer_id", manufacturer).maybeSingle();
+  if (error) throw new Error(error.message);
+  const waba = (data as { waba_id: string | null } | null)?.waba_id, token = config.whatsappAccessToken();
+  if (!waba || !token) return void await done(null, "Not connected yet: WhatsApp account. Distrik sets this up.");
+  try {
+    await done(await ensureLeadForm(waba, token), null);
+  } catch (e) {
+    if (ctx.readCt >= MAX_ATTEMPTS) await done(null, errorMessage(e));
+    throw e;
+  }
+}
+
 serveWorker<Job>({
   name: "catalogue-worker",
   queue: "catalogue_jobs",
@@ -120,6 +138,7 @@ serveWorker<Job>({
       return;
     }
     if (!job?.manufacturer_id) throw new PermanentError("job has no manufacturer_id");
+    if (job.op === "lead_form") return await leadForm(job.manufacturer_id, ctx);
     const load = () => rpc<Loaded | null>(ctx.svc, "catalogue_load", { p_manufacturer: job.manufacturer_id });
     let l = await load();
     if (!l) return; // removed meanwhile
