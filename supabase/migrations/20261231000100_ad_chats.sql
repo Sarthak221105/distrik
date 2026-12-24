@@ -246,16 +246,18 @@ begin
   v := regexp_replace(v, '\m(pls|plz|kripya|kindly)\M', 'please', 'g');
   v := regexp_replace(regexp_replace(v, '\mstopp\M', 'stop', 'g'), '\munsub\M', 'unsubscribe', 'g');
   v := regexp_replace(regexp_replace(regexp_replace(regexp_replace(v, '\mkro\M', 'karo', 'g'), '\mkr\M', 'kar', 'g'), '\mmt\M', 'mat', 'g'), '\mbandh\M', 'band', 'g');
-  v := regexp_replace(v, '\mdo not\M', 'dont', 'g');
+  v := replace(regexp_replace(v, '\m(do not|should not|shouldnt)\M', 'dont', 'g'), 'मैसेजेस', 'मैसेज');
   v := regexp_replace(v, '\mnever (?=message|msg|text|contact|send|whatsapp|disturb|call)', 'dont ', 'g');
   v := regexp_replace(v, '\mopt (me )?out\M', 'optout', 'g');
   v := regexp_replace(v, '\mno more\M', 'nomore', 'g');
+  v := regexp_replace(v, '\mthank you\M', 'thanks', 'g');
+  v := regexp_replace(v, '\m(is|mere) (number|no) (pe|par)\M|इस नंबर पर|व्हाट्सएप पर', '', 'g');
   v := regexp_replace(v, '^no (?=(message|messages|msg|msgs)( (please|sir|bhai))*$)', 'nomore ', 'g');
   v := regexp_replace(v, '\m(nahi|nahin|nhi) chahiye\M', 'nahichahiye', 'g');
   v := replace(replace(v, 'नहीं चाहिए', 'नहींचाहिए'), 'बन्द', 'बंद');
   v := regexp_replace(v, '(मैसेज|मेसेज|संदेश) नहीं (?=भेज|कर)', '\1 मत ', 'g');
   -- "Wrong number" is a reason, not a request. "Mera no" is their number.
-  v := btrim(regexp_replace(v, '\m(wrong|galat) number\M( hai\M)?', '', 'g'));
+  v := btrim(regexp_replace(v, '\m(wrong|galat) number\M( hai\M)?(?! mat bhej)', '', 'g'));
   v := regexp_replace(v, '\m(mera|mere) no\M', '\1 number', 'g');
   v := regexp_replace(v, '\m(no longer|dont|not) (want|wish) to (receive|get)\M|\mno longer want\M|\mdont wish\M', 'dont want', 'g');
   v := regexp_replace(v, '\mno need to (?=message|msg|text|contact|send|call)', 'dont ', 'g');
@@ -290,23 +292,33 @@ create or replace function public.is_stop_message(p_body text) returns boolean
 language plpgsql immutable set search_path = public as $$
 declare
   v text := public.stop_text(p_body);
-  c_polite constant text[] := '{please,ok,okay,bhai,sir,ji,madam,yaar,just,hi,hello,no,thanks,thank,you,aap,log,mujhe,mujhko,hume,hamein,humein,कृपया,प्लीज,भाई,जी,सर,मुझे,हमें,आप}';
+  c_polite constant text[] := '{please,ok,okay,bhai,sir,ji,madam,yaar,just,hi,hello,no,thanks,aap,log,mujhe,mujhko,hume,hamein,humein,कृपया,प्लीज,भाई,जी,सर,मुझे,हमें,आप}';
   c_stop constant text[] := '{stop,unsubscribe,optout,स्टॉप,स्टाप}';
   c_not constant text[] := '{dont,mat,bandkaro,nomore,nahichahiye,मत,बंद,नहींचाहिए}';
   c_message constant text[] := '{message,messages,messaging,msg,msgs,msging,sms,text,texts,texting,spam,spamming,contact,contacting,disturb,whatsapp,मैसेज,मेसेज,संदेश}';
   c_offer constant text[] := '{ad,ads,offer,offers,promotion,promotions,promotional,marketing,updates}';
-  c_other constant text[] := '{me,my,us,i,am,im,na,not,want,interested,in,on,to,from,the,your,this,these,such,any,all,and,over,more,now,again,anymore,immediately,at,ever,every,day,daily,number,hai,ye,yeh,sab,ab,abhi,aur,se,koi,aapke,apke,baar,bar,roz,aage,phir,dobara,faltu,send,sending,bhej,bheja,bhejo,bhejna,bhejiye,bhejiyega,bheje,bhejein,bhejen,karo,karna,kar,do,kardo,krdo,krna,kare,karein,karen,kariye,kariyega,kijiye,kijiyega,kiya,dijiye,अब,अभी,बार,भेजो,भेजना,भेजिए,भेजिये,भेजें,करो,करना,कर,दो,करें,कीजिए,कीजिये,दीजिए,पर}';
+  c_other constant text[] := '{me,my,us,you,i,am,im,na,not,want,interested,in,on,to,from,the,your,this,these,such,any,all,and,over,more,now,again,anymore,immediately,at,ever,every,day,daily,number,hai,ye,yeh,sab,ab,abhi,aur,se,koi,aapke,apke,baar,bar,roz,aage,phir,dobara,faltu,send,sending,bhej,bheja,bhejo,bhejna,bhejiye,bhejiyega,bheje,bhejein,bhejen,karo,karna,kar,do,kardo,krdo,krna,kare,karein,karen,kariye,kariyega,kijiye,kijiyega,kiya,dijiye,अब,अभी,बार,भेजो,भेजना,भेजिए,भेजिये,भेजें,करो,करना,कर,दो,करें,कीजिए,कीजिये,दीजिए,पर}';
+  c_left constant text[] := '{ye,yeh,again,anymore,ever,immediately,me,i,am,im,not,interested,in,and,ads,aage,se,phir,dobara,dubara,baar,bar,बार,koi,faltu,ab,अब,aapke,apke,further}';
+  c_where constant text := '( (on|to|from|at) (whatsapp|this number|my number|you))?';
+  -- The request to stop messages, with its verb: "don't send me any more messages on this number", "message mat karo".
+  rest text := regexp_replace(regexp_replace(regexp_replace(regexp_replace(v,
+    '\m(dont|nomore)( (want|to|send|me|us|any|more|your|the|these|such|ever)){0,6} (messages?|msgs?|sms|texts?|contact|disturb|spam|whatsapp)( messages?)?( me| us| to me)?' || c_where || '\M', '', 'g'),
+    '\m(whatsapp )?(messages?|msgs?|texts?|whatsapp|disturb|contact)( (me|mujhe|bhej|bhejna|karna|hai|to|ab|se|aap|baar|bar|dobara|dubara|phir|koi)){0,4} (mat|bandkaro|nahichahiye)( (bhej|bheja|bhejo|bhejna|bhejiye|bhejiyega|bheje|bhejein|bhejen|kar|karo|karna|kardo|krdo|krna|kare|karein|karen|kariye|kariyega|kijiye|kijiyega|kiya|do|dijiye|karo)){0,3}\M', '', 'g'),
+    '\m(mat|bandkaro) (karo|bhejo|kar do)( ye| yeh| sab| mujhe)? (messages?|msgs?)\M', '', 'g'),
+    '(मैसेज|मेसेज|संदेश)( (भेजना|करना|मुझे|अब|बार))* (मत|बंद|नहींचाहिए)( (भेजो|भेजना|भेजिए|भेजिये|भेजें|करो|करना|कर|दो|करें|कीजिए|कीजिये|दीजिए))*|मत (करो|भेजो) (मैसेज|मेसेज|संदेश)', '', 'g');
   w text[] := string_to_array(v, ' ');
 begin
-  if v = '' or length(p_body) > 200 or public.asks_to_go_on(v) or public.asks_for_message(v) then
+  rest := regexp_replace(rest, '\s+', ' ', 'g');
+  if v = '' or length(p_body) > 200 or public.asks_to_go_on(v) or public.asks_for_message(v)
+     -- About goods or a phone number after all.
+     or v ~ '\mdont (\S+ ){0,3}(send|your) (\S+ )?contact\M|\m(want|sending) more$|\mnot this$' then
     return false;
   end if;
   if w <@ (c_polite || c_stop || c_not || c_message || c_offer || c_other) and (
-     (w && c_stop and (w && (c_message || c_offer) or v !~ '\mstop (this|these|all)\M|\mabhi\M|अभी'))
-     -- The no belongs to the message: "don't send messages", "message mat karo". "Don't message now" is about now.
-     or (v ~ ('\m(dont|nomore)( (want|send|me|us|any|more|your|the|these|such|ever|to|my)){0,5} (message|messages|msg|msgs|sms|text|texts|contact|disturb|spam|whatsapp)\M|'
-           || '\m(message|messages|msg|msgs|text|whatsapp|disturb|contact)( (me|mujhe|bhej|bhejna|karna|hai|to|ab|se)){0,2} (mat|bandkaro|nahichahiye)\M|\m(mat|bandkaro) (karo|bhejo|kar do)( ye| yeh| sab)? (message|messages|msg|msgs)\M|'
-           || '(मैसेज|मेसेज|संदेश)( (भेजना|करना|मुझे|अब))? (मत|बंद|नहींचाहिए)|मत (करो|भेजो) (मैसेज|मेसेज|संदेश)') and (not w && '{now,abhi,अभी}' or w && '{any,more,again,anymore,ever,interested}'))) then
+     (w && c_stop and not w && '{send,disturb}' and (w && (c_message || c_offer) or v !~ '\mstop (this|these|all)\M|\mabhi\M|अभी'))
+     -- With the request itself taken out nothing may be left but politeness: "message mat karo, number do" asks for
+     -- something else, and "don't message now" is about now.
+     or (rest <> v and string_to_array(btrim(rest), ' ') <@ (c_polite || c_left))) then
     return true;
   end if;
   -- Whole requests of their own, apart from please and thanks.
@@ -328,11 +340,19 @@ language sql immutable set search_path = public as $$
     or v ~ '\m(remove|delete) (me|(my |this )?(number|contact)( details| no| number)?)( please| from (the |your |this )?(list|database|group|phone|records))?$|\m(remove|delete) (me|my number)\M(?! from (invoice|bill|order))|\mnumber (hatao|hata do|hata dijiye|nikal do|(remove|delete) (karo|kar do|kijiye|kar dijiye))$|नंबर (हटा|डिलीट)|^(please )?remove from (the |your )?list$|\mlist se hatao\M'
     or (v ~ '\m(dont|nomore)\M( (want|need|send|receive|get|to|me|us|any|more|your|the|these|such|on|or|ever)){0,6} (ads|offers?|promotions?|stuff|anything( again| more| please)?$)' and p_body !~ '\?')
     or v ~ '\m(offer|offers|ads)( \S+)? (mat|bandkaro|nahichahiye)\M'
+    -- A few words may stand between: "don't keep messaging me", "don't ever message this number".
+    or v ~ '\mdont( (?!get|receive|have|see|know|understand|forget|worry|miss|mind|delay|remember|need|stop|call|calling|text|contact|whatsapp|now)\S+){0,4} (message|messages|messaging|msg|msgs|texting|spamming)\M'
+    or v ~ '\mmat( (bhej|bheja|bhejo|karo|aap|log)){0,4} (message|messages|msg|msgs)( (karo|kijiye))?( mujhe| please)?$' and v !~ '\mcall\M' or v ~ '\m(message|msg) \S+ ki (zaroorat|zarurat|jarurat) (nahi|nhi)\M'
+    or v ~ 'मत (भेजो|करो) मुझे (मैसेज|मेसेज|संदेश)$'
     or not public.asks_for_message(v) and (
-      (v ~ '\m(stop|स्टॉप|स्टाप)\M' and v !~ '\m(bus|non|one|next|full|last|truck) stop\M|\mstop (at|par|pe|ke|ka|message aaya)\M|\m(supply|order|orders|delivery|dispatch|production|maal|item|items|product|products|carton|cartons|truck|bill|payment|why|kyu|kyun|kya|did|didnt|will|when)\M')
-      or (v ~ '\m(message|messages|msg|msgs|messaging)\M' and v ~ '\m(stop|bandkaro)\M' and v !~ '\m(bus|non|one|next|full|last|truck) stop\M|\mstop message aaya|\m(supply|order|orders|delivery|dispatch|production|maal)\M')
+      -- It opens with stop, or says please stop: anything but "stop the order".
+      v ~ '(^((ok|okay|hi|hello|bhai|sir|ji|no) )*|\mplease )(stop|स्टॉप|स्टाप)\M(?! (the |my |our |this |that |all )?(orders?|delivery|deliveries|supply|dispatch|production|maal|truck|payment|price|rate badhana|at|par|pe|ke|ka|karo order|likh|message aaya)\M)'
+      or (v ~ '\m(stop|स्टॉप|स्टाप)\M' and v !~ '\m(bus|non|one|next|full|last|truck|short) stop\M|\mstop (at|par|pe|ke|ka|likh|message aaya)\M|\m(supply|order|orders|delivery|dispatch|production|maal|item|items|product|products|carton|cartons|truck|bill|payment|why|kyu|kyun|kya|did|didnt|will|when)\M')
+      or (v ~ '\m(message|messages|msg|msgs|messaging)\M' and v ~ '\m(stop|bandkaro)\M' and v !~ '\m(bus|non|one|next|full|last|truck|short) stop\M|\mstop message aaya|\m(supply|order|orders|delivery|dispatch|production|maal)\M')
+      -- A few words may stand between: "message baar baar mat karo", "don't keep messaging me".
+      or v ~ '\m(message|messages|msg|msgs)( (?!karo|bhejo|maal|bill|rate|order|carton)\S+){0,4} (mat|bandkaro)\M|\mmat (karo|bhejo)( \S+)? (message|messages|msg|msgs)\M|(मैसेज|मेसेज|संदेश)( \S+){0,4} (मत|बंद)'
       or (v ~ '\m(kuch|sab|mujhe) mat bhej(o|na|iye)( mujhe| please| bhai)?$' and v !~ '\m(abhi|kal)\M') or v ~ '^(ye|yeh|sab|ye sab|yeh sab) bandkaro\M'
-      or v ~ '\m(dont|nomore)\M( (want|need|send|to|me|us|any|more|your|the|these|such|on|or|ever|call|whatsapp)){0,6} (message|messages|msg|msgs|text|contact|disturb|spam)\M'
+      or v ~ '\m(dont|nomore)\M( (want|need|send|to|me|us|any|more|your|the|these|such|on|or|ever|call|whatsapp)){0,6} (message|messages|msg|msgs|text|contact|disturb|spam)\M(?! you\M)'
       or (v ~ '\mdont( (want|need))?( any| your)? (call|calls)\M' and v !~ '\m(now|abhi)\M')
       or v ~ '\m(message|messages|msg|msgs|text|whatsapp)( (me|mujhe|bhej|bhejna|karna|to|ab|abhi|please|sir|ji|bhai|hai)){0,2} (mat|bandkaro|nahichahiye)\M' or v ~ '\mmat (karo|bhejo) (message|messages|msg)\M'
       or v ~ '(मैसेज|मेसेज|संदेश|ऑफर)( \S+){0,2} (मत|बंद|नहींचाहिए)'))
@@ -1117,7 +1137,9 @@ begin
   if p_said_no then
     perform public.stop_ad_followups(c.id, 'declined') from public.conversations c where c.prospect_id = p_prospect;
     -- Who says no, or asks in words of their own not to be written to, gets no offers either.
-    perform public.stop_marketing(c.contact_id, 'said_no', '{}'::jsonb) from public.conversations c where c.prospect_id = p_prospect and c.channel = 'whatsapp';
+    -- Not a customer, whose "nahi chahiye" is about today's order.
+    perform public.stop_marketing(c.contact_id, 'said_no', '{}'::jsonb) from public.conversations c
+    where c.prospect_id = p_prospect and c.channel = 'whatsapp' and not exists (select 1 from public.orders o where o.prospect_id = p_prospect and o.status <> 'cancelled');
   end if;
 end $$;
 
