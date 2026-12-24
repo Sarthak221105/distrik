@@ -56,11 +56,15 @@ begin
 end $$;
 create or replace function public.ad_campaigns_stopped() returns trigger
 language plpgsql set search_path = public as $$
+declare
+  c_stopped constant text[] := '{paused,paused_low_balance,ended,rejected_by_meta}';
 begin
-  if new.status is distinct from old.status then
-    new.meta_stopped_at := null;
-  elsif new.status in ('paused', 'paused_low_balance', 'ended', 'rejected_by_meta') and not old.meta_sync_pending
-        and old.meta_synced_at >= old.updated_at and new.updated_at > old.updated_at then
+  if not (new.status = any (c_stopped) and old.status = any (c_stopped)) then
+    if new.status is distinct from old.status then
+      new.meta_stopped_at := null;
+    end if;
+  elsif not old.meta_sync_pending and old.meta_synced_at >= old.updated_at
+        and (new.updated_at > old.updated_at or new.status is distinct from old.status) then
     new.meta_stopped_at := coalesce(old.meta_stopped_at, old.meta_synced_at);
   end if;
   return new;
@@ -198,7 +202,8 @@ begin
       -- A pause Meta has refused, or that did not get there within half an hour, has not stopped anything.
       c.status in ('approved', 'active') or (c.status in ('paused', 'paused_low_balance') and c.meta_sync_pending and c.meta_stopped_at is null
         and (c.meta_sync_error is not null or c.updated_at < now() - interval '30 minutes')) running,
-      coalesce(c.meta_stopped_at, greatest(c.updated_at, c.meta_synced_at)) stopped_at, null::date left_on
+      -- One Meta hasn't confirmed yet may still be spending.
+      coalesce(c.meta_stopped_at, greatest(c.updated_at, c.meta_synced_at, case when c.meta_sync_pending then now() end)) stopped_at, null::date left_on
     from public.autopilot_campaigns(p_manufacturer) c
     where c.status in ('approved', 'active')
        or (c.meta_campaign_id is not null and c.status in ('paused', 'paused_low_balance', 'ended', 'rejected_by_meta'))

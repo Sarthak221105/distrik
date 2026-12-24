@@ -393,9 +393,17 @@ update meta_assets set insights_synced_at = now() - interval '55 minutes' where 
 create temp table before_edit as select autopilot_month(pg_temp.id('mid')) as m;
 update ad_campaigns set updated_at = clock_timestamp() where name = 'two';
 select is((select autopilot_month(pg_temp.id('mid'))), (select m from before_edit), 'an edit to a campaign paused last week reserves nothing');
+update ad_campaigns set status = 'paused_low_balance', updated_at = clock_timestamp(), meta_sync_pending = true where name = 'two';
+select is((select autopilot_month(pg_temp.id('mid'))), (select m from before_edit), 'nor does pausing it for another reason');
 update ad_campaigns set status = 'active', updated_at = clock_timestamp() where name = 'two';
 select is((select meta_stopped_at from ad_campaigns where name = 'two'), null, 'and it is forgotten when it runs again');
 rollback to edited;
+-- A pause Meta has not confirmed: figures newer than the click prove nothing
+savepoint unsent;
+update ad_campaigns set status = 'paused', meta_sync_pending = true, meta_sync_error = null, updated_at = now() - interval '25 minutes' where name = 'two';
+update meta_assets set insights_synced_at = now() - interval '20 minutes' where manufacturer_id = pg_temp.id('mid');
+select ok((autopilot_month(pg_temp.id('mid')) ->> 'reserve_paise')::bigint > 0, 'a pause still on its way reserves for the time since');
+rollback to unsent;
 
 -- Late figures are late, whatever was pushed to Meta since
 savepoint late;

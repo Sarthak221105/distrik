@@ -181,6 +181,14 @@ begin
   return null;
 end $$;
 
+/** The lead first, then its chat: the order in which everything here takes them. */
+create or replace function public.lock_chat(p_conversation uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform 1 from public.prospects where id = (select prospect_id from public.conversations where id = p_conversation) for no key update;
+  perform 1 from public.conversations where id = p_conversation for update;
+end $$;
+
 /** Ends the plan for a conversation and cancels what is waiting, also what is already in the sending queue. */
 create or replace function public.stop_ad_followups(p_conversation uuid, p_why text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -189,14 +197,23 @@ begin
   if not exists (select 1 from public.ad_arrivals where conversation_id = p_conversation) then
     return;
   end if;
+  perform 1 from public.conversations where id = p_conversation for update;
   -- A person taking over can hand the chat back; a no, an order or STOP that comes later is for good.
   update public.ad_arrivals set followups_off = p_why
   where conversation_id = p_conversation and (followups_off is null or (followups_off = 'person' and p_why <> 'person'));
   -- What a person planned themselves is not ended by their own message.
-  update public.followups set status = 'cancelled', outcome = p_why
+  update public.followups set status = case when status = 'processing' and public.followup_went_out(id) then 'done' else 'cancelled' end::public.followup_status,
+    outcome = case when status = 'processing' and public.followup_went_out(id) then 'cut_short' else p_why end
   where conversation_id = p_conversation and ((status = 'pending' and (step is not null or p_why <> 'person')) or (status = 'processing' and step is not null));
   perform public.drop_followup_messages(p_conversation, p_why);
 end $$;
+
+/** Has the buyer already got a part of this follow-up, such as the product cards before the text? Then its step is not repeated. */
+create or replace function public.followup_went_out(p_followup uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.followups f join public.ai_turns t on t.conversation_id = f.conversation_id and t.context ->> 'followup_id' = f.id::text
+    join public.messages m on m.turn_id = t.id and m.conversation_id = f.conversation_id where f.id = p_followup and m.sent_at is not null)
+$$;
 
 /** Follow-ups still in the sending queue are not sent, and so don't count as sent. */
 create or replace function public.drop_followup_messages(p_conversation uuid, p_why text) returns void
@@ -206,42 +223,123 @@ language sql security definer set search_path = public as $$
     from public.ai_turns t
     where m.conversation_id = p_conversation and m.status = 'queued' and t.id = m.turn_id and t.reason = 'followup'
     returning t.context ->> 'followup_id' as id)
-  update public.followups f set status = 'cancelled', outcome = p_why from gone where f.id::text = gone.id and f.status = 'done'
+  update public.followups f set status = 'cancelled', outcome = p_why from gone where f.id::text = gone.id and f.status = 'done' and not public.followup_went_out(f.id)
 $$;
 
 /** The buyer wrote: whatever we were about to send by ourselves would talk past them. */
 create or replace function public.buyer_wrote(p_conversation uuid) returns void
 language sql security definer set search_path = public as $$
-  update public.followups set status = 'cancelled', outcome = coalesce(outcome, 'buyer_replied') where conversation_id = p_conversation and status in ('pending', 'processing');
+  update public.followups set status = case when status = 'processing' and public.followup_went_out(id) then 'done' else 'cancelled' end::public.followup_status,
+    outcome = case when status = 'processing' and public.followup_went_out(id) then 'cut_short' else coalesce(outcome, 'buyer_replied') end
+  where conversation_id = p_conversation and status in ('pending', 'processing');
   select public.drop_followup_messages(p_conversation, 'buyer_replied');
 $$;
 
 /**
- * Does this message ask us to stop? The whole message has to say so ("please stop", "message mat bhejo", "STOP STOP");
- * "don't stop the supply" or "shop near bus stop" does not.
+ * Does this message ask us to stop? Word by word: every word must belong to such a request, so anything about goods,
+ * rates or dates is never one. It then needs a word like STOP, or "don't" together with "message"; "don't send now"
+ * or "stop it" alone may be about an order and is left to the agent.
  */
 create or replace function public.is_stop_message(p_body text) returns boolean
-language sql immutable set search_path = public as $$
-  select btrim(regexp_replace(regexp_replace(regexp_replace(lower(coalesce(p_body, '')), '[''’]', '', 'g'),
-      '[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D[:punct:]।]+', ' ', 'g'), '\s+', ' ', 'g'))
-    ~ ('^((please|pls|plz|kindly|ok|okay|bhai|sir|ji|just|hi|hello|no|कृपया|प्लीज|भाई) )*' || x.core || '( (' || x.core || '|please|pls|plz|now|bhai|sir|ji|thanks|thank you|abhi|again|anymore|immediately|(i am |im )?not interested|कृपया|प्लीज|भाई|जी|अभी))*$')
-  from (select '(stop|unsubscribe|unsubscribe me|opt ?out|opt me out|stop (it|this|all|messaging|texting|spamming)( me)?|stop (sending |the )?(me )?(these |this |any |all |more |your |the )*(message|messages|msg|msgs|texts|ads|promotions|offers|whatsapp|whatsapp messages|updates)( to me)?|'
-    || '(dont|do not) (send|message|msg|text|contact|disturb)( me)?( any| more| these| your)*( message| messages| msg| msgs| ads| offers)?|no more (messages|msgs|messages please)|remove (me|my number)( from (the |your |this )?list)?|'
-    || '(message |messages |msg |msgs |ye |yeh |sab )?band (karo|kar do|kardo|kare|karein|kariye|kijiye|kar dijiye)|(message|messages|msg|msgs) (mat|na) (bhejo|bhejna|bhejiye|karo|karna|kijiye|kariye|bhejo mujhe)|(mujhe )?(message|messages|msg|msgs) nahi chahiye|'
-    || 'स्टॉप|स्टाप|(मैसेज |मेसेज |संदेश )?बंद (करो|कर दो|करें|कीजिए|कीजिये|कर दीजिए)|(मैसेज |मेसेज |संदेश )?मत (भेजो|भेजिए|भेजना|करो))' as core) x
-$$;
+language plpgsql immutable set search_path = public as $$
+declare
+  v text := lower(coalesce(p_body, ''));
+  c_polite constant text[] := '{please,pls,plz,kindly,ok,okay,bhai,sir,ji,madam,just,hi,hello,no,thanks,thank,you,mujhe,mujhko,hume,hamein,humein,कृपया,प्लीज,भाई,जी,सर,मुझे,हमें}';
+  c_stop constant text[] := '{stop,unsubscribe,optout,स्टॉप,स्टाप}';
+  c_not constant text[] := '{dont,mat,band,nomore,nahichahiye,मत,बंद,नहींचाहिए}';
+  c_message constant text[] := '{message,messages,messaging,msg,msgs,text,texts,texting,spam,spamming,contact,contacting,disturb,ad,ads,offer,offers,promotion,promotions,promotional,marketing,whatsapp,updates,मैसेज,मेसेज,संदेश}';
+  c_other constant text[] := '{me,my,i,am,im,na,not,interested,to,from,the,your,this,these,any,all,more,now,again,anymore,immediately,at,ever,sab,ab,abhi,aur,send,sending,bhejo,bhejna,bhejiye,bhejiyega,karo,karna,kar,do,kardo,krdo,kro,krna,kare,karein,kariye,kijiye,dijiye,अब,अभी,भेजो,भेजना,भेजिए,भेजिये,करो,करना,कर,दो,करें,कीजिए,कीजिये,दीजिए}';
+  w text[];
+begin
+  if length(v) > 200 then
+    return false;
+  end if;
+  v := regexp_replace(v, '[''’]', '', 'g');
+  v := btrim(regexp_replace(v, '[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D[:punct:]।[:space:]]+', ' ', 'g'));
+  v := regexp_replace(v, '\mdo not\M', 'dont', 'g');
+  v := regexp_replace(v, '\mopt (me )?out\M', 'optout', 'g');
+  v := regexp_replace(v, '\mno more\M', 'nomore', 'g');
+  v := regexp_replace(v, '\m(nahi|nahin|nhi) chahiye\M', 'nahichahiye', 'g');
+  v := replace(v, 'नहीं चाहिए', 'नहींचाहिए');
+  -- "Message na karo" is a no; "message karo na" asks for one.
+  v := regexp_replace(v, '\mna (?=bhej|kar|kro|kij)', 'mat ', 'g');
+  -- "Don't stop", "stop mat karo"
+  if v = '' or v ~ '\m(dont|never|mat|not) stop\M' or v ~ '\mstop (mat|na|nahi|not)\M' then
+    return false;
+  end if;
+  w := string_to_array(v, ' ');
+  if w <@ (c_polite || c_stop || c_not || c_message || c_other) and
+     ((w && c_stop and (w && c_message or not w && '{this,these,all}')) or (w && c_not and w && c_message)) then
+    return true;
+  end if;
+  -- Whole requests of their own, apart from please and thanks.
+  select coalesce(string_agg(x, ' ' order by n), '') into v from unnest(w) with ordinality u(x, n) where x <> all (c_polite) or x = 'mujhe';
+  return v ~ '^(stop all|leave me alone|(remove|delete) (me|my number)( from (the|your|this)? ?list)?|(bhejna )?band (karo|kardo|krdo|kro|kar do|kare|karein|kariye|kijiye|kar dijiye)|mat (bhejo|bhejna|bhejiye|bhejiyega)|(भेजना )?बंद (करो|करें|कर दो|कीजिए|कीजिये|कर दीजिए)|मत (भेजो|भेजना|भेजिए|भेजिये))$';
+end $$;
 
-/** As before; STOP is understood in more words, and a reply also ends a follow-up the agent already works on. */
+/** "Yes" after a STOP: we may answer again. It says nothing about offers, so it is not an opt in. */
+create or replace function public.resume_service(p_contact uuid, p_channel public.channel, p_evidence jsonb) returns public.consent_status
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.consents set status = 'engaged', source = 'inbound_yes', evidence = p_evidence, changed_at = now(), changed_by = null
+  where contact_id = p_contact and channel = p_channel and status = 'opted_out';
+  return public.consent_status_for(p_contact, p_channel);
+end $$;
+
+/**
+ * As before, but STOP is understood in more words, only START or SUBSCRIBE opts in again, STOP does not reopen a lost
+ * lead, and a reply also ends a follow-up the agent already works on. Rows are locked in one order everywhere (lead,
+ * chat, follow-ups, messages), so that two jobs on one chat don't block each other.
+ */
 do $$
 declare
   v text := pg_get_functiondef('public.ingest_inbound_message'::regproc);
   v_stop constant text := $x$v_lower ~ '^\s*(stop|unsubscribe|band karo|बंद करो|मत भेजो|opt out|optout)\s*[.!]*\s*$'$x$;
+  v_yes constant text := $x$elsif v_lower ~ '^\s*(start|subscribe|yes|haan|हाँ)\s*[.!]*\s*$'$x$;
+  v_lost constant text := $x$if v_prospect.stage in ('new', 'contacted', 'lost') then$x$;
+  v_first constant text := '-- Consent: STOP applies immediately;';
   v_followups constant text := $x$update public.followups set status = 'cancelled' where conversation_id = v_conv.id and status = 'pending';$x$;
 begin
-  if position(v_stop in v) = 0 or position(v_followups in v) = 0 then
+  if position(v_stop in v) = 0 or position(v_followups in v) = 0 or position(v_yes in v) = 0 or position(v_lost in v) = 0 or position(v_first in v) = 0 then
     raise exception 'ingest_inbound_message is not the version this migration changes';
   end if;
-  execute replace(replace(v, v_stop, 'public.is_stop_message(p_body)'), v_followups, 'perform public.buyer_wrote(v_conv.id);');
+  v := replace(replace(v, v_stop, 'public.is_stop_message(p_body)'), v_followups, 'perform public.buyer_wrote(v_conv.id);');
+  v := replace(v, v_lost, $x$if v_prospect.stage in ('new', 'contacted') or (v_prospect.stage = 'lost' and v_consent <> 'opted_out') then$x$);
+  v := replace(v, v_yes, $x$elsif v_lower ~ '^\s*(yes|haan|हाँ)\s*[.!]*\s*$' and public.consent_status_for(v_contact.id, p_channel) = 'opted_out' then
+    v_consent := public.resume_service(v_contact.id, p_channel, jsonb_build_object('provider_message_id', p_provider_message_id, 'text', left(p_body, 100)));
+  elsif v_lower ~ '^\s*(start|subscribe)\s*[.!]*\s*$'$x$);
+  execute replace(v, v_first, $x$perform 1 from public.prospects where id = v_prospect.id for no key update;
+  perform 1 from public.conversations where contact_id = v_contact.id and channel = p_channel for update;
+  $x$ || v_first);
+end $$;
+
+/** The same order for a consent set by hand: the chat first. */
+do $$
+declare
+  v text := pg_get_functiondef('public.set_consent'::regproc);
+  v_at constant text := 'v_current := public.consent_status_for(p_contact, p_channel);';
+begin
+  if position(v_at in v) = 0 then
+    raise exception 'set_consent is not the version this migration changes';
+  end if;
+  if position('for update' in v) = 0 then
+    execute replace(v, v_at, 'perform 1 from public.conversations where contact_id = p_contact and channel = p_channel for update;' || E'\n  ' || v_at);
+  end if;
+end $$;
+
+/** As before, and what did leave while the buyer was writing counts as sent, so its step is not planned again. */
+create or replace function public.mark_message_sent(p_message uuid, p_provider_message_id text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_trusted() then
+    return;
+  end if;
+  perform public.lock_chat((select conversation_id from public.messages where id = p_message));
+  update public.followups f set status = 'done', outcome = 'cut_short'
+  from public.messages m join public.ai_turns t on t.id = m.turn_id
+  where m.id = p_message and f.id::text = t.context ->> 'followup_id' and f.status = 'cancelled' and f.step is not null
+    and not exists (select 1 from public.followups g where g.arrival_id = f.arrival_id and g.step = f.step and g.status <> 'cancelled');
+  update public.messages set status = 'sent', provider_message_id = p_provider_message_id, sent_at = now(), error = null where id = p_message;
 end $$;
 
 create or replace function public.ad_chat_on_message() returns trigger
@@ -305,14 +403,14 @@ begin
   update public.followups f set status = 'cancelled', outcome = 'failed'
   where f.status = 'processing' and f.due_at < now() - interval '1 hour' and not exists (
     select 1 from public.ai_turns t where t.conversation_id = f.conversation_id and t.context ->> 'followup_id' = f.id::text
-      and t.status in ('queued', 'running') and t.created_at > now() - interval '6 hours');
+      and (t.status in ('queued', 'running') or (t.status = 'failed' and t.attempts < 5)) and t.created_at > now() - interval '6 hours');
   for r in
     select f.*, c.prospect_id, c.ai_paused, c.contact_id, c.channel
     from public.followups f join public.conversations c on c.id = f.conversation_id
     where f.status = 'pending' and f.due_at <= now()
     order by f.due_at
     limit 200
-    for update of f skip locked
+    for update of c, f skip locked
   loop
     if r.step is not null then
       -- A plan step: everything is checked again, because days may have passed.
@@ -374,6 +472,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
+  perform public.lock_chat((select conversation_id from public.followups where id = p_followup));
   update public.followups set status = case when p_sent then 'done' else 'cancelled' end::public.followup_status,
     outcome = coalesce(p_outcome, case when p_sent then 'sent' end)
   where id = p_followup and status in ('pending', 'processing')
@@ -446,6 +545,7 @@ begin
     end if;
   end if;
 
+  perform public.lock_chat(p_conversation);
   select * into v_conv from public.conversations where id = p_conversation for update;
   if not found then
     perform public.app_error('not_found', 'Conversation not found', 'conversation_id');
@@ -470,7 +570,7 @@ begin
     perform public.app_error('ai_paused', 'The AI is paused on this thread until a human resumes it', 'conversation_id');
   end if;
   if p_turn is not null and exists (select 1 from public.ai_turns t join public.followups f on f.id::text = t.context ->> 'followup_id'
-      where t.id = p_turn and t.reason = 'followup' and f.status = 'cancelled') then
+      where t.id = p_turn and t.reason = 'followup' and (f.status = 'cancelled' or f.outcome = 'cut_short')) then
     perform public.app_error('followup_over', 'This follow-up was cancelled while it was being written', null);
   end if;
 
@@ -562,6 +662,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
+  perform 1 from public.conversations where id = (select conversation_id from public.messages where id = p_message) for update;
   select * into v_msg from public.messages where id = p_message for update;
   if not found or v_msg.status <> 'queued' then
     return null;
@@ -587,14 +688,14 @@ begin
     end if;
   end if;
   -- While this follow-up waited to be sent the buyer wrote or ordered, or a person took over: it would talk past them.
-  select f.id, case when v_conv.last_inbound_at > v_msg.created_at then 'buyer_replied' when f.status = 'cancelled' then coalesce(f.outcome, 'cancelled')
+  select f.id, case when v_conv.last_inbound_at > v_msg.created_at then 'buyer_replied' when f.status = 'cancelled' then coalesce(f.outcome, 'cancelled') when f.outcome = 'cut_short' then 'buyer_replied'
       when f.step is not null then public.followup_block(f.arrival_id) end
   into v_followup, v_over
   from public.ai_turns t left join public.followups f on f.id::text = t.context ->> 'followup_id'
   where t.id = v_msg.turn_id and t.reason = 'followup';
   if v_over is not null then
     update public.messages set status = 'cancelled', error = 'followup_' || v_over where id = p_message;
-    update public.followups set status = 'cancelled', outcome = v_over where id = v_followup and status <> 'cancelled';
+    update public.followups set status = 'cancelled', outcome = v_over where id = v_followup and status <> 'cancelled' and not public.followup_went_out(id);
     return null;
   end if;
 
@@ -705,6 +806,10 @@ begin
      or not public.rep_can_see(p_prospect)) then
     perform public.app_error('forbidden', 'Not allowed', 'prospect_id');
   end if;
+  -- Nothing worth keeping, and it must not hide what an earlier answer left on the lead's card.
+  if p_field in ('shop_name', 'area') and length(v_value) < 2 then
+    return v_prospect.qualification;
+  end if;
   if p_field = 'gstin' then
     v_value := upper(regexp_replace(v_value, '\s', '', 'g'));
     if v_value !~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$' then
@@ -730,7 +835,8 @@ begin
   -- Enough signal to call the lead qualified
   if v_prospect.stage = 'engaged' and (
       -- Who they are counts once, however many of its four parts we have: it says nothing about wanting to buy.
-      select count(distinct case when k in ('shop_name', 'business_type', 'area', 'gstin') then 'shop' else k end) from jsonb_object_keys(v_q) k) >= 3 then
+      select count(distinct case when k in ('shop_name', 'business_type', 'area', 'gstin') then 'shop' else k end) from jsonb_each(v_q) e(k, answer)
+      where answer ->> 'value' !~* '^\s*(not sure|don.?t know|unknown|pata nahi|$)') >= 3 then
     perform public.set_stage_internal(p_prospect, 'qualified', 'Qualification captured', null);
     perform public.notify_users(v_prospect.manufacturer_id, array_remove(array[v_prospect.assigned_rep_id], null),
       'qualified_lead', 'Qualified lead: ' || v_prospect.name, 'The AI captured enough qualification to hand over',
@@ -1148,7 +1254,7 @@ create trigger erase_form_answers after update of erased_at on public.contacts
 
 -- ---------------------------------------------------------------- grants and schedule
 revoke all on function public.note_ad_arrival(), public.followup_time(timestamptz, text, timestamptz), public.followup_block(uuid), public.plan_ad_followup(uuid),
-  public.stop_ad_followups(uuid, text), public.drop_followup_messages(uuid, text), public.buyer_wrote(uuid), public.is_stop_message(text), public.lead_reopened(), public.ad_chat_on_message(), public.ad_chat_on_change(), public.finish_followup(uuid, boolean, text), public.close_quiet_ad_chats(),
+  public.lock_chat(uuid), public.stop_ad_followups(uuid, text), public.followup_went_out(uuid), public.resume_service(uuid, public.channel, jsonb), public.drop_followup_messages(uuid, text), public.buyer_wrote(uuid), public.is_stop_message(text), public.lead_reopened(), public.ad_chat_on_message(), public.ad_chat_on_change(), public.finish_followup(uuid, boolean, text), public.close_quiet_ad_chats(),
   public.stop_marketing(uuid, text, jsonb), public.marketing_preference(text, text, boolean, timestamptz), public.marketing_refused(), public.confirm_free_window(text),
   public.enqueue_lead_form(uuid, text, text, uuid), public.save_lead_form(uuid, text, jsonb),
   public.ingest_form_reply(text, jsonb, text, text, text, timestamptz, text), public.lead_form_results(uuid), public.lead_form_minimum(), public.set_lead_form(text),

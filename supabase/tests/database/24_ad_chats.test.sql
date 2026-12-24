@@ -197,6 +197,47 @@ select is(pg_temp.over('mid5'), 'open/0', 'sent before the worker reports');
 select finish_followup(pg_temp.id('mid5_f'), true) is null as ok;
 select is(pg_temp.over('mid5'), 'open/1', 'the next step is planned all the same');
 
+-- A part of the step has reached the buyer when they write: that step is not repeated
+select pg_temp.fresh('part', '919811100041') is not null and pg_temp.working('part') is not null and pg_temp.queued('part') is not null as ok;
+insert into k values ('part_c', enqueue_outbound_message(pg_temp.id('part'), 'Cards', p_actor => 'ai', p_turn => pg_temp.id('part_t')));
+select mark_message_sent(pg_temp.id('part_c'), 's-part') is null as ok;
+select pg_temp.writes('part', '919811100041', 'ok', false, '0 minutes') is not null as ok;
+select is(pg_temp.followup('part'), 'done:cut_short', 'half sent counts as sent');
+select is(claim_outbound_message(pg_temp.id('part_m')), null, 'the rest stays back');
+select throws_ok($$ select enqueue_outbound_message(pg_temp.id('part'), 'More', p_actor => 'ai', p_turn => pg_temp.id('part_t')) $$, 'P0001', 'followup_over', 'and nothing is added');
+insert into k values ('part_a', enqueue_outbound_message(pg_temp.id('part'), 'Answer', p_actor => 'ai'));
+select mark_message_sent(pg_temp.id('part_a'), 's-part2') is null as ok;
+select is((select count(*) from followups where conversation_id = pg_temp.id('part') and step = 'rate_list'), 1::bigint, 'not planned a second time');
+select is((select string_agg(step, ',') from followups where conversation_id = pg_temp.id('part') and status = 'pending'), 'first_order', 'the next one is');
+select pg_temp.fresh('cross', '919811100042') is not null and pg_temp.working('cross') is not null and pg_temp.queued('cross') is not null as ok;
+select isnt(claim_outbound_message(pg_temp.id('cross_m')), null, 'on its way to WhatsApp');
+select pg_temp.writes('cross', '919811100042', 'ok', false, '0 minutes') is not null as ok;
+select mark_message_sent(pg_temp.id('cross_m'), 's-cross') is null as ok;
+select is(pg_temp.followup('cross'), 'done:cut_short', 'a reply that crosses it does not undo it');
+
+-- A step whose turn waits to be tried again is not given up
+select pg_temp.fresh('retry', '919811100043') is not null and pg_temp.working('retry') is not null as ok;
+update followups set due_at = now() - interval '65 minutes' where id = pg_temp.id('retry_f');
+update ai_turns set status = 'failed', attempts = 2 where id = pg_temp.id('retry_t');
+select process_due_followups() is not null as ok;
+select is(pg_temp.followup('retry'), 'processing:', 'still being tried');
+update ai_turns set attempts = 5 where id = pg_temp.id('retry_t');
+select process_due_followups() is not null as ok;
+select is(pg_temp.followup('retry'), 'cancelled:failed', 'given up when the agent has');
+
+-- "Yes" after a STOP brings back answers, not offers
+select pg_temp.fresh('back', '919811100044') is not null as ok;
+select is(pg_temp.writes('back', '919811100044', 'STOP') ->> 'consent', 'opted_out', 'stopped');
+select is(pg_temp.writes('back', '919811100044', 'yes') ->> 'consent', 'engaged', 'a yes is not an opt in');
+select is(pg_temp.writes('back', '919811100044', 'stop') ->> 'consent', 'opted_out', 'stopped again');
+select is(pg_temp.writes('back', '919811100044', 'START') ->> 'consent', 'opted_in', 'START is');
+
+-- A lost lead that says STOP stays lost, for the same reason
+select pg_temp.fresh('gone', '919811100045') is not null as ok;
+update prospects set stage = 'lost', lost_reason = 'product', lost_reason_by = 'team', lost_reason_at = now() where id = pg_temp.id('gone_p');
+select pg_temp.writes('gone', '919811100045', 'stop messages') is not null as ok;
+select is((select stage || '/' || lost_reason from prospects where id = pg_temp.id('gone_p')), 'lost/product', 'STOP does not reopen a lost lead');
+
 -- A no after a person took over is for good
 select pg_temp.fresh('later', '919811100035') is not null as ok;
 select enqueue_outbound_message(pg_temp.id('later'), 'I will call you', p_actor => 'owner') is not null as ok;
@@ -213,9 +254,13 @@ select is((select status::text from followups where conversation_id = pg_temp.id
 
 -- STOP in the words people use
 select is((select array_agg(x) from unnest(array['STOP', 'stop.', 'STOP please', 'Please stop', 'STOP STOP', 'Stop messages', 'stop sending me messages', 'unsubscribe me', 'band karo please', 'message mat bhejo',
-  'स्टॉप', 'बंद करो', 'मत भेजो', 'STOP 🙏', 'Don''t message me again', 'opt out', 'Stop sending me messages, I am not interested', 'remove my number from your list']) x where not is_stop_message(x)), null, 'all of these stop');
+  'स्टॉप', 'बंद करो', 'मत भेजो', 'STOP 🙏', 'Don''t message me again', 'opt out', 'Stop sending me messages, I am not interested', 'remove my number from your list',
+  'mat bhejo', 'mujhe message mat bhejo', 'message bhejna band karo', 'message karna band karo', 'stop karo', 'unsubscribe karo', 'leave me alone', 'not interested, stop', 'मुझे मैसेज मत भेजो', 'मैसेज भेजना बंद करो',
+  'please do not send me offers', 'message na karo', 'opt me out', 'no more messages please', 'stop these messages', 'whatsapp messages nahi chahiye']) x where not is_stop_message(x)), null, 'all of these stop');
 select is((select array_agg(x) from unnest(array['Don''t stop the supply', 'shop near bus stop', 'stop, wrong product sent', 'ok', '', 'please send rates', 'oil band hai kya', 'why did you stop supply', 'non stop chalta hai',
-  'don''t send the 5 litre jar', 'abhi maal mat bhejo', 'dukaan band hai']) x where is_stop_message(x)), null, 'none of these do');
+  'don''t send the 5 litre jar', 'abhi maal mat bhejo', 'dukaan band hai',
+  'Don''t send now', 'Please don''t send now', 'dont send more', 'don''t send these', 'ok dont send', 'stop it', 'stop this', 'ok मत करो', 'abhi mat bhejo', 'don''t stop', 'stop mat karo', 'message karo na', 'not interested', 'ye band karo',
+  'don''t send message, send rates', 'please message me', repeat('stop ', 60)]) x where is_stop_message(x)), null, 'none of these do');
 select pg_temp.fresh('words', '919811100037') is not null as ok;
 select pg_temp.writes('words', '919811100037', 'please stop sending messages') ->> 'consent' as consent;
 select is(pg_temp.over('words'), 'stopped/0', 'and the plan ends with them');
@@ -263,7 +308,7 @@ select throws_ok($$ select log_qualification_field(pg_temp.id('b_p'), 'gstin', '
 -- A corrected answer changes the lead's card too, so nothing of it is left behind
 select pg_temp.writes('fix', '919811100040', 'Hi') is not null as ok;
 select log_qualification_field(pg_temp.id('fix_p'), f, v) is not null as ok from (values ('shop_name', 'Gupta Kirana'), ('area', '12 Kolar Road'), ('gstin', '23ABCDE1234F1Z5'),
-  ('shop_name', 'Gupta Kirana Store'), ('area', '14 Kolar Road'), ('gstin', '23 ABCDE 1234 F1Z6')) x(f, v);
+  ('shop_name', 'Gupta Kirana Store'), ('area', '14 Kolar Road'), ('gstin', '23 ABCDE 1234 F1Z6'), ('shop_name', ''), ('area', '.')) x(f, v);
 select is((select name || '/' || address || '/' || gstin from prospects where id = pg_temp.id('fix_p')), 'Gupta Kirana Store/14 Kolar Road/23ABCDE1234F1Z6', 'the card follows a correction');
 select erase_contact((select contact_id from conversations where id = pg_temp.id('fix')), 'Request 43 by phone') is not null as ok;
 select is((select name || '/' || coalesce(address, '-') || '/' || coalesce(gstin, '-') from prospects where id = pg_temp.id('fix_p')), 'Erased buyer/-/-', 'erased with it');
