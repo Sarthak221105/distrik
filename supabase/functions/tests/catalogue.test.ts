@@ -242,6 +242,16 @@ Deno.test("agent without AI: a cart is quoted, a short one is asked about, a yes
     const x = agent({ ...cart("asked"), ...says(no) }, { get_product_facts: { list_price: "₹1,680" } });
     await x.reply();
     assertEquals(x.calls[0], ["quote_cart", { cancel: true }], no);
+    assertEquals(x.calls.some(([n]) => n === "settle_and_quote"), false, no);
+  }
+  const talk = { id: "n1", product_id: ID(1), qty: 12, status: "open", agreed_price_paise: null, last_floor_paise: 168000, offers: [] };
+  const old = agent({ ...cart("asked"), ...says("ok but not the mustard oil"), negotiations: [talk] as unknown as TurnContext["negotiations"] }, { settle_and_quote: { quoted: true, qty: 12, price: "₹1,680" } });
+  await old.reply();
+  assertEquals(old.calls, [["quote_cart", { cancel: true }]], "an older price talk is not what they agreed to");
+  for (const yes of ["yes, no problem", "theek hai koi dikkat nahi", "हाँ, कीमत ठीक है"]) {
+    const x = agent({ ...cart("asked"), ...says(yes) }, { quote_cart: { quoted: true, lines: [line] } });
+    await x.reply();
+    assertEquals(x.calls, [["quote_cart", { accept_minimums: true }]], yes);
   }
   const out = (at: string) => ({ direction: "outbound", body: "x", created_at: at }) as unknown as TurnContext["messages"][number];
   const later = agent({ ...cart("asked"), ...says("ok"), messages: [out("2026-12-24T10:00:05Z"), out("2026-12-24T12:00:00Z")] }, {});

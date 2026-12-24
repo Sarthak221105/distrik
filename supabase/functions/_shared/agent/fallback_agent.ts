@@ -109,7 +109,9 @@ export async function cartReply(exec: ToolExecutor, lang: Lang, accept: boolean,
 }
 
 /** "No", or a yes with something attached ("ok but not the oil"): neither is an agreement to the whole cart. */
-const NOT_THIS = /(?<![a-z])(no|nope|not|don'?t|nahi+n?|nai|mat|without|except|instead|only|sirf|but|lekin|magar|cancel|remove|hata(o|do| do)?|less|kam|zyada|jyada|change|badal\w*)(?![a-z])|नहीं|मत|लेकिन|सिर्फ|कम|ज़्यादा|ज्यादा|रद्द/i;
+const NOT_THIS = /(?<![a-z])(no|nope|not|don'?t|nahi+n?|nai|mat|without|except|instead|only|sirf|but|lekin|magar|cancel|remove|hata(o|do| do)?|less|kam|zyada|jyada|change|badal\w*)(?![a-z])|(?<![\p{L}\p{M}])(नहीं|मत|लेकिन|सिर्फ|कम|ज़्यादा|ज्यादा|रद्द)(?![\p{L}\p{M}])/iu;
+/** "Yes, no problem" has a no in it and is a yes. */
+const NO_TROUBLE = /(?<![a-z])(no|not an?|any) (problem|issue|worries|tension)|(koi )?(dikkat|problem|issue|baat|tension) nahi+n?(?![a-z])|(कोई )?(दिक्कत|बात|समस्या) नहीं/giu;
 
 /** Is the message an answer to our question about the minimum order? Not once we have said something else since. */
 function answersCart(ctx: TurnContext): boolean {
@@ -134,10 +136,11 @@ export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang
   // A cart is answered before anything else in the message.
   if (ctx.cart?.status === "new") return await cartReply(exec, lang, false);
   if (answersCart(ctx)) {
-    if (NOT_THIS.test(text)) {
+    if (NOT_THIS.test(text.replace(NO_TROUBLE, ""))) {
       await exec.run("quote_cart", { cancel: true });
-      // More than a no: whatever they asked for instead is answered below.
-      if (!intents.productSku && !intents.priceAsk && !intents.catalogue) return phrase(lang, "cart_change");
+      // More than a no: whatever they asked for instead is answered below. The "ok" in "ok but not the oil" agrees to nothing.
+      if (!intents.priceAsk && !intents.catalogue && !(intents.productSku && intents.qty)) return phrase(lang, "cart_change");
+      intents.confirm = false;
     } else if (intents.confirm && !intents.requestedPriceRupees && !intents.qty && !intents.productSku) return await cartReply(exec, lang, true);
   }
 

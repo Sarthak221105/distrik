@@ -105,7 +105,8 @@ function withoutNames(text: string, names: Iterable<string>): string {
     return amounts.length > 0 && amounts.reduce((s, a) => s.replace(a.raw, ""), normalizeDigits(n)).replace(/[^\p{L}]/gu, "").length >= 3;
   }).sort((a, b) => b.length - a.length);
   // A dot in its place, so what stands on either side is not read as one phrase.
-  return priced.reduce((s, n) => s.replaceAll(n, " · "), text);
+  // Only the whole name: "Chips ₹50" is not the pack "Chips ₹5".
+  return priced.reduce((s, n) => s.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + String.raw`(?!\d|[.,]\d|\s*(?:lakh|lac|crore|cr\b|k\b|thousand|haz|हज|लाख|करोड़))`, "giu"), " · "), text);
 }
 
 export function validatePrices(text: string, allowedPaise: Iterable<number>, productNames: Iterable<string> = []): ValidationResult {

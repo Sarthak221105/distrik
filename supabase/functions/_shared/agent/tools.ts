@@ -464,7 +464,7 @@ export class ToolExecutor {
       ...(l.price_paise ? { trade_price: formatRupees(l.price_paise) } : {}), ...(l.problem ? { problem: l.problem } : {}),
     });
     const accept = input.accept_minimums === true;
-    if (!approved && this.ctx.cart?.status === "pending") {
+    if (!approved && input.cancel !== true && this.ctx.cart?.status === "pending") {
       return { result: { ok: true, output: { quoted: false, approval_requested: true, message: "The team is still checking this cart; the quotation follows once they agree. Nothing more to do." } }, rule: "autonomy_policy:standard_quotation", outcome: "already_requested" };
     }
     if (input.cancel === true) {

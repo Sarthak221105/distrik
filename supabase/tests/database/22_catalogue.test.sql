@@ -164,7 +164,8 @@ select is(decide_approval(pg_temp.id('ap2'), 'approve') ->> 'ok', 'true', 'the o
 select pg_temp.as_service();
 select is((select status from buyer_carts where id = pg_temp.id('cart2')), 'quoted', 'quoted at once, though a person has taken over the chat');
 select is((select jsonb_array_length(lines) from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), 2, 'with both lines');
-select isnt((select negotiation_id from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), pg_temp.id('neg'), 'the older price request is left alone');
+select isnt((select negotiation_id from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), pg_temp.id('neg'), 'on its own negotiation, not the older price request');
+select is((select status::text from negotiations where id = pg_temp.id('neg')), 'closed', 'and the older talk is over, so "ok" cannot quote it again');
 update negotiations set status = 'agreed', agreed_price_paise = 168000 where id = pg_temp.id('neg');
 select create_quotation(pg_temp.id('neg')) is not null as ok;
 select isnt((select status::text from quotations where id = (select quotation_id from buyer_carts where id = pg_temp.id('cart2'))), 'superseded', 'and agreeing to that one does not replace the cart''s quotation');
@@ -185,6 +186,19 @@ insert into negotiations (manufacturer_id, prospect_id, conversation_id, product
 select manufacturer_id, prospect_id, conversation_id, pg_temp.id('sko1l'), 25, 'agreed', 168000 from buyer_carts where id = pg_temp.id('cart5');
 select create_quotation((select id from negotiations where qty = 25 and conversation_id = (select conversation_id from buyer_carts where id = pg_temp.id('cart5')))) is not null as ok;
 select is(quote_cart(pg_temp.id('cart5')) ->> 'reason', 'quoted', 'a cart someone quoted by hand is not quoted again');
+-- An older, smaller request agreed meanwhile does not answer a bigger cart
+insert into k select 'cart8', pg_temp.new_cart('wamid.cart8', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 100)));
+insert into k select 'ap8', request_cart_approval(pg_temp.id('cart8'), false);
+insert into negotiations (manufacturer_id, prospect_id, conversation_id, product_id, qty, status, agreed_price_paise)
+select manufacturer_id, prospect_id, conversation_id, pg_temp.id('sko1l'), 12, 'agreed', 168000 from buyer_carts where id = pg_temp.id('cart8');
+select create_quotation((select id from negotiations where qty = 12 and status = 'agreed')) is not null as ok;
+select is((select c.status || a.status::text from buyer_carts c join human_approvals a on a.id = c.approval_id where c.id = pg_temp.id('cart8')), 'pendingpending', 'a smaller quotation leaves the cart with the owner');
+update profiles set approval_limit_paise = 100000 where user_id = 'a0000000-0000-4000-8000-000000000002';
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000002', 'sales_head', pg_temp.id('mid'));
+select throws_ok(format('select decide_approval(%L, ''approve'')', pg_temp.id('ap8')), 'P0001', 'approval_limit_exceeded', 'an approval limit counts for carts too');
+select pg_temp.as_service();
+select close_cart(pg_temp.id('cart8')) is null as ok;
+select is((select c.status || a.status::text from buyer_carts c join human_approvals a on a.id = c.approval_id where c.id = pg_temp.id('cart8')), 'handledexpired', 'the buyer can drop a cart the owner has not decided on');
 insert into k select 'cart6', pg_temp.new_cart('wamid.cart6', jsonb_build_array(jsonb_build_object('id', pg_temp.id('sko1l'), 'qty', 20)));
 insert into k select 'ap6', request_cart_approval(pg_temp.id('cart6'), false);
 update human_approvals set expires_at = now() - interval '1 minute' where id = pg_temp.id('ap6');

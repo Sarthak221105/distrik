@@ -81,6 +81,7 @@ Deno.test("a price inside a product's name is not an offer, one beside it still 
   const names = ["Namkeen Rs 10 Pouch", "Chips ₹5", "₹540"];
   assertEquals(validatePrices("Quotation: 20 carton Namkeen Rs 10 Pouch, 5 carton Chips ₹5.", [], names).ok, true);
   assertEquals(validatePrices("Chips ₹5 at ₹4 per packet", [], names).violations.length, 1);
+  for (const s of ["Chips ₹50", "Chips ₹550 + GST", "Chips ₹5,500", "Chips ₹5.50", "Chips ₹5 lakh"]) assertEquals(validatePrices(s, [], names).ok, false, s);
   assertEquals(validatePrices("Yours for ₹540", [], names).ok, false, "a name that is only an amount hides nothing");
   assertEquals(validatePrices("Namkeen Rs 10 Pouch", []).ok, false);
 });
