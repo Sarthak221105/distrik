@@ -14,7 +14,7 @@ begin
   perform set_config('request.jwt.claims', '', true);
 end $$;
 
-select plan(10);
+select plan(16);
 
 select pg_temp.as_postgres();
 create temp table job as select pgmq.send('score', '{"dead_letter_test": true}') as id;
@@ -49,8 +49,37 @@ select results_eq(
   'the alert says what failed and links to the Health page');
 
 -- ---------------------------------------------------------------------------
+-- A failed alert email does not send more email, or alerts would multiply while email is down
+-- ---------------------------------------------------------------------------
+select pg_temp.as_postgres();
+-- Two system admins: with two, every round used to double the alerts.
+update profiles set role = 'system_admin', manufacturer_id = null, active = true where user_id = 'a0000000-0000-4000-8000-000000000003';
+select cmp_ok(cardinality(sysadmin_users()), '>=', 2, 'there is more than one system admin');
+
+create temp table alert_job (msg_id bigint);
+select set_config('role', 'service_role', true);
+select queue_retry('score', 999999001, 5, 'boom');
+select pg_temp.as_postgres();
+insert into alert_job
+  select q.msg_id from pgmq.q_notifications q join notifications n on n.id = (q.message ->> 'notification_id')::uuid
+  where n.dedupe_key = 'dead:score:999999001';
+select is((select count(*) from alert_job), cardinality(sysadmin_users())::bigint, 'a dead letter emails every system admin');
+
+create temp table before_outage as select count(*) as jobs from pgmq.q_notifications;
+create temp table outcome as select queue_retry('notifications', a.msg_id, 5, 'resend 503') as result from alert_job a;
+select is((select count(*) from outcome where result = 'archived'), (select count(*) from alert_job), 'when those emails fail, they are archived');
+select is((select count(*) from pgmq.q_notifications), (select jobs from before_outage) - (select count(*) from alert_job),
+  'and no new email is queued');
+select is((select count(*) from notifications n join alert_job a on n.dedupe_key = 'dead:notifications:' || a.msg_id
+           where n.channels = array['in_app']), (select count(*) from alert_job) * cardinality(sysadmin_users()),
+  'the admins still see each failure in the app');
+select is((select count(*) from notifications n where n.dedupe_key = 'dead:score:999999001' and n.channels @> array['email']),
+  cardinality(sysadmin_users())::bigint, 'other queues still alert by email');
+
+-- ---------------------------------------------------------------------------
 -- Only the workers can call it
 -- ---------------------------------------------------------------------------
+select pg_temp.as_user('a0000000-0000-4000-8000-000000000004', 'system_admin', null);
 select throws_ok($$select queue_retry('score', 1, 5)$$, '42501', null, 'a signed-in user cannot call it, not even a system admin');
 select pg_temp.as_postgres();
 select ok((select p.prosecdef and p.proconfig @> array['search_path=public'] from pg_proc p
