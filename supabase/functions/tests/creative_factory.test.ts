@@ -207,7 +207,9 @@ function bria(reply: (s: Sent, n: number) => Response | Promise<Response>, waitM
     sent.push(s);
     return Promise.resolve(reply(s, sent.length));
   }) as unknown as typeof fetch;
-  return { sent, api: new BriaImages("bria-secret-token", { fetchFn, sleep: () => Promise.resolve(), waitMs }) };
+  let clock = 0;
+  const sleep = (ms: number) => Promise.resolve(void (clock += ms));
+  return { sent, pass: (ms: number) => clock += ms, clock: () => clock, api: new BriaImages("bria-secret-token", { fetchFn, sleep, waitMs, now: () => clock }) };
 }
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const FILE = "https://cdn.example.com/out.png";
@@ -283,10 +285,38 @@ Deno.test("bria: what was paid for is counted even when it fails", async () => {
   const refused = metered(bria(() => reply({}, 401)).api);
   await assertRejects(() => refused.scene(req), ImageProviderError);
   assertEquals(refused.spent, 0);
+  // Slow answers use up the same time as waiting does.
+  const crawl = bria((s) => {
+    crawl.pass(5000);
+    return s.method === "POST" ? reply({ request_id: "r1" }, 202) : reply({ status: "IN_PROGRESS" });
+  }, 40_000);
+  await assertRejects(() => crawl.api.scene(req), ImageProviderError);
+  assert(crawl.clock() <= 45_000, `gave up after ${crawl.clock()} ms`);
+  // Starting a job that never answers may still be billed; an unreachable host is not.
+  for (const [name, cost] of [["TimeoutError", 320], ["TypeError", 0]] as const) {
+    const gone = metered(bria(() => Promise.reject(Object.assign(new Error("x"), { name }))).api);
+    await assertRejects(() => gone.scene(req), ImageProviderError);
+    assertEquals(gone.spent, cost);
+  }
   // A link that is not a normal web address is never opened.
   for (const bad of ["http://cdn.example.com/x.png", "https://127.0.0.1/x", "https://localhost/x", "file:///etc/passwd", "nonsense"]) {
     const b = bria((s) => s.method === "POST" ? reply({ result: { image_url: bad } }) : reply({}));
     assertEquals((await assertRejects(() => b.api.scene(req), ImageProviderError)).code, "bria_bad_reply");
     assertEquals(b.sent.length, 1);
   }
+});
+
+Deno.test("bria: a file that is not a whole picture is never used", async () => {
+  const good = await new SandboxImages().scene({ scene: "kirana", format: "4:5", seed: 1 });
+  const page = new TextEncoder().encode("<html>expired link</html>");
+  for (const bad of [page, good.slice(0, 200), new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])]) {
+    const b = working(bad);
+    const m = await makeStill({ ...base, scene: "kirana", format: "4:5", provider: b.api });
+    assertEquals([m.scene, m.aiBackground, m.cost, b.sent.filter((s) => s.method === "POST").length], ["studio", false, 320, 1]);
+    const r = await liftPack(PHOTO, working(bad).api, true);
+    assertEquals([r.method, r.provider, r.cost], ["cutout", "none", 180]);
+  }
+  // A mask that keeps only a piece of the pack is not trusted over our own.
+  const piece = renderSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect x="300" y="150" width="400" height="300" fill="#0a0"/></svg>`).png();
+  assertEquals((await liftPack(PHOTO, working(piece).api, true)).provider, "none");
 });

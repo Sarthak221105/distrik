@@ -31,8 +31,9 @@ interface Reply {
 export interface BriaOptions {
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
-  /** How long to wait for one image. Kept short enough for two tries in one run. */
+  /** How long one image may take from start to finish, before its download. Two tries fit in one run. */
   waitMs?: number;
+  now?: () => number;
 }
 
 export class BriaImages implements ImageProvider {
@@ -46,11 +47,13 @@ export class BriaImages implements ImageProvider {
   private fetchFn: typeof fetch;
   private sleep: (ms: number) => Promise<void>;
   private waitMs: number;
+  private now: () => number;
 
   constructor(private token: string, o: BriaOptions = {}) {
     this.fetchFn = o.fetchFn ?? fetch;
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-    this.waitMs = o.waitMs ?? 35_000;
+    this.waitMs = o.waitMs ?? 40_000;
+    this.now = o.now ?? Date.now;
   }
 
   mask(photo: Uint8Array): Promise<Uint8Array> {
@@ -76,15 +79,17 @@ export class BriaImages implements ImageProvider {
 
   /** Starting a job is not idempotent, so it is sent once; only asking for its result repeats. */
   private async run(path: string, input: Record<string, unknown>): Promise<Uint8Array> {
+    const until = this.now() + this.waitMs;
     const started = await this.call("POST", path, input);
     if (started.status !== 200 && started.status !== 202) throw this.failure(started.status, started.body, false);
     let url = started.body?.result?.image_url;
     const id = started.body?.request_id;
     if (!url && !id) throw new ImageProviderError("bria_bad_reply", "Bria gave no job number", true, true);
-    for (let waited = 0; !url; waited += 1500) {
-      if (waited >= this.waitMs) throw new ImageProviderError("bria_timeout", "Bria took too long to make the image", true, true);
+    while (!url) {
+      const left = until - this.now() - 1500;
+      if (left <= 0) throw new ImageProviderError("bria_timeout", "Bria took too long to make the image", true, true);
       await this.sleep(1500);
-      const s = await this.call("GET", `/v2/status/${encodeURIComponent(id!)}`).catch(() => null);
+      const s = await this.call("GET", `/v2/status/${encodeURIComponent(id!)}`, undefined, Math.min(8000, left)).catch(() => null);
       if (!s || s.status === 429 || s.status >= 500) continue; // the job goes on without us
       if (s.status !== 200) throw this.failure(s.status, s.body, true);
       const state = s.body?.status;
@@ -120,25 +125,28 @@ export class BriaImages implements ImageProvider {
     }
   }
 
-  private async call(method: "GET" | "POST", path: string, body?: Record<string, unknown>): Promise<{ status: number; body: Reply | null }> {
+  private async call(method: "GET" | "POST", path: string, body?: Record<string, unknown>, ms = 15_000): Promise<{ status: number; body: Reply | null }> {
     let res: Response;
     try {
       res = await this.fetchFn(BASE + path, {
         method,
         headers: { api_token: this.token, ...(body ? { "Content-Type": "application/json" } : {}) },
         body: body && JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(ms),
+        redirect: "error", // the key must not follow a redirect to another host
       });
-    } catch {
-      throw new ImageProviderError("bria_unreachable", "Bria could not be reached", true);
+    } catch (e) {
+      // A job that timed out while starting may have started, and be billed.
+      const late = method === "POST" && (e as Error)?.name === "TimeoutError";
+      throw new ImageProviderError("bria_unreachable", late ? "Bria did not answer in time" : "Bria could not be reached", true, late);
     }
     return { status: res.status, body: await res.json().catch(() => null) as Reply | null };
   }
 
   private failure(status: number, body: Reply | null, charged: boolean): ImageProviderError {
     const said = redactToken([body?.error?.message, typeof body?.error?.details === "string" ? body.error.details : ""].filter(Boolean).join(": "), this.token).slice(0, 200);
-    if (status === 401) return new ImageProviderError("bria_auth", "Bria refused the key. Check BRIA_API_TOKEN was copied whole and is still active.");
-    if (status === 403) return new ImageProviderError("bria_plan", "The Bria plan does not include this");
+    if (status === 401) return new ImageProviderError("bria_auth", "Bria refused the key. Check BRIA_API_TOKEN was copied whole and is still active.", false, charged);
+    if (status === 403) return new ImageProviderError("bria_plan", "The Bria plan does not include this", false, charged);
     return new ImageProviderError(`bria_${status}`, `Bria answered ${status}${said ? `: ${said}` : ""}`, status === 429 || status >= 500, charged);
   }
 }

@@ -109,10 +109,11 @@ async function runChecks(force: boolean) {
       () => checkCreative(creativeName, config.briaToken() !== "", () => new BriaImages(config.briaToken()).probe())),
   ]);
 
-  // Photos that could only be framed get another try once a service can cut them out.
+  // Photos that could only be framed get one more try once a service can cut
+  // them out. The database remembers which were tried, so asking again is free.
   let retriedPhotos = 0;
-  if (creative.state === "connected" && !creative.sandbox && creative.before !== "connected") {
-    retriedPhotos = await rpc<number>(svc, "retry_framed_photos");
+  if (creative.state === "connected" && !creative.sandbox) {
+    retriedPhotos = await rpc<number>(svc, "retry_framed_photos", { p_provider: creativeName });
   }
 
   const wa = whatsappDeps();

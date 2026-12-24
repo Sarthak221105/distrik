@@ -17,9 +17,29 @@ const workAround = (e: unknown, last: boolean): string => {
 
 export interface Lifted { cutout: Uint8Array | null; product: Uint8Array; method: "cutout" | "framed"; cost: number; provider: string }
 
+/** null when the file is not a picture this code can read (a web page, WebP, a broken download). */
+function readable(file: Uint8Array, longest: number): Picture | null {
+  try {
+    return decode(file, longest);
+  } catch {
+    return null;
+  }
+}
+
+/** A background must be whole: the renderer leaves a file it cannot read out without a word. */
+function solid(file: Uint8Array): boolean {
+  const p = readable(file, 64);
+  if (!p) return false;
+  for (let i = 3; i < p.rgba.length; i += 4) if (p.rgba[i] < 250) return false;
+  return true;
+}
+
+const covered = (mask: Uint8Array) => mask.reduce((n, a) => n + (a > 200 ? 1 : 0), 0);
+
 /** The service's mask, stretched over our copy of the photo. Its colours are thrown away. */
 function maskFrom(result: Uint8Array, photo: Picture): Uint8Array | null {
-  const m = decode(result, Math.max(photo.width, photo.height));
+  const m = readable(result, Math.max(photo.width, photo.height));
+  if (!m) return null;
   const sx = m.width / photo.width, sy = m.height / photo.height;
   if (Math.abs(sx / sy - 1) > 0.01) return null; // cropped or turned: can't be lined up
   const out = new Uint8Array(photo.width * photo.height);
@@ -43,14 +63,17 @@ export async function packFrom(bytes: Uint8Array, framed: boolean): Promise<Pack
 /** From the manufacturer's photo to a cut-out (when it can be trusted) and a clean product image. */
 export async function liftPack(photo: Uint8Array, provider: ImageProvider | null, paid: boolean, last = false): Promise<Lifted> {
   const pic = decode(photo, WORK_SIZE);
+  const own = plainBackgroundMask(pic);
   let mask: Uint8Array | null = null, cost = 0, by = "none";
   if (provider && (paid || provider.cost.mask === 0)) {
     const r = await provider.mask(await encodePng(pic)).catch((e) => (workAround(e, last), null));
     if (r) cost = provider.cost.mask;
     mask = r && maskFrom(r, pic);
+    // Much smaller than what we can see ourselves: part of the pack would be cut away.
+    if (mask && own && covered(mask) < covered(own) * 0.8) mask = null;
     if (mask) by = provider.name;
   }
-  mask ??= plainBackgroundMask(pic);
+  mask ??= own;
   const cut = mask ? cutOut(pic, mask) : null;
   const cutout = cut ? await encodePng(cut) : null;
   const pack: Pack = cut
@@ -87,6 +110,10 @@ export async function makeStill(
           .catch((e) => (why = workAround(e, o.last ?? false), null));
         if (!bg) break;
         cost += o.provider.cost.scene;
+        if (!solid(bg)) {
+          why = "The background could not be read";
+          break;
+        }
         const seen = o.provider.name === "sandbox" ? { clean: true, found: "" } : await o.inspect?.(bg) ?? null;
         if (seen && !seen.clean) {
           why = `The background showed ${seen.found}`;

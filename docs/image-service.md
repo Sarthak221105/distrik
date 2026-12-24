@@ -24,7 +24,7 @@ The service is asked for two things only: a cut-out mask of the pack, and an emp
 - The cut-out is used as a mask; Bria's colours are thrown away, so it cannot change a label.
 - If Bria refuses or its output fails our checks, a plain layout is made instead. If it is down, the job is tried again up to four times first.
 - Every paid call counts towards the daily cap, also when it fails afterwards. Costs are counted at ₹1.80 a cut-out and ₹3.20 a background: list price at ₹100 a dollar, a little high on purpose.
-- When the key first works, photos that could only be framed are tried again.
+- Photos that could only be framed are tried once more with Bria, and never paid for twice.
 - Bria forbids removing its marks of origin. The finished ad is a new file, so its C2PA record is not carried over. We keep Bria's untouched background next to the ad and add the standard AI tag to the ad. **Ask Bria whether that is enough.**
 - Bria's content rules must be passed on to manufacturers. **Add them to your terms before going live.**
 
