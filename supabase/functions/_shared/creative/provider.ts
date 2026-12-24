@@ -2,11 +2,12 @@
 // only: a cut-out mask, and an EMPTY background. It never sees the words, and
 // what it returns for the pack is used as a mask, so it cannot redraw a label.
 //
-// No live service is connected: one has to be approved first (comparison in
-// docs/image-service.md). Until then hosted projects use plain layouts, which
-// need no service and cost nothing.
+// The live service is Bria (comparison in docs/image-service.md). Without its
+// key hosted projects use plain layouts, which need no service and cost nothing.
 
 import { config } from "../env.ts";
+import { BriaImages } from "./bria.ts";
+import { ImageProviderError } from "./errors.ts";
 import { type Format, SIZES } from "./layout.ts";
 import { renderSvg } from "./raster.ts";
 
@@ -21,12 +22,7 @@ export interface ImageProvider {
   scene(req: { scene: SceneKey; brief: string; format: Format; seed: number }): Promise<Uint8Array>;
 }
 
-export class ImageProviderError extends Error {
-  constructor(readonly code: string, message: string, readonly retryable = false) {
-    super(message);
-    this.name = "ImageProviderError";
-  }
-}
+export { ImageProviderError };
 
 /** What to ask for. Always an empty stage: no product, words, logos or people. */
 export const SCENE_BRIEFS: Record<SceneKey, string> = {
@@ -75,10 +71,31 @@ export class SandboxImages implements ImageProvider {
   }
 }
 
+/** Adds up what calls cost, also when one is paid for and then fails. */
+export function metered(p: ImageProvider): ImageProvider & { spent: number } {
+  const run = async <T>(cost: number, call: () => Promise<T>) => {
+    try {
+      const r = await call();
+      m.spent += cost;
+      return r;
+    } catch (e) {
+      if (e instanceof ImageProviderError && e.charged) m.spent += cost;
+      throw e;
+    }
+  };
+  const m = {
+    name: p.name, cost: p.cost, spent: 0,
+    mask: (photo: Uint8Array) => run(p.cost.mask, () => p.mask(photo)),
+    scene: (req: Parameters<ImageProvider["scene"]>[0]) => run(p.cost.scene, () => p.scene(req)),
+  };
+  return m;
+}
+
 /** null: no service, use plain layouts. */
 export function getImageProvider(): ImageProvider | null {
   const name = config.creativeProvider();
   if (name === "none") return null;
   if (name === "sandbox") return new SandboxImages();
+  if (name === "bria") return config.briaToken() ? new BriaImages(config.briaToken()) : null;
   throw new ImageProviderError("provider_not_available", `Unknown CREATIVE_PROVIDER ${name}`);
 }

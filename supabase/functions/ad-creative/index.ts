@@ -213,7 +213,7 @@ Deno.serve(async (req) => {
       const plan = planCreatives({
         goal: goal as Goal | null,
         today: ctx.today,
-        scenes: config.creativeProvider() !== "none",
+        scenes: config.creativeReady(),
         products: [product, ...others].map((p) => ({ id: p.id, name: printable(p.name) })),
         like,
       });

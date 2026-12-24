@@ -497,7 +497,7 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - **At launch:** every ad needs at least one image. A video or carousel Meta refuses is left out with the reason shown, and the images still run.
 - **Limits:** a monthly number per manufacturer and a daily cost cap for the platform. Over the cap, free plain layouts are made.
 - **AI backgrounds are labelled** in the app and inside the file.
-- Not yet tested with a real Meta account, and no image service is approved ([comparison](image-service.md)).
+- Not yet tested with a real Meta account, and not with a real Bria account ([how it is used](image-service.md)).
 
 ### IndiaMART Lead Manager
 - The owner connects with a CRM key (pull: Distrik checks about every 6 minutes, within IndiaMART's one call per 5 minutes; regular use also keeps the key from expiring) or a webhook URL (push: enquiries arrive in seconds). The key is kept in Vault; only a hash of the webhook secret is stored.

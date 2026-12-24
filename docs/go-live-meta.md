@@ -25,6 +25,7 @@ supabase secrets set --project-ref YOUR_PROJECT_REF NAME=value
 | `WHATSAPP_ACCESS_TOKEN` | A system user token with WhatsApp messaging permission; it can be the same token | Sending messages |
 | `WHATSAPP_APP_SECRET` | Meta for Developers → your app → App settings → Basic | Proving incoming messages are from Meta |
 | `WHATSAPP_VERIFY_TOKEN` | Make one up; enter the same text in the app's webhook settings | Webhook setup |
+| `BRIA_API_TOKEN` | Bria Platform → Organization management → API keys | Photographic ad backgrounds and better cut-outs. Plain layouts are used without it |
 | `ANTHROPIC_API_KEY` | Claude Console → API keys | Ad picks, copy, WhatsApp replies. Rules are used without it |
 
 `META_CAPI_TEST_EVENT_CODE` is optional. The go-live test uses it when you don't type a code on the page. Real conversions never carry it.
@@ -83,7 +84,7 @@ Off until you switch it on under **System → Integrations → Signal to Meta**.
 
 ## 7. Images, carousels and video
 Works without any secret. Ads are made as plain layouts from the product's own photo.
-- **Image service:** `CREATIVE_PROVIDER` stays unset in production. No live service has been approved; see [image-service.md](image-service.md).
+- **Image service:** Bria, for better cut-outs and photographic backgrounds. Get a key from Bria Platform → Organization management → API keys and set it as `BRIA_API_TOKEN`. Leave `CREATIVE_PROVIDER` unset; set it to `none` to switch the service off. Not yet tested with a real account: check the first few images by eye. What is sent and what to settle with Bria first: [image-service.md](image-service.md).
 - **Limits:** Integrations, Images and video. 60 a month per manufacturer and ₹500 a day for the platform to start with. Both numbers are our assumption.
 - **When deploying `creative-worker`:** its renderer, text shaper and fonts are listed under `static_files` in `config.toml`. We have not tested that they are uploaded to the hosted project. After deploying, add one product photo and check that a clean version appears.
 - **CPU limit:** one image takes 0.5 to 1.4 seconds on a developer's computer, and the local runtime warned about CPU time. Hosted functions stop at a CPU limit, so watch the first few. A job that is cut off is tried again, then shown as failed.

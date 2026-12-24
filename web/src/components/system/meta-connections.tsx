@@ -108,7 +108,7 @@ const SERVICES = [
     secret: "ANTHROPIC_API_KEY",
     where: "Claude Console, API keys. Used for ad picks, copy and WhatsApp replies.",
   },
-  { key: "creative", label: "Images and video", icon: ImageIcon, secret: null, where: null },
+  { key: "creative", label: "Images and video", icon: ImageIcon, secret: "BRIA_API_TOKEN", where: "Bria Platform, Organization management, API keys. Used for cut-outs and photographic backgrounds." },
 ] as const;
 
 export function ServiceCards({ data }: { data: Connections }) {

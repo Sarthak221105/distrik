@@ -1,8 +1,8 @@
 # Choosing the image service
 
-**Status: waiting for approval. Nothing is connected.** Prices, terms and docs were read on 24 December 2026. No images were run through any service, so quality is not yet proven.
+**Status: Bria is chosen and built, and not yet tested with a real account.** Set `BRIA_API_TOKEN` to switch it on; no deploy is needed. Prices, terms and docs were read on 24 December 2026. No images were run through any service, so quality is not yet proven.
 
-The service is asked for two things only: a cut-out mask of the pack, and an empty background. It never draws the pack or the words, so label accuracy and Hindi text do not depend on it. Until one is approved, ads use plain layouts, which are free, and photos taken on a plain background are cut out by our own code.
+The service is asked for two things only: a cut-out mask of the pack, and an empty background. It never draws the pack or the words, so label accuracy and Hindi text do not depend on it. Without a key, ads use plain layouts, which are free, and photos taken on a plain background are cut out by our own code.
 
 | | Bria | Photoroom | fal.ai |
 |---|---|---|---|
@@ -19,7 +19,16 @@ The service is asked for two things only: a cut-out mask of the pack, and an emp
 
 **Main risk:** cut-outs of shiny pouches and clear bottles. The only tests found were made by the vendors and contradict each other.
 
-**Before committing:**
+**How it is used:**
+- Only the product photo and one of four fixed scene descriptions are sent. No names, prices, headlines or buyer details.
+- The cut-out is used as a mask; Bria's colours are thrown away, so it cannot change a label.
+- If Bria refuses or its output fails our checks, a plain layout is made instead. If it is down, the job is tried again up to four times first.
+- Every paid call counts towards the daily cap, also when it fails afterwards. Costs are counted at ₹1.80 a cut-out and ₹3.20 a background: list price at ₹100 a dollar, a little high on purpose.
+- When the key first works, photos that could only be framed are tried again.
+- Bria forbids removing its marks of origin. The finished ad is a new file, so its C2PA record is not carried over. We keep Bria's untouched background next to the ad and add the standard AI tag to the ad. **Ask Bria whether that is enough.**
+- Bria's content rules must be passed on to manufacturers. **Add them to your terms before going live.**
+
+**Before relying on it:**
 1. Run 30 to 50 real packs through Bria and Photoroom and compare by eye.
 2. Check that the kirana and diya scenes look Indian.
 3. Ask Bria in writing which indemnity applies to pay-as-you-go. The pricing page advertises one; the terms we read limit it.

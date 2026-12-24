@@ -8,7 +8,6 @@
 // tested missing, wrong and valid.
 
 import { type AdCampaignSpec, type AdsProvider, AdsProviderError, type HealthReport, isConnectionError, type PurchaseVariant, type TokenReport } from "./ads/provider.ts";
-import { config } from "./env.ts";
 import { errorMessage } from "./log.ts";
 import { solidPng } from "./png.ts";
 
@@ -155,10 +154,17 @@ export async function checkAnthropic(keySet: boolean, verify: () => Promise<stri
 }
 
 /** Ads are made without an image service too; it only adds photographic backgrounds. */
-export function checkCreative(): Check {
-  return config.creativeProvider() === "sandbox"
-    ? { state: "connected", sandbox: true, reason: "Sandbox: backgrounds are simple drawings, not photographs" }
-    : { state: "not_connected", reason: "No image service has been approved yet. Product photos and ads are made with plain layouts." };
+export async function checkCreative(provider: string, keySet: boolean, probe: () => Promise<void>): Promise<Check> {
+  if (provider === "sandbox") return { state: "connected", sandbox: true, reason: "Sandbox: backgrounds are simple drawings, not photographs" };
+  if (provider === "none") return { state: "not_connected", reason: "Switched off. Product photos and ads are made with plain layouts." };
+  if (provider !== "bria") return { state: "error", reason: `CREATIVE_PROVIDER is ${provider}; use bria, sandbox or none` };
+  if (!keySet) return { state: "not_connected", reason: "The secret BRIA_API_TOKEN is not set. Product photos and ads are made with plain layouts until it is." };
+  try {
+    await probe();
+    return { state: "connected", reason: "Bria did not refuse the key. The first image proves it can make them." };
+  } catch (e) {
+    return { state: "error", reason: errorMessage(e) };
+  }
 }
 
 // ---------------------------------------------------------------------------

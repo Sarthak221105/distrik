@@ -153,5 +153,29 @@ select sysadmin_set_creative_limits(80, 90000) is null as setl;
 select is((select made_this_month || ' ' || cost_today_paise || ' ' || monthly_limit || ' ' || daily_cap_paise from sysadmin_creative_usage()), '4 300 80 90000', 'the admin sees numbers, not pictures');
 select is((select count(*)::integer from ad_creatives), 0, 'and no tenant rows');
 
+-- ---------------------------------------------------------------------------
+-- The image service: retries and money
+-- ---------------------------------------------------------------------------
+select pg_temp.as_service();
+delete from pgmq.q_creatives;
+update products set image_paths = (select array[m || '/products/a.jpg'] from mid), enhanced = null where id = (select v from k where key = 'p3');
+delete from pgmq.q_creatives;
+select creative_enhanced(v, jsonb_build_object('source_path', m || '/products/a.jpg', 'path', m || '/products/enhanced/f.png', 'method', 'framed'), 0) is null as framed from k, mid where key = 'p3';
+update products set enhanced = enhanced || '{"state": "declined"}' where id = (select v from k where key = 'p3');
+select is(retry_framed_photos(), 1, 'only framed photos get another try once a service is connected');
+select is((select message ->> 'product_id' from pgmq.q_creatives), (select v::text from k where key = 'p3'), 'and it is queued');
+select creative_enhanced(v, jsonb_build_object('source_path', m || '/products/a.jpg', 'path', m || '/products/enhanced/g.png', 'method', 'framed'), 180) is null as again from k, mid where key = 'p3';
+select is((select enhanced ->> 'state' || (enhanced ->> 'path' like '%f.png') from products where id = (select v from k where key = 'p3')), 'declinedtrue', 'still only framed: the answer already given stands');
+select creative_enhanced(v, jsonb_build_object('source_path', m || '/products/a.jpg', 'path', m || '/products/enhanced/h.png', 'method', 'cutout'), 180) is null as better from k, mid where key = 'p3';
+select is((select enhanced ->> 'state' from products where id = (select v from k where key = 'p3')), 'proposed', 'a cut-out is proposed afresh');
+update ad_settings set creative_daily_cap_paise = (select coalesce(sum(cost_paise), 0) + 320 from creative_jobs);
+select is((creative_load(null, (select v from k where key = 'p3')) ->> 'paid_allowed')::boolean, true, 'under the cap');
+select creative_spent(null, (select v from k where key = 'p3'), 'bria', 320, 'Bria took too long') is null as spent;
+select is((creative_load(null, (select v from k where key = 'p3')) ->> 'paid_allowed')::boolean, false, 'a paid call that failed counts towards the daily cap');
+select pg_temp.as_owner();
+select throws_ok($$ select retry_framed_photos() $$, '42501', null, 'a manufacturer cannot start retries');
+select throws_ok($$ select creative_spent(null, (select v from k where key = 'p3'), 'bria', 1, '') $$, '42501', null, 'nor write costs');
+
+select pg_temp.as_service();
 select * from finish();
 rollback;

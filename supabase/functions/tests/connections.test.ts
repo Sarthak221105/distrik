@@ -7,9 +7,10 @@ import { type AdsProvider, AdsProviderError, isConnectionError, SandboxAds, toke
 import { Anthropic, explainAiError } from "../_shared/ai.ts";
 import { MetaCloudWhatsApp } from "../_shared/channel/providers.ts";
 import {
-  ADS_PERMISSIONS, checkAnthropic, checkConversions, checkMetaAssets, checkMetaToken, checkWhatsApp, CONVERSION_PERMISSIONS, goLiveTest,
+  ADS_PERMISSIONS, checkAnthropic, checkConversions, checkCreative, checkMetaAssets, checkMetaToken, checkWhatsApp, CONVERSION_PERMISSIONS, goLiveTest,
   type ManufacturerAssets, purchaseCheck,
 } from "../_shared/connections.ts";
+import { BriaImages } from "../_shared/creative/bria.ts";
 import { config, env, isHosted } from "../_shared/env.ts";
 import { solidPng } from "../_shared/png.ts";
 
@@ -154,6 +155,25 @@ Deno.test("anthropic: missing, wrong and valid", async () => {
   assertStringIncludes(wrong.reason, "refused the key");
   const valid = await checkAnthropic(true, () => Promise.resolve("claude-sonnet-5-5"), explainAiError);
   assertEquals(valid, { state: "connected", reason: "The key works for claude-sonnet-5-5" });
+});
+
+Deno.test("image service: missing, wrong and valid", async () => {
+  const never = () => Promise.reject(new Error("never called"));
+  assertEquals((await checkCreative("sandbox", false, never)).sandbox, true);
+  assertEquals((await checkCreative("none", true, never)).state, "not_connected");
+  assertEquals((await checkCreative("other", true, never)).state, "error");
+  const missing = await checkCreative("bria", false, never);
+  assertEquals(missing.state, "not_connected");
+  assertStringIncludes(missing.reason, "BRIA_API_TOKEN");
+  const answer = (status: number) => {
+    const f = () => Promise.resolve(new Response(JSON.stringify({ status: "NOT_FOUND" }), { status }));
+    return checkCreative("bria", true, () => new BriaImages("tok", { fetchFn: f as unknown as typeof fetch }).probe());
+  };
+  assertEquals((await answer(404)).state, "connected");
+  const wrong = await answer(401);
+  assertEquals(wrong.state, "error");
+  assertStringIncludes(wrong.reason, "refused the key");
+  assertEquals((await answer(503)).state, "error");
 });
 
 // ---------------------------------------------------------------------------

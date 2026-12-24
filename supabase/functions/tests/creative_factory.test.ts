@@ -5,8 +5,9 @@ import { assert, assertEquals, assertRejects } from "jsr:@std/assert@1";
 import { cutOut, plainBackgroundMask } from "../_shared/creative/cutout.ts";
 import { liftPack, makeCard, makeStill, packFrom } from "../_shared/creative/factory.ts";
 import { checkText, composeStill, finish, type Format, packUnchanged, SIZES } from "../_shared/creative/layout.ts";
+import { BriaImages } from "../_shared/creative/bria.ts";
 import { festiveSeason, planCreatives } from "../_shared/creative/plan.ts";
-import { briefFor, type ImageProvider, SandboxImages, type SceneKey } from "../_shared/creative/provider.ts";
+import { briefFor, type ImageProvider, ImageProviderError, metered, SandboxImages, type SceneKey } from "../_shared/creative/provider.ts";
 import { decode, exifOrientation, initRaster, renderSvg } from "../_shared/creative/raster.ts";
 import { createTextEngine, scriptRuns } from "../_shared/creative/text.ts";
 
@@ -192,4 +193,100 @@ Deno.test("sideways phone photos are read upright", () => {
   v.setUint16(30, 6);
   assertEquals(exifOrientation(b), 6);
   assertEquals(exifOrientation(PHOTO), 1);
+});
+
+// ---------------------------------------------------------------------------
+// Bria, answered with the shapes in its docs (read 2026-12-24)
+// ---------------------------------------------------------------------------
+interface Sent { method: string; url: string; headers: Headers; body: Record<string, unknown> | null }
+/** Plays back replies in order; a function decides per call. */
+function bria(reply: (s: Sent, n: number) => Response | Promise<Response>, waitMs = 6000) {
+  const sent: Sent[] = [];
+  const fetchFn = ((url: string, init: RequestInit = {}) => {
+    const s = { method: init.method ?? "GET", url, headers: new Headers(init.headers), body: init.body ? JSON.parse(String(init.body)) : null };
+    sent.push(s);
+    return Promise.resolve(reply(s, sent.length));
+  }) as unknown as typeof fetch;
+  return { sent, api: new BriaImages("bria-secret-token", { fetchFn, sleep: () => Promise.resolve(), waitMs }) };
+}
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const FILE = "https://cdn.example.com/out.png";
+const working = (file: Uint8Array) => bria((s, n) =>
+  s.url === FILE ? new Response(file.slice().buffer as ArrayBuffer)
+    : s.method === "POST" ? reply({ request_id: "r1", status_url: "https://x" }, 202)
+    : reply(n < 3 ? { status: "IN_PROGRESS" } : { status: "COMPLETED", result: { image_url: FILE } })
+);
+
+Deno.test("bria: the requests match its docs, the job is polled, and the key goes to Bria only", async () => {
+  const scene = await new SandboxImages().scene({ scene: "kirana", format: "4:5", seed: 7 });
+  const b = working(scene);
+  const m = await makeStill({ ...base, scene: "kirana", format: "4:5", seed: 7, provider: b.api });
+  assertEquals([m.scene, m.aiBackground, m.provider, m.cost], ["kirana", true, "bria", 320]);
+  assertEquals(m.background, scene, "the original file is kept");
+  const [post, poll] = b.sent;
+  assertEquals(post.url, "https://engine.prod.bria-api.com/v2/image/generate");
+  assertEquals(post.headers.get("api_token"), "bria-secret-token");
+  assertEquals(post.body, { prompt: briefFor("kirana"), aspect_ratio: "4:5", resolution: "1MP", seed: 7, output_type: "png", sync: false, visual_output_content_moderation: true });
+  assertEquals(poll.url, "https://engine.prod.bria-api.com/v2/status/r1");
+  const file = b.sent.find((s) => s.url === FILE)!;
+  assertEquals(file.headers.get("api_token"), null);
+  assertEquals(b.sent.filter((s) => s.method === "POST").length, 1);
+});
+
+Deno.test("bria: a cut-out sends the bare photo and is used only as a mask", async () => {
+  const b = working(renderSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect x="300" y="150" width="400" height="700" rx="26" fill="#0a0"/></svg>`).png());
+  const r = await liftPack(PHOTO, b.api, true);
+  assertEquals([r.method, r.provider, r.cost], ["cutout", "bria", 180]);
+  assertEquals(b.sent[0].url, "https://engine.prod.bria-api.com/v2/image/edit/remove_background");
+  assertEquals(Object.keys(b.sent[0].body!).sort(), ["image", "sync"]);
+  assert(String(b.sent[0].body!.image).startsWith("iVBOR"), "no data: prefix");
+  const cut = decode(r.cutout!, 1200), i = (60 * cut.width + 200) * 4;
+  assertEquals([...cut.rgba.slice(i, i + 3)], [0xc8, 0x1e, 0x1e]);
+  // No transparency in the answer: nothing to line up, so our own cut-out is used.
+  assertEquals((await liftPack(PHOTO, working(PHOTO).api, true)).provider, "none");
+});
+
+Deno.test("bria: a refusal gives a plain layout; an outage is tried later, and only the last try gives up", async () => {
+  const still = (api: ImageProvider, last = false) => makeStill({ ...base, scene: "bulk", format: "1:1", provider: api, last });
+  for (const [status, said] of [[401, "refused the key"], [403, "plan does not include"], [422, "Bria answered 422"]] as [number, string][]) {
+    const b = bria(() => reply({ request_id: "r", error: { code: status, message: "No bria-secret-token here", details: "" } }, status));
+    const m = await still(b.api);
+    assertEquals([m.scene, m.cost, b.sent.length], ["studio", 0, 1]);
+    const why = m.checks.find((c) => c.key === "plain_instead")!.detail;
+    assert(why.includes(said) && !why.includes("bria-secret-token"), why);
+  }
+  for (const status of [429, 500, 503]) {
+    const api = bria(() => reply({}, status)).api;
+    assert((await assertRejects(() => still(api), ImageProviderError)).retryable);
+    assertEquals((await still(api, true)).scene, "studio");
+  }
+  assertEquals((await liftPack(PHOTO, bria(() => reply({}, 401)).api, true)).provider, "none");
+});
+
+Deno.test("bria: one hiccup while waiting is ridden out, and a job is never started twice", async () => {
+  const bg = await new SandboxImages().scene({ scene: "bulk", format: "1:1", seed: 1 });
+  const b = bria((s, n) => {
+    if (s.url === FILE) return new Response(bg.slice().buffer as ArrayBuffer);
+    if (s.method === "POST") return reply({ request_id: "r1" }, 202);
+    if (n === 2) return Promise.reject(new TypeError("reset"));
+    return n === 3 ? reply({}, 503) : reply({ status: "COMPLETED", result: { image_url: FILE } });
+  });
+  assertEquals((await makeStill({ ...base, scene: "bulk", format: "1:1", provider: b.api })).scene, "bulk");
+  assertEquals(b.sent.filter((s) => s.method === "POST").length, 1);
+});
+
+Deno.test("bria: what was paid for is counted even when it fails", async () => {
+  const slow = metered(bria((s) => s.method === "POST" ? reply({ request_id: "r1" }, 202) : reply({ status: "IN_PROGRESS" })).api);
+  const req = { scene: "bulk" as SceneKey, brief: "x", format: "1:1" as Format, seed: 1 };
+  assertEquals((await assertRejects(() => slow.scene(req), ImageProviderError)).code, "bria_timeout");
+  assertEquals(slow.spent, 320);
+  const refused = metered(bria(() => reply({}, 401)).api);
+  await assertRejects(() => refused.scene(req), ImageProviderError);
+  assertEquals(refused.spent, 0);
+  // A link that is not a normal web address is never opened.
+  for (const bad of ["http://cdn.example.com/x.png", "https://127.0.0.1/x", "https://localhost/x", "file:///etc/passwd", "nonsense"]) {
+    const b = bria((s) => s.method === "POST" ? reply({ result: { image_url: bad } }) : reply({}));
+    assertEquals((await assertRejects(() => b.api.scene(req), ImageProviderError)).code, "bria_bad_reply");
+    assertEquals(b.sent.length, 1);
+  }
 });

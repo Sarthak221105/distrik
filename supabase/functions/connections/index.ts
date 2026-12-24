@@ -31,6 +31,7 @@ import {
   purchaseCheck,
   type TokenResult,
 } from "../_shared/connections.ts";
+import { BriaImages } from "../_shared/creative/bria.ts";
 import { config, env, isHosted } from "../_shared/env.ts";
 import { AppError, errorResponse, json, preflight, readJson, requireUuid } from "../_shared/http.ts";
 import { logger } from "../_shared/log.ts";
@@ -100,11 +101,19 @@ async function runChecks(force: boolean) {
   };
 
   const sandboxAds = config.metaAdsProvider() === "sandbox";
+  const creativeName = config.creativeProvider();
   const [metaToken, anthropic, creative] = await Promise.all([
     check("meta_token", null, !sandboxAds && !env(DEFAULT_REF), async () => (await tokenFor(null)).check),
     check("anthropic", null, !aiEnabled(), () => checkAnthropic(aiEnabled(), verifyAnthropicKey, explainAiError)),
-    check("creative", null, config.creativeProvider() === "none", () => checkCreative()),
+    check("creative", null, creativeName === "none" || (creativeName === "bria" && !config.briaToken()),
+      () => checkCreative(creativeName, config.briaToken() !== "", () => new BriaImages(config.briaToken()).probe())),
   ]);
+
+  // Photos that could only be framed get another try once a service can cut them out.
+  let retriedPhotos = 0;
+  if (creative.state === "connected" && !creative.sandbox && creative.before !== "connected") {
+    retriedPhotos = await rpc<number>(svc, "retry_framed_photos");
+  }
 
   const wa = whatsappDeps();
   let resumedEvents = 0, resumedOps = 0, newlyReady = false;
@@ -153,7 +162,7 @@ async function runChecks(force: boolean) {
       creative: strip(creative),
     },
     manufacturers,
-    resumed: { events: resumedEvents, ad_changes: resumedOps },
+    resumed: { events: resumedEvents, ad_changes: resumedOps, photos: retriedPhotos },
   };
 }
 

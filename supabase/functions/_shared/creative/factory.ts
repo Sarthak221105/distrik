@@ -5,9 +5,15 @@ import type { TextEngine } from "./text.ts";
 import { cutOut, mainColour, plainBackgroundMask } from "./cutout.ts";
 import { type CheckItem, composeCard, composeProduct, composeStill, finish, type Format, type Look, type Pack, type Words } from "./layout.ts";
 import { decode, encodePng, markAiBackground, type Picture, toDataUrl } from "./raster.ts";
-import { briefFor, type ImageProvider, type SceneKey } from "./provider.ts";
+import { briefFor, type ImageProvider, ImageProviderError, type SceneKey } from "./provider.ts";
 
 const WORK_SIZE = 1200;
+
+/** A refusal, or a service still down on the last attempt, is worked around; anything else is tried again later. */
+const workAround = (e: unknown, last: boolean): string => {
+  if (e instanceof ImageProviderError && (!e.retryable || last)) return e.message;
+  throw e;
+};
 
 export interface Lifted { cutout: Uint8Array | null; product: Uint8Array; method: "cutout" | "framed"; cost: number; provider: string }
 
@@ -35,12 +41,12 @@ export async function packFrom(bytes: Uint8Array, framed: boolean): Promise<Pack
 }
 
 /** From the manufacturer's photo to a cut-out (when it can be trusted) and a clean product image. */
-export async function liftPack(photo: Uint8Array, provider: ImageProvider | null, paid: boolean): Promise<Lifted> {
+export async function liftPack(photo: Uint8Array, provider: ImageProvider | null, paid: boolean, last = false): Promise<Lifted> {
   const pic = decode(photo, WORK_SIZE);
   let mask: Uint8Array | null = null, cost = 0, by = "none";
   if (provider && (paid || provider.cost.mask === 0)) {
-    const r = await provider.mask(await encodePng(pic));
-    cost = provider.cost.mask;
+    const r = await provider.mask(await encodePng(pic)).catch((e) => (workAround(e, last), null));
+    if (r) cost = provider.cost.mask;
     mask = r && maskFrom(r, pic);
     if (mask) by = provider.name;
   }
@@ -55,7 +61,7 @@ export async function liftPack(photo: Uint8Array, provider: ImageProvider | null
   return { cutout, product: done.png, method: cut ? "cutout" : "framed", cost, provider: by };
 }
 
-export interface Made { png: Uint8Array; checks: CheckItem[]; scene: string; aiBackground: boolean; provider: string; cost: number }
+export interface Made { png: Uint8Array; checks: CheckItem[]; scene: string; aiBackground: boolean; provider: string; cost: number; background?: Uint8Array }
 
 /** Looks at a background for anything that should not be there. null: nobody could look. */
 export type SceneInspector = (png: Uint8Array) => Promise<{ clean: boolean; found: string } | null>;
@@ -68,7 +74,7 @@ const PLAIN = ["studio", "colour"];
  * made instead.
  */
 export async function makeStill(
-  o: { t: TextEngine; pack: Pack & { colour: { hue: number; sat: number } }; words: Words; scene: string; format: Format; seed: number; provider: ImageProvider | null; paid: boolean; inspect?: SceneInspector },
+  o: { t: TextEngine; pack: Pack & { colour: { hue: number; sat: number } }; words: Words; scene: string; format: Format; seed: number; provider: ImageProvider | null; paid: boolean; inspect?: SceneInspector; last?: boolean },
 ): Promise<Made> {
   let cost = 0, why = "";
   const { hue, sat } = o.pack.colour;
@@ -77,7 +83,9 @@ export async function makeStill(
     else if (!o.paid && o.provider.cost.scene > 0) why = "Today's image budget is used";
     else {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const bg = await o.provider.scene({ scene: o.scene as SceneKey, brief: briefFor(o.scene as SceneKey), format: o.format, seed: o.seed + attempt * 100 });
+        const bg = await o.provider.scene({ scene: o.scene as SceneKey, brief: briefFor(o.scene as SceneKey), format: o.format, seed: o.seed + attempt * 100 })
+          .catch((e) => (why = workAround(e, o.last ?? false), null));
+        if (!bg) break;
         cost += o.provider.cost.scene;
         const seen = o.provider.name === "sandbox" ? { clean: true, found: "" } : await o.inspect?.(bg) ?? null;
         if (seen && !seen.clean) {
@@ -88,7 +96,7 @@ export async function makeStill(
         const r = c && finish(c);
         if (r?.ok) {
           const looked = { key: "scene_clean", ok: true, detail: seen ? "No words, logos or people in the background" : "Background not checked for words: please look" };
-          return { png: markAiBackground(r.png), checks: [...r.checks, looked], scene: o.scene, aiBackground: true, provider: o.provider.name, cost };
+          return { png: markAiBackground(r.png), checks: [...r.checks, looked], scene: o.scene, aiBackground: true, provider: o.provider.name, cost, background: bg };
         }
         why = r?.checks.find((k) => !k.ok)?.detail ?? "The words did not fit";
         if (!c) break;
