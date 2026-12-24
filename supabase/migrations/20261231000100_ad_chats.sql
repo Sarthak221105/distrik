@@ -244,7 +244,7 @@ begin
   v := regexp_replace(v, '[''’]', '', 'g');
   v := btrim(regexp_replace(v, '[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D[:punct:]।[:space:]]+', ' ', 'g'));
   v := regexp_replace(v, '\m(pls|plz|kripya|kindly)\M', 'please', 'g');
-  v := regexp_replace(regexp_replace(v, '\mstopp\M', 'stop', 'g'), '\munsub\M', 'unsubscribe', 'g');
+  v := regexp_replace(regexp_replace(v, '\mstopp+\M', 'stop', 'g'), '\m(unsub|unsubscribed|unsubscibe|unsubcribe)\M', 'unsubscribe', 'g');
   v := regexp_replace(regexp_replace(regexp_replace(regexp_replace(v, '\mkro\M', 'karo', 'g'), '\mkr\M', 'kar', 'g'), '\mmt\M', 'mat', 'g'), '\mbandh\M', 'band', 'g');
   v := replace(regexp_replace(v, '\m(do not|should not|shouldnt)\M', 'dont', 'g'), 'मैसेजेस', 'मैसेज');
   v := regexp_replace(v, '\mnever (?=message|msg|text|contact|send|whatsapp|disturb|call)', 'dont ', 'g');
@@ -272,13 +272,13 @@ end $$;
 /** "Don't stop", "message band mat karo": go on, please. Expects stop_text. */
 create or replace function public.asks_to_go_on(v text) returns boolean
 language sql immutable set search_path = public as $$
-  select v ~ '\m(dont|never|mat|no)( (want|need))?( to)? stop\M' or v ~ '\mstop (mat|na|nahi) (kar|kij)' or v ~ '\m(bandkaro|band) mat\M|\mmat band|मत बंद|बंद मत'
+  select v ~ '\m(dont|never|mat)( (want|need))?( to)? stop\M|\mno need( to)? stop\M' or v ~ '\mstop (mat|na|nahi) (kar|kij)' or v ~ '\m(bandkaro|band) mat\M|\mmat band|मत बंद|बंद मत'
 $$;
 
 /** "Don't call, message me": they choose how, and want to be written to. Expects stop_text. */
 create or replace function public.asks_for_message(v text) returns boolean
 language sql immutable set search_path = public as $$
-  select v ~ '\m(contact|message) on my\M|\msms (me|karo|kar do|kijiye)\M' or v ~ '(?<!dont |stop |mat |ever |or )\m(message|msg|text|whatsapp|call) me\M' or v ~ '(?<!dont |stop |or )\msend (me )?(a |whatsapp )?(message|msg|text)\M'
+  select v ~ '\m(contact|message) on my\M|\msms (me|karo|kar do|kijiye)\M' or v ~ '(?<!dont |stop |mat |ever |or )\m(message|msg|text|whatsapp|call|contact) (me|my number)\M|\mnumber (do|bhejo|bhej do)$' or v ~ '(?<!dont |stop |or )\msend (me )?(a |whatsapp )?(message|msg|text)\M'
     or v ~ '(?<!mat |dont |stop |ever )\m(message|msg|text|whatsapp) (bhejo|bhejna|karo|karna|kar do|kar dena|kijiye|karein|karen|again|on my)\M(?! (bandkaro|band|mat))'
     or v ~ '(?<!dont )\mneed (message|whatsapp)\M' or v ~ '\m(dont|stop) (call|calling)( me)?( (?!or )\S+)? (message|text|msg)( |$)' or v ~ '(?<!dont |stop |or |mat )\m(message|msg|contact) this number\M' or v ~ '(मैसेज|मेसेज|संदेश) (करो|कर दो|भेजो|कीजिए|करना)(?! (बंद|मत))'
 $$;
@@ -336,7 +336,7 @@ end $$;
 create or replace function public.is_stop_hint(p_body text) returns boolean
 language sql immutable set search_path = public as $$
   select not public.asks_to_go_on(v) and (
-    v ~ '\munsubscribe\M|\moptout\M|\mleave me( alone)?$|^this is spam$|\mreport you( now| all)?$|\mblock me( please| now)?$|\m(pareshan|tang) mat (karo|karna|kijiye|karein)( mujhe| please| bhai)?$|(परेशान|तंग) मत|^(please )?dnd$|\mtake (me|my number) off\M|\mdont (bother|pester)\M|\mdont want to be (contacted|messaged|disturbed)\M'
+    v ~ '\munsubscribe\M|\moptout\M|\mleave me( alone)?$|^this is spam$|\mreport you( now| all)?$|\mblock me( please| now)?$|\m(pareshan|tang) mat (karo|karna|kijiye|karein)( mujhe| please| bhai)?$|(परेशान|तंग) मत|^(please )?dnd$|\mtake (me|my number) off\M|\mdont (bother|pester)\M|^why dont you stop$|\mdont want to be (contacted|messaged|disturbed)\M'
     or v ~ '\m(remove|delete) (me|(my |this )?(number|contact)( details| no| number)?)( please| from (the |your |this )?(list|database|group|phone|records))?$|\m(remove|delete) (me|my number)\M(?! from (invoice|bill|order))|\mnumber (hatao|hata do|hata dijiye|nikal do|(remove|delete) (karo|kar do|kijiye|kar dijiye))$|नंबर (हटा|डिलीट)|^(please )?remove from (the |your )?list$|\mlist se hatao\M'
     or (v ~ '\m(dont|nomore)\M( (want|need|send|receive|get|to|me|us|any|more|your|the|these|such|on|or|ever)){0,6} (ads|offers?|promotions?|stuff|anything( again| more| please)?$)' and p_body !~ '\?')
     or v ~ '\m(offer|offers|ads)( \S+)? (mat|bandkaro|nahichahiye)\M'

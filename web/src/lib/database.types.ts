@@ -5854,6 +5854,8 @@ export type Database = {
         Args: { p_prospect_ids: string[]; p_rep?: string }
         Returns: Json
       }
+      asks_for_message: { Args: { v: string }; Returns: boolean }
+      asks_to_go_on: { Args: { v: string }; Returns: boolean }
       assign_prospects: {
         Args: { p_ids: string[]; p_rep: string }
         Returns: Json
