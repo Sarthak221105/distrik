@@ -10,8 +10,9 @@ import { AppError, isAppCode } from "../http.ts";
 import { errorMessage, type Logger } from "../log.ts";
 import { formatRupees } from "../money.ts";
 import { rpc, rpcRow } from "../supabase.ts";
-import type { Product, TurnContext } from "./context.ts";
-import { guessProduct } from "./intents.ts";
+import { latestInboundText, type Product, type TurnContext } from "./context.ts";
+import { detectLanguage, guessProduct } from "./intents.ts";
+import { phrase } from "./phrases.ts";
 
 export const QUALIFICATION_FIELDS = [
   "current_suppliers",
@@ -56,6 +57,26 @@ export const TOOL_DEFINITIONS = [
     input_schema: {
       type: "object",
       properties: { document_id: { type: "string", description: "Optional document id; defaults to the latest approved catalogue" } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "send_products",
+    description:
+      "Show the buyer products inside WhatsApp as cards with photo, details and MRP; they can add them to a cart. Give the SKUs that answer what they asked, or none to show the whole range. Prefer this to send_catalogue; use send_catalogue when they ask for a PDF or file. If the WhatsApp catalogue is not connected this sends the PDF instead. The cards show MRP only: never call it a trade price.",
+    input_schema: {
+      type: "object",
+      properties: { product_skus: { type: "array", items: { type: "string" }, maxItems: 30, description: "Exact SKUs, most relevant first. Leave out for the whole range." } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "quote_cart",
+    description:
+      "Turn the buyer's open WhatsApp cart into one GST quotation at the trade price. A cart is a request, not an order. If a quantity is under the minimum order it is not quoted; the result says which, so ask the buyer, and call again with accept_minimums true only after they agree.",
+    input_schema: {
+      type: "object",
+      properties: { accept_minimums: { type: "boolean", description: "The buyer agreed to raise the short lines to the minimum order" } },
       additionalProperties: false,
     },
   },
@@ -161,6 +182,8 @@ export class ToolExecutor {
   quotationId: string | null = null;
   approvalIds: string[] = [];
   catalogueSent = false;
+  /** Names of the products shown as cards in this turn. */
+  productsSent: string[] = [];
   readonly calls: Array<{ name: string; ok: boolean }> = [];
 
   constructor(
@@ -257,6 +280,10 @@ export class ToolExecutor {
         return await this.getProductFacts(input);
       case "send_catalogue":
         return await this.sendCatalogue(input);
+      case "send_products":
+        return await this.sendProducts(input);
+      case "quote_cart":
+        return await this.quoteCart(input);
       case "propose_price":
         return await this.proposePrice(input, input._by_party === "ai" ? "ai" : undefined);
       case "settle_and_quote":
@@ -387,6 +414,88 @@ export class ToolExecutor {
       result: { ok: true, output: { sent: true, message_id: messageId, document: doc.title, _action_id: actionId } },
       rule,
       outcome: "queued",
+    };
+  }
+
+  // --- send_products -------------------------------------------------------
+  private async sendProducts(input: Record<string, unknown>): Promise<{ result: ToolResult; rule: string | null; outcome?: string }> {
+    const skus = (Array.isArray(input.product_skus) ? input.product_skus : []).map((s) => this.resolveProduct(s)?.id).filter(Boolean) as string[];
+    const wanted = skus.length ? [...new Set(skus)].map((id) => this.ctx.cards.find((c) => c.id === id)).filter((c) => c !== undefined) : this.ctx.cards;
+    // Not connected, not reviewed yet or out of stock: the PDF does the job. It also applies the policy.
+    if (!wanted.length || this.policyTier("send_catalogue") !== "autonomous") {
+      const r = await this.sendCatalogue({});
+      return { ...r, result: { ...r.result, output: { ...r.result.output, sent_as: "pdf" } } };
+    }
+    const rule = "autonomy_policy:send_catalogue";
+    if (!this.ctx.windowOpen) {
+      return { result: { ok: false, output: { error: "window_closed", message: "Products can only be sent inside the 24 hour window." } }, rule };
+    }
+    const items = wanted.slice(0, 30), names = items.map((i) => i.name), key = items.map((i) => i.id).sort().join();
+    const recent = this.ctx.messages.some((m) => m.direction === "outbound" && m.interactive?.kind === "products" &&
+      Date.now() - new Date(m.created_at).getTime() < 24 * 3600_000 && m.interactive.items.map((i) => i.id).sort().join() === key);
+    if (recent) return { result: { ok: true, output: { sent: false, already_sent_today: true, products: names } }, rule, outcome: "already_sent" };
+    const actionId = crypto.randomUUID();
+    const body = phrase(detectLanguage(latestInboundText(this.ctx) || "hello"), items.length === 1 ? "card_one" : "card_many", { product: names[0], mfr: this.ctx.manufacturer.name });
+    const messageId = await rpc<string>(this.svc, "enqueue_products_message", {
+      p_conversation: this.ctx.conversation.id,
+      p_body: body,
+      p_items: items.map((i) => ({ id: i.id, name: i.name, section: i.category })),
+      p_idempotency_key: `turn:${this.ctx.turn.id}:products:${items[0].id}:${items.length}`,
+      p_turn: this.ctx.turn.id,
+      p_ai_action: actionId,
+    });
+    this.productsSent.push(...names);
+    return { result: { ok: true, output: { sent: true, message_id: messageId, products: names, _action_id: actionId } }, rule, outcome: "queued" };
+  }
+
+  // --- quote_cart ----------------------------------------------------------
+  /** `approved`: the owner has said yes to this cart, so the quotation policy is satisfied. */
+  async quoteCart(input: Record<string, unknown>, cartId = this.ctx.cart?.id, approved = false): Promise<{ result: ToolResult; rule: string | null; outcome?: string }> {
+    if (!cartId) return { result: { ok: false, output: { error: "no_open_cart", message: "The buyer has no open cart." } }, rule: null };
+    type Line = { name: string; unit: string | null; qty: number; moq: number | null; trade_qty: number; price_paise: number | null; problem: string | null };
+    const show = (l: Line) => ({
+      product: l.name, unit: l.unit, asked_qty: l.qty, quoted_qty: l.trade_qty,
+      ...(l.problem === "below_moq" ? { minimum_order: l.moq } : {}),
+      ...(l.price_paise ? { trade_price: formatRupees(l.price_paise) } : {}), ...(l.problem ? { problem: l.problem } : {}),
+    });
+    const accept = input.accept_minimums === true;
+    if (!approved && this.policyTier("standard_quotation") !== "autonomous") {
+      const lines = await rpc<Line[]>(this.svc, "cart_check", { p_cart: cartId });
+      if (accept || !lines.some((l) => l.problem === "below_moq")) {
+        const id = await rpc<string>(this.svc, "request_approval", {
+          p_conversation: this.ctx.conversation.id,
+          p_kind: "custom_quotation",
+          p_summary: `${this.ctx.prospect.name} sent a cart: ${lines.map((l) => `${l.trade_qty} ${l.unit ?? ""} ${l.name}`.replace(/\s+/g, " ")).join(", ")}`.slice(0, 300),
+          p_recommendation: "Issue the quotation at your trade prices",
+          p_context: { turn_id: this.ctx.turn.id, source: "ai", cart_id: cartId, accept_minimums: accept },
+        });
+        this.approvalIds.push(id);
+        return { result: { ok: true, output: { quoted: false, approval_requested: true, message: "Tell the buyer the team is checking and the quotation will follow." } }, rule: "autonomy_policy:standard_quotation", outcome: "approval_requested" };
+      }
+    }
+    const r = await rpc<{ quoted: boolean; reason?: string; quotation_id?: string; lines?: Line[] }>(this.svc, "quote_cart", {
+      p_cart: cartId, p_accept_changes: accept, p_turn: this.ctx.turn.id,
+    });
+    const lines = r.lines ?? [];
+    for (const l of lines) {
+      this.remember(l.price_paise);
+      this.qtys.add(l.trade_qty);
+    }
+    if (r.quoted) this.quotationId = String(r.quotation_id);
+    return {
+      result: {
+        ok: true,
+        output: {
+          quoted: r.quoted, ...(r.reason ? { reason: r.reason } : {}), lines: lines.map(show),
+          guidance: r.quoted
+            ? "The quotation PDF is being made and is sent automatically. Name any line with a problem as left out."
+            : r.reason === "below_moq"
+            ? "Nothing is quoted yet. Ask whether to raise the short lines to the minimum order."
+            : r.reason === "nothing_to_quote" ? "None of these can be quoted. Say so and offer other products." : "This cart is already dealt with.",
+        },
+      },
+      rule: "evaluate_offer",
+      outcome: r.quoted ? "quoted" : r.reason,
     };
   }
 

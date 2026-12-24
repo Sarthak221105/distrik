@@ -11,9 +11,11 @@ import {
   FileText,
   Hand,
   Image as ImageIcon,
+  Package,
   PauseCircle,
   PlayCircle,
   Send,
+  ShoppingCart,
   User,
   Wrench,
 } from "lucide-react";
@@ -229,6 +231,31 @@ export function ConversationThread({
   );
 }
 
+type Interactive =
+  | { kind: "products"; items: { id: string; name: string }[] }
+  | { kind: "order"; items: { name: string; unit: string | null; qty: number }[] }
+  | { kind: "about_product"; name: string };
+
+/** Product cards we sent, and what the buyer did in the WhatsApp catalogue. */
+function Shown({ interactive: x }: { interactive: Interactive | null }) {
+  if (!x) return null;
+  if (x.kind === "about_product") return <p className="mt-1 text-xs text-muted-foreground">Asked from the page of {x.name}</p>;
+  const cart = x.kind === "order";
+  return (
+    <div className="mt-1.5 rounded-lg border border-border bg-surface p-2">
+      <p className="mb-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+        {cart ? <ShoppingCart className="size-3" aria-hidden /> : <Package className="size-3" aria-hidden />}
+        {cart ? "Cart: a request, not an order" : `Product card${x.items.length === 1 ? "" : "s"}`}
+      </p>
+      <ul className="grid gap-0.5 text-xs">
+        {x.kind === "order"
+          ? x.items.map((i, n) => <li key={n}><span className="tabular font-medium">{i.qty}</span> × {i.name}{i.unit ? ` (${i.unit})` : ""}</li>)
+          : x.items.map((i) => <li key={i.id}>{i.name}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 function MessageBubble({ message: m }: { message: Message }) {
   const inbound = m.direction === "inbound";
   const isAi = m.actor === "ai";
@@ -254,6 +281,7 @@ function MessageBubble({ message: m }: { message: Message }) {
         </div>
         {m.media_path && <MediaLink path={m.media_path} type={m.media_type} filename={m.media_filename} />}
         {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+        <Shown interactive={m.interactive as Interactive | null} />
         <div className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground">
           <time dateTime={m.created_at}>{formatDateTime(m.created_at)}</time>
           {!inbound && <DeliveryStatus status={m.status} error={m.error} />}

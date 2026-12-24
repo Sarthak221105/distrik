@@ -499,6 +499,16 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - **AI backgrounds are labelled** in the app and inside the file.
 - Not yet tested with a real Meta account, and not with a real Bria account ([how it is used](image-service.md)).
 
+### Catalogue: WhatsApp, PDF and web page
+- One list of confirmed products with a photo and an MRP makes three catalogues without design work: product cards and a cart inside WhatsApp, a designed PDF the agent sends, and a public web page per manufacturer and product with an "Ask on WhatsApp" button.
+- **The manufacturer approves once** (Products, Your catalogue), and can hide, reorder or mark a product out of stock, or take everything down. After that, changes publish by themselves, at most once every three minutes. A product that is left out says why.
+- **Only the MRP is public.** Trade, floor and cost prices never reach the catalogue. A product without an MRP, or with an MRP below its trade price, stays out.
+- **WhatsApp catalogue:** only the owner switches it on, after giving the seller details Meta asks for in India. Each product shows Meta's review result. A nightly run compares the list with Meta.
+- **A cart is a request, not an order.** Prices in the cart are ignored. The agent checks each line, asks before raising a quantity to the minimum order, and quotes at the trade price under the same rules and approvals as any other quotation.
+- **From an ad:** the first reply shows that ad's product. The ad greeting carries a "View catalogue" button next to the message with the opt-in line, when the catalogue is connected and has an accepted product in stock. If Meta refuses the button, the ad launches without it. A template that uses tappable questions has no button. A cart alone never opts a buyer in.
+- If the WhatsApp catalogue is not connected, or the buyer asks for a file, the agent sends the PDF. A manufacturer can keep their own uploaded PDF instead.
+- Not yet tested with a real Meta account.
+
 ### IndiaMART Lead Manager
 - The owner connects with a CRM key (pull: Distrik checks about every 6 minutes, within IndiaMART's one call per 5 minutes; regular use also keeps the key from expiring) or a webhook URL (push: enquiries arrive in seconds). The key is kept in Vault; only a hash of the webhook secret is stored.
 - Each enquiry becomes a prospect with consent none: IndiaMART has no reply API and the buyer has not written on WhatsApp. The assigned rep gets a call task due in 10 minutes, with the enquiry and a click to chat link; overdue calls go to the owner and sales heads. When the buyer writes on WhatsApp, the task closes and the normal flow takes over.
@@ -531,6 +541,9 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - The total charged for a campaign and day always equals Meta's latest spend plus fee and GST, through any sequence of revisions.
 - No tenant can read another tenant's connections, tasks, wallet or conversion events; the system admin reads none of them directly.
 - No ad reaches Meta without the template's consent line in its WhatsApp message, with a price below the price rules, with an unfilled placeholder, or beyond what the wallet can fund; a manufacturer's own ad is reviewed by Distrik first.
+
+- No trade price appears in the WhatsApp catalogue, the PDF or the web page. Nothing is public before the manufacturer approves.
+- A cart is quoted at the trade price, never at a price WhatsApp sent, and never twice.
 
 ### Going live
 - Follow docs/go-live-meta.md: secrets, permissions, ids per manufacturer, the go-live test and the first small campaign. INDIAMART_PROVIDER=live switches IndiaMART on.

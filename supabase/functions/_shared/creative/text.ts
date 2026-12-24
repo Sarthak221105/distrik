@@ -10,6 +10,9 @@ export interface Line {
   /** SVG path data group, drawn from (0, 0) at the baseline. */
   svg: string;
   width: number;
+  /** The same outlines one by one, in font units with y pointing up; multiply by scale. */
+  glyphs: { d: string; x: number; y: number }[];
+  scale: number;
 }
 
 export interface TextEngine {
@@ -55,6 +58,7 @@ export async function createTextEngine(assets: { hb: Uint8Array; bold: Uint8Arra
   const line = (text: string, size: number, weight: Weight): Line => {
     const f = fonts[weight], scale = size / f.upem;
     let x = 0, svg = "";
+    const glyphs: Line["glyphs"] = [];
     for (const run of scriptRuns(text.normalize("NFC").replace(/\s+/g, " ").trim())) {
       const buf = hb.createBuffer();
       buf.addText(run);
@@ -65,12 +69,15 @@ export async function createTextEngine(assets: { hb: Uint8Array; bold: Uint8Arra
         if (g.g === 0) throw new Error(`The font cannot draw "${run}"`);
         let d = f.glyphs.get(g.g);
         if (d === undefined) f.glyphs.set(g.g, d = f.font.glyphToPath(g.g) as string);
-        if (d) svg += `<path transform="translate(${x + g.dx} ${g.dy})" d="${d}"/>`;
+        if (d) {
+          svg += `<path transform="translate(${x + g.dx} ${g.dy})" d="${d}"/>`;
+          glyphs.push({ d, x: x + g.dx, y: g.dy });
+        }
         x += g.ax;
       }
       buf.destroy();
     }
-    return { svg: `<g transform="scale(${scale} ${-scale})">${svg}</g>`, width: x * scale };
+    return { svg: `<g transform="scale(${scale} ${-scale})">${svg}</g>`, width: x * scale, glyphs, scale };
   };
 
   const wrap = (text: string, size: number, width: number, weight: Weight): string[] | null => {

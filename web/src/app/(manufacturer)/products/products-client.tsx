@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { FileUp, Package, Pencil, Plus, Scale } from "lucide-react";
+import { BookOpen, FileUp, Package, Pencil, Plus, Scale } from "lucide-react";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { RpcError, toAppError, unwrap } from "@/lib/errors";
 import { qk } from "@/lib/query-keys";
@@ -75,6 +75,9 @@ export function ProductsClient() {
         description="The Product Brain: structured facts the AI quotes from. Nothing extracted from a catalogue becomes a product until you confirm it."
         actions={
           <>
+            <Button asChild variant="outline">
+              <Link href="/products/catalogue"><BookOpen aria-hidden /> Your catalogue</Link>
+            </Button>
             <Button variant="outline" onClick={() => setUploadOpen(true)}>
               <FileUp aria-hidden /> Upload catalogue
             </Button>

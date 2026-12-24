@@ -29,11 +29,19 @@ function who(m: TurnContext["messages"][number]): string {
   return "Team member";
 }
 
+function interactiveNote(m: TurnContext["messages"][number]): string {
+  const x = m.interactive;
+  if (!x) return "";
+  if (x.kind === "products") return ` [product cards: ${x.items.map((i) => i.name).join(", ")}]`;
+  if (x.kind === "about_product") return ` [asked from the page of: ${x.name}]`;
+  return ` [cart: ${x.items.map((i) => `${i.qty} x ${i.name}${i.unit ? ` (${i.unit})` : ""}`).join(", ")}]`;
+}
+
 export function transcript(ctx: TurnContext): string {
   return ctx.messages.map((m) => {
     const t = new Date(m.created_at).toISOString().slice(0, 16).replace("T", " ");
     const media = m.media_type ? ` [${m.media_type} attached]` : "";
-    return `[${t}] ${who(m)}: ${(m.body ?? "").replace(/\s+/g, " ").slice(0, 600)}${media}`;
+    return `[${t}] ${who(m)}: ${(m.body ?? "").replace(/\s+/g, " ").slice(0, 600)}${media}${interactiveNote(m)}`;
   }).join("\n");
 }
 
@@ -53,6 +61,12 @@ export function operationalContext(ctx: TurnContext, lang: Lang): string {
     `Qualification captured: ${q}`,
     `Products you may discuss:\n${products}`,
     `Approved catalogue available: ${ctx.catalogues.length ? "yes" : "no"}.`,
+    ctx.cards.length
+      ? `WhatsApp catalogue: connected, ${ctx.cards.length} products can be shown as cards with send_products (SKUs ${ctx.cards.slice(0, 40).map((c) => c.sku).join(", ")}).`
+      : "WhatsApp catalogue: not connected; send_products sends the PDF.",
+    ctx.cart
+      ? `Open cart (${ctx.cart.status === "asked" ? "you asked about the minimum order; quote when the buyer agrees" : "not answered yet; call quote_cart"}): ${ctx.cart.lines.map((l) => `${l.qty} x ${l.name}`).join(", ")}.`
+      : "Open cart: none.",
     `Open negotiations (amounts deliberately omitted; call propose_price for any price):\n${negs}`,
     `Recent approvals:\n${approvals}`,
     `24 hour session window: ${ctx.windowOpen ? "open" : "closed"}.`,

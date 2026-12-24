@@ -56,6 +56,7 @@ interface Loaded {
         languages: string[];
         variants: Record<string, TemplateCopy> | null;
         greeting: string;
+        catalogue_button: boolean;
         quick_replies: string[];
         consent_phrase: string;
         default_targeting: { age_min?: number } | null;
@@ -218,6 +219,9 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
       if (questions.length && !questions[0].toLowerCase().includes(t.consent_phrase.toLowerCase())) {
         throw new PermanentError("The template's first question no longer has its opt-in line");
       }
+      // The button is an extra: anything missing means an ad without it, never a blocked launch.
+      const shop = await rpc<{ ready: boolean; sandbox?: boolean }>(svc, "catalogue_ready", { p_manufacturer: c.manufacturer_id }).catch(() => ({ ready: false, sandbox: false }));
+      const catalogueButton = t.catalogue_button && !questions.length && shop.ready && Boolean(shop.sandbox) === (provider.name === "sandbox");
       const spec: AdCampaignSpec = {
         adCampaignId: c.id,
         adAccountId: loaded.assets.ad_account_id,
@@ -235,12 +239,14 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         imageHashes: hashes,
         prefilledText: copy.prefilled_text,
         questions,
+        catalogueButton,
         purchase,
         ageMin: loaded.template?.default_targeting?.age_min,
         extras,
       };
       const created = await provider.createCampaign(spec);
       for (const r of created.refused ?? []) notes.push(`The ${used[r.extra].kind} was left out: ${r.reason}`);
+      if (created.noButton) notes.push(`The "View catalogue" button was left out: ${created.noButton}`);
       try {
         await rpc(svc, "ad_op_created", {
           p_ad_campaign: c.id,

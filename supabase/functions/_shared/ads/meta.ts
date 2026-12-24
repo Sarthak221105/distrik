@@ -18,6 +18,10 @@
 //   They give no limit on the number or length of questions (we allow three)
 //   and don't say that a tap sends the question's text, so consent is judged
 //   only on the message that arrives.
+// - "View catalogue" in the greeting (checked 2026-12-24, v27.0) is
+//   automated_greeting_message_cta {type: "catalog"} beside autofill_message.
+//   Meta's docs never show it with ice_breakers, so an ad with questions goes
+//   without it. If Meta refuses it, the same ad is made without it.
 // - age_min defaults to 18 and may be 13 to 65 (checked 2026-12-24).
 // - Insights revise for up to 28 days; conversations started are the
 //   onsite_conversion.messaging_conversation_started_7d action.
@@ -158,7 +162,7 @@ export function targetingFor(c: { latitude: number; longitude: number; radiusKm:
 }
 
 /** The ad's link_data: the WhatsApp button and either the message it fills in or the questions to tap. */
-type Words = Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions">;
+type Words = Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions" | "catalogueButton">;
 const WA_LINK = "https://api.whatsapp.com/send";
 
 export function linkDataFor(spec: Words, imageHash: string): Json {
@@ -199,7 +203,11 @@ function welcomeFor(spec: Words, link?: string): { call_to_action: Json; page_we
         }
         : {
           customer_action_type: "autofill_message",
-          message: { text: "Hi! Tap send and we'll reply on WhatsApp.", autofill_message: { content: spec.prefilledText } },
+          message: {
+            text: "Hi! Tap send and we'll reply on WhatsApp.",
+            ...(spec.catalogueButton ? { automated_greeting_message_cta: { type: "catalog" } } : {}),
+            autofill_message: { content: spec.prefilledText },
+          },
         },
     },
   };
@@ -272,34 +280,39 @@ export function conversionPayload(wabaId: string, e: ConversionEvent, testEventC
   return body;
 }
 
+/** One Graph API request. Every failure becomes an AdsProviderError without the token in it. */
+export async function graphCall(fetchFn: Fetch, token: string, method: "GET" | "POST" | "DELETE", path: string, params: Json | FormData = {}): Promise<Json> {
+  const url = new URL(path.startsWith("http") ? path : `${GRAPH}/${path.replace(/^\//, "")}`);
+  const init: RequestInit = { method, headers: { Authorization: `Bearer ${token}` } };
+  if (method === "GET" || method === "DELETE") {
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
+  } else if (params instanceof FormData) {
+    init.body = params;
+  } else {
+    init.headers = { ...init.headers, "Content-Type": "application/json" };
+    init.body = JSON.stringify(params);
+  }
+  let res: Response;
+  try {
+    res = await fetchFn(url, init);
+  } catch (e) {
+    throw new AdsProviderError("network", `Meta unreachable: ${redactToken(e instanceof Error ? e.message : String(e), token)}`, true);
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok || (body as { error?: unknown } | null)?.error) {
+    const err = graphError(res.status, body);
+    throw new AdsProviderError(err.code, redactToken(err.message, token), err.retryable);
+  }
+  return (body ?? {}) as Json;
+}
+
 export class MetaMarketingApi implements AdsProvider {
   readonly name = "meta";
 
   constructor(private readonly token: string, private readonly fetchFn: Fetch = fetch) {}
 
-  private async call(method: "GET" | "POST" | "DELETE", path: string, params: Json | FormData = {}): Promise<Json> {
-    const url = new URL(path.startsWith("http") ? path : `${GRAPH}/${path.replace(/^\//, "")}`);
-    const init: RequestInit = { method, headers: { Authorization: `Bearer ${this.token}` } };
-    if (method === "GET" || method === "DELETE") {
-      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
-    } else if (params instanceof FormData) {
-      init.body = params;
-    } else {
-      init.headers = { ...init.headers, "Content-Type": "application/json" };
-      init.body = JSON.stringify(params);
-    }
-    let res: Response;
-    try {
-      res = await this.fetchFn(url, init);
-    } catch (e) {
-      throw new AdsProviderError("network", `Meta unreachable: ${redactToken(e instanceof Error ? e.message : String(e), this.token)}`, true);
-    }
-    const body = await res.json().catch(() => null);
-    if (!res.ok || (body as { error?: unknown } | null)?.error) {
-      const err = graphError(res.status, body);
-      throw new AdsProviderError(err.code, redactToken(err.message, this.token), err.retryable);
-    }
-    return (body ?? {}) as Json;
+  private call(method: "GET" | "POST" | "DELETE", path: string, params: Json | FormData = {}): Promise<Json> {
+    return graphCall(this.fetchFn, this.token, method, path, params);
   }
 
   private act(adAccountId: string): string {
@@ -417,12 +430,23 @@ export class MetaMarketingApi implements AdsProvider {
       const adsetId = String(adset.id);
 
       const ads: CreatedCampaign["ads"] = [];
+      // One refusal is enough: the rest of the campaign goes without the button.
+      let words: AdCampaignSpec = spec, noButton: string | undefined;
+      const creativeOf = async (label: string, story: (w: AdCampaignSpec) => Json): Promise<Json> => {
+        const make = () => this.call("POST", `${act}/adcreatives`, { name: `${spec.name} · ${label}`, object_story_spec: { page_id: spec.pageId, ...story(words) } });
+        try {
+          return await make();
+        } catch (e) {
+          if (!words.catalogueButton || !(e instanceof AdsProviderError) || e.retryable || isConnectionError(e)) throw e;
+          words = { ...words, catalogueButton: false };
+          const made = await make(); // if this fails too, the button was not the reason
+          noButton = (e as Error).message;
+          return made;
+        }
+      };
       for (const [i, hash] of spec.imageHashes.slice(0, 4).entries()) {
         const label = `Creative ${String.fromCharCode(65 + i)}`;
-        const creative = await this.call("POST", `${act}/adcreatives`, {
-          name: `${spec.name} · ${label}`,
-          object_story_spec: { page_id: spec.pageId, link_data: linkDataFor(spec, hash) },
-        });
+        const creative = await creativeOf(label, (w) => ({ link_data: linkDataFor(w, hash) }));
         const ad = await this.call("POST", `${act}/ads`, {
           name: `${spec.name} · ${label}`,
           adset_id: adsetId,
@@ -435,10 +459,7 @@ export class MetaMarketingApi implements AdsProvider {
       for (const [i, x] of (spec.extras ?? []).entries()) {
         const label = `Creative ${String.fromCharCode(65 + ads.length)}`;
         try {
-          const creative = await this.call("POST", `${act}/adcreatives`, {
-            name: `${spec.name} · ${label}`,
-            object_story_spec: { page_id: spec.pageId, ...extraStoryFor(spec, x) },
-          });
+          const creative = await creativeOf(label, (w) => extraStoryFor(w, x));
           const ad = await this.call("POST", `${act}/ads`, {
             name: `${spec.name} · ${label}`,
             adset_id: adsetId,
@@ -452,7 +473,7 @@ export class MetaMarketingApi implements AdsProvider {
           refused.push({ extra: i, reason: (e as Error).message });
         }
       }
-      return { metaCampaignId: campaignId, metaAdsetId: adsetId, ads, ...(refused.length ? { refused } : {}) };
+      return { metaCampaignId: campaignId, metaAdsetId: adsetId, ads, ...(refused.length ? { refused } : {}), ...(noButton ? { noButton } : {}) };
     } catch (e) {
       // Deleting the campaign removes its ad sets and ads.
       for (const id of created) await this.call("DELETE", id).catch(() => undefined);

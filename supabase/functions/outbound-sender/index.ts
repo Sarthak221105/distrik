@@ -5,6 +5,7 @@
 
 import { getAdapter } from "../_shared/channel/providers.ts";
 import { ChannelError, type ChannelName, type OutboundMessage } from "../_shared/channel/types.ts";
+import { config } from "../_shared/env.ts";
 import { background, sleep } from "../_shared/http.ts";
 import { errorMessage } from "../_shared/log.ts";
 import { rpc, splitStoragePath } from "../_shared/supabase.ts";
@@ -23,6 +24,7 @@ interface Claimed {
   media_type: "document" | "image" | "audio" | "video" | null;
   media_filename: string | null;
   template: { name: string; language: string; params: unknown } | null;
+  interactive: { items: { id: string; name: string; section: string | null }[]; catalogue_id: string | null; slug: string | null } | null;
   attempts: number;
 }
 
@@ -69,8 +71,21 @@ serveWorker<{ message_id: string }>({
         body: claimed.body,
         template: claimed.template ? { name: claimed.template.name, language: claimed.template.language, params } : null,
         media,
+        products: claimed.interactive?.catalogue_id ? { catalogueId: claimed.interactive.catalogue_id, items: claimed.interactive.items } : null,
       };
-      const sent = await adapter.send(message);
+      // Cards Meta will not send (an item just went back into review, say) still reach the buyer as a list and a link.
+      const asText = (): OutboundMessage => {
+        const x = claimed.interactive!, page = x.slug ? `${config.appUrl()}/c/${x.slug}` : null;
+        return { ...message, products: null, body: [claimed.body, ...x.items.slice(0, 10).map((i) => `• ${i.name}`), page].filter(Boolean).join("\n") };
+      };
+      let sent;
+      try {
+        sent = await adapter.send(claimed.interactive && !message.products ? asText() : message);
+      } catch (e) {
+        if (!message.products || !(e instanceof ChannelError) || e.retryable) throw e;
+        log.warn("product_cards_refused", { error: errorMessage(e) });
+        sent = await adapter.send(asText());
+      }
       await rpc(svc, "mark_message_sent", { p_message: claimed.message_id, p_provider_message_id: sent.providerMessageId });
       log.info("outbound_sent", { provider: adapter.provider, template: Boolean(claimed.template), media: Boolean(media) });
 

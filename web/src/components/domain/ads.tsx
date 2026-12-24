@@ -190,6 +190,7 @@ export function AdPreview({
   imageUrl,
   consentPhrase,
   questions,
+  catalogueButton = false,
   stacked = false,
 }: {
   headline: string;
@@ -200,6 +201,8 @@ export function AdPreview({
   consentPhrase?: string | null;
   /** Tappable questions, shown instead of the prefilled message. */
   questions?: string[] | null;
+  /** A "View catalogue" button beside the message; Meta does not combine it with questions. */
+  catalogueButton?: boolean;
   /** One column, for narrow cards. */
   stacked?: boolean;
 }) {
@@ -251,6 +254,9 @@ export function AdPreview({
             prefilledText
           )}
         </div>
+        )}
+        {catalogueButton && !questions?.length && (
+          <p className="mt-2 w-fit rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-[#0b7a4b] shadow-sm dark:bg-[#1f2c33] dark:text-[#7fe0b0]">View catalogue</p>
         )}
         <p className="mt-2 text-[11px] text-[#54656f] dark:text-[#aebac1]">
           {questions?.length

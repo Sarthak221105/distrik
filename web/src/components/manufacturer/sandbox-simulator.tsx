@@ -3,13 +3,14 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FlaskConical, Info, Paperclip, Scale, Send, Smartphone, X } from "lucide-react";
+import { FlaskConical, Info, Paperclip, Scale, Send, ShoppingCart, Smartphone, X } from "lucide-react";
 import { ConversationThread } from "@/components/domain/conversation-thread";
 import { EmptyState } from "@/components/domain/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, NativeSelect, Textarea } from "@/components/ui/input";
+import { useProductsLite } from "@/components/manufacturer/hooks";
 import { invokeFn, toE164 } from "@/lib/edge";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { RpcError, unwrap } from "@/lib/errors";
@@ -58,6 +59,11 @@ export function WhatsAppTestPanel() {
   const [profileName, setProfileName] = useState("");
   const [text, setText] = useState("");
   const [media, setMedia] = useState<Media | null>(null);
+  /** What the buyer put in the cart, by product; empty text means none. */
+  const [cart, setCart] = useState<Record<string, string>>({});
+  const [cartOpen, setCartOpen] = useState(false);
+  const products = (useProductsLite().data ?? []).filter((p) => p.status === "active");
+  const lines = cartOpen ? Object.entries(cart).flatMap(([product_id, q]) => (Number(q) > 0 ? [{ product_id, qty: Math.floor(Number(q)) }] : [])) : [];
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [sandboxOff, setSandboxOff] = useState(false);
@@ -113,7 +119,7 @@ export function WhatsAppTestPanel() {
     if (!phone) {
       return setError({ message: mode === "existing" ? "Choose a contact." : "Enter a valid buyer phone number.", field: "phone" });
     }
-    if (!body.trim() && !media) return setError({ message: "Type a message or attach a file.", field: "text" });
+    if (!body.trim() && !media && !lines.length) return setError({ message: "Type a message, fill the cart or attach a file.", field: "text" });
     setSending(true);
     try {
       const res = await invokeFn<SimResult>("simulate-inbound", {
@@ -122,15 +128,18 @@ export function WhatsAppTestPanel() {
         profile_name: mode === "existing" ? (contact?.name ?? undefined) : profileName.trim() || undefined,
         text: body.trim(),
         ...(media ? { media } : {}),
+        ...(lines.length ? { cart: lines } : {}),
       });
       const failed = res?.results?.find((r) => r.error?.message);
       if (failed?.error?.message) throw new RpcError({ code: "simulate_failed", message: failed.error.message });
       const convId = res?.results?.[0]?.result?.conversation_id || (await findConversation(phone));
       if (convId) setConversationId(convId);
       else toast.message("Sent. The conversation will appear once the message is processed.");
-      setLog((l) => [{ at: new Date().toISOString(), text: body.trim() || `[${media?.filename}]`, phone }, ...l].slice(0, 20));
+      setLog((l) => [{ at: new Date().toISOString(), text: body.trim() || (lines.length ? `[cart, ${lines.length} product${lines.length === 1 ? "" : "s"}]` : `[${media?.filename}]`), phone }, ...l].slice(0, 20));
       setText("");
       setMedia(null);
+      setCart({});
+      setCartOpen(false);
       if (fileRef.current) fileRef.current.value = "";
     } catch (e) {
       if (e instanceof RpcError && (e.code === "sandbox_only" || /sandbox/i.test(e.message))) {
@@ -270,6 +279,33 @@ export function WhatsAppTestPanel() {
                 />
               </Field>
 
+              {cartOpen ? (
+                <fieldset className="grid gap-2 rounded-lg border border-border p-3">
+                  <legend className="px-1 text-sm font-medium">Cart from the WhatsApp catalogue</legend>
+                  <div className="grid max-h-48 gap-2 overflow-y-auto">
+                    {products.map((p) => (
+                      <label key={p.id} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0">{p.name} <span className="text-xs text-muted-foreground">({p.unit})</span></span>
+                        <Input
+                          type="number"
+                          min={0}
+                          inputMode="numeric"
+                          className="h-8 w-20 shrink-0"
+                          aria-label={`Quantity of ${p.name}`}
+                          value={cart[p.id] ?? ""}
+                          onChange={(e) => setCart((c) => ({ ...c, [p.id]: e.target.value }))}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <Button type="button" size="sm" variant="ghost" className="w-fit" onClick={() => setCartOpen(false)}>Remove the cart</Button>
+                </fieldset>
+              ) : (
+                <Button type="button" variant="outline" disabled={!!media || !products.length} onClick={() => setCartOpen(true)}>
+                  <ShoppingCart aria-hidden /> Send a cart (optional)
+                </Button>
+              )}
+
               <div className="grid gap-1">
                 <input
                   ref={fileRef}
@@ -302,7 +338,7 @@ export function WhatsAppTestPanel() {
                     </Button>
                   </div>
                 ) : (
-                  <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
+                  <Button type="button" variant="outline" disabled={cartOpen} onClick={() => fileRef.current?.click()}>
                     <Paperclip aria-hidden /> Attach PDF or image (optional, e.g. a PO)
                   </Button>
                 )}

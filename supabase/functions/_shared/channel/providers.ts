@@ -1,8 +1,8 @@
 // Channel providers: sandbox (no network), meta_cloud (WhatsApp Cloud API,
-// Graph v21.0, usually through a BSP), and stubs for SMS (needs DLT
+// usually through a BSP), and stubs for SMS (needs DLT
 // registration), email and voice (phase 2).
 
-import { redactToken } from "../ads/meta.ts";
+import { GRAPH_VERSION, redactToken } from "../ads/meta.ts";
 import { config } from "../env.ts";
 import { parseMetaInbound, parseMetaStatus, verifyMetaSignature } from "./meta_format.ts";
 import {
@@ -16,7 +16,36 @@ import {
   type StatusUpdate,
 } from "./types.ts";
 
-const GRAPH = "https://graph.facebook.com/v21.0";
+const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
+
+/**
+ * Product messages (Meta docs, read 2026-12-24): one product, a carousel of 2
+ * to 10, or a list of up to 30 in sections with titles of up to 24
+ * characters. Not yet tested with a real account.
+ */
+export function productsPayload(body: string, p: NonNullable<OutboundMessage["products"]>): Record<string, unknown> {
+  const items = p.items.slice(0, 30), text = { text: body.slice(0, 1024) };
+  if (items.length === 1) return { type: "product", body: text, action: { catalog_id: p.catalogueId, product_retailer_id: items[0].id } };
+  if (items.length <= 10) {
+    return {
+      type: "carousel",
+      body: text,
+      action: { cards: items.map((x, i) => ({ card_index: i, type: "product", action: { product_retailer_id: x.id, catalog_id: p.catalogueId } })) },
+    };
+  }
+  const sections = new Map<string, { product_retailer_id: string }[]>();
+  for (const x of items) {
+    // Meta gives no limit on sections for a list; its other lists allow ten.
+    const wanted = (x.section ?? "Products").slice(0, 24), title = sections.has(wanted) || sections.size < 9 ? wanted : "More products";
+    sections.set(title, [...(sections.get(title) ?? []), { product_retailer_id: x.id }]);
+  }
+  return {
+    type: "product_list",
+    header: { type: "text", text: "Our products" },
+    body: text,
+    action: { catalog_id: p.catalogueId, sections: [...sections].map(([title, product_items]) => ({ title, product_items })) },
+  };
+}
 
 /** Local and staging: never touches a network. Delivery callbacks are simulated by the sender. */
 export class SandboxWhatsApp implements ChannelAdapter {
@@ -30,7 +59,7 @@ export class SandboxWhatsApp implements ChannelAdapter {
     if (!message.to || !/^\+[1-9]\d{7,14}$/.test(message.to)) {
       return Promise.reject(new ChannelError("invalid_recipient", "Recipient is not an E.164 number", false));
     }
-    if (!message.body && !message.template && !message.media) {
+    if (!message.body && !message.template && !message.media && !message.products) {
       return Promise.reject(new ChannelError("empty_message", "Nothing to send", false));
     }
     this.sent.push(message);
@@ -78,6 +107,7 @@ export class MetaCloudWhatsApp implements ChannelAdapter {
         },
       };
     }
+    if (message.products) return { ...base, type: "interactive", interactive: productsPayload(message.body ?? "", message.products) };
     if (message.media) {
       const t = message.media.type;
       const obj: Record<string, unknown> = { link: message.media.url };

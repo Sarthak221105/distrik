@@ -34,6 +34,7 @@ supabase secrets set --project-ref YOUR_PROJECT_REF NAME=value
 - **Ads:** `ads_management`, `pages_manage_ads`, `pages_read_engagement`, `pages_show_list`
 - **Conversions:** `whatsapp_business_management`, `whatsapp_business_manage_events`
 - **Messages, if you use one token for everything:** `whatsapp_business_messaging`
+- **WhatsApp catalogue:** `catalog_management` and `business_management` on `META_SYSTEM_USER_TOKEN`; `whatsapp_business_management` on `WHATSAPP_ACCESS_TOKEN`
 - Meta says reading a Page with a business system user may also need `business_management`.
 
 The conversion permissions need Meta's app review (its higher access level). Ask for them early.
@@ -47,6 +48,7 @@ Enter these with **Edit** on System → Meta setup. They are not secret.
 | Ad account id | Business Settings → Ad accounts, in the form `act_1234567890`. Currency INR, time zone Asia/Kolkata; neither can be changed later |
 | WhatsApp Business Account id | Business Settings → WhatsApp accounts |
 | Dataset id | Events Manager → the dataset linked to the WhatsApp account |
+| Meta business id | Business Settings → Business info. Digits only. The business that will own the WhatsApp catalogue |
 
 Also:
 - Give the system user access to the Page, ad account and WhatsApp account in Business Settings.
@@ -90,6 +92,15 @@ Works without any secret. Ads are made as plain layouts from the product's own p
 - **CPU limit:** one image takes 0.5 to 1.4 seconds on a developer's computer, and the local runtime warned about CPU time. Hosted functions stop at a CPU limit, so watch the first few. A job that is cut off is tried again, then shown as failed.
 - **Video needs Chrome or Edge.** Other browsers may not offer the video format; the page says so.
 
+## 8. WhatsApp catalogue
+1. The manufacturer approves the catalogue under **Products → Your catalogue**. The PDF and web page work from then on, without Meta.
+2. The admin adds the **Meta business id**. The owner chooses **Switch on** and enters the business details Meta asks sellers in India for.
+3. Distrik then makes the catalogue, connects it to the WhatsApp account, sends the details and products, and shows it to buyers. Meta setup shows the state and how many products Meta accepted.
+4. Check on your own phone: open the business profile, send a cart, and compare the quotation with your trade prices.
+- If the WhatsApp account already has another catalogue connected, nothing is changed. Disconnect it in WhatsApp Manager first.
+- Set `APP_URL` to the live site: each product's link in the catalogue uses it.
+- **When deploying `catalogue-worker`:** it uses the same `static_files` as `creative-worker`.
+
 ## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
 The go-live test settles the first three; the first real ad settles the rest:
 - Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
@@ -102,4 +113,7 @@ The go-live test settles the first three; the first real ad settles the rest:
 - Video in a Click to WhatsApp ad, and the field that says a video is processed. If Meta refuses a video or carousel, it is left out, the reason is shown on the campaign, and the images still run.
 - Safe margins for stories and reels. We keep text 270 px from the top and 380 px from the bottom of a tall image.
 - How to declare an AI background. Meta says it finds AI images itself and adds "AI info". No field to declare it was found, so those images carry the standard IPTC tag inside the file.
+- The "View catalogue" button next to a filled-in message in an ad. The fields are documented; an example with both is not. A refusal launches the ad without the button.
+- Whether India needs more product fields, such as origin or importer. If a product is refused, Meta's reason is shown next to it.
+- When exactly WhatsApp demands the Indian seller details. We always send them first.
 - The exact ad set for ads that look for buyers. Meta's Click to WhatsApp guide allows the sales objective, another page leaves WhatsApp off it, and none shows the full request. Ask Meta settles it per account.

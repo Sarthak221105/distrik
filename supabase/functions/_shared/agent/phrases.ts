@@ -21,6 +21,51 @@ const P: Record<string, Record<Lang, string>> = {
     hinglish: "Catalogue bhej diya hai. Kis product ka rate chahiye aapko?",
     hi: "कैटलॉग भेज दिया है। आपको किस प्रोडक्ट का रेट चाहिए?",
   },
+  card_one: {
+    en: "{product}. Tap the photo for details, or add it to your cart.",
+    hinglish: "{product}. Details ke liye photo par tap karein, ya cart me add karein.",
+    hi: "{product}। जानकारी के लिए फ़ोटो पर टैप करें, या कार्ट में जोड़ें।",
+  },
+  card_many: {
+    en: "Products from {mfr}. Tap one for details, or add what you need to your cart and send it to us.",
+    hinglish: "{mfr} ke products. Details ke liye tap karein, ya jo chahiye cart me add karke hume bhej dijiye.",
+    hi: "{mfr} के प्रोडक्ट। जानकारी के लिए टैप करें, या जो चाहिए कार्ट में जोड़कर हमें भेज दीजिए।",
+  },
+  ad_product: {
+    en: "Namaste! Thank you for reaching out to {mfr}. This is {product} from the ad. What quantity do you need? I will share the trade rate.",
+    hinglish: "Namaste ji! {mfr} se judne ke liye dhanyavaad. Ye raha ad wala {product}. Aapko kitni quantity chahiye? Main trade rate bata deta hoon.",
+    hi: "नमस्ते जी! {mfr} से जुड़ने के लिए धन्यवाद। यह रहा विज्ञापन वाला {product}। आपको कितनी मात्रा चाहिए? मैं ट्रेड रेट बता देता हूँ।",
+  },
+  cards_sent: {
+    en: "Here are our products. Add what you need to the cart, or tell me the product and quantity for the trade rate.",
+    hinglish: "Ye rahe hamare products. Jo chahiye cart me add karein, ya product aur quantity bataiye, main trade rate bata doon.",
+    hi: "ये रहे हमारे प्रोडक्ट। जो चाहिए कार्ट में जोड़ें, या प्रोडक्ट और मात्रा बताइए, मैं ट्रेड रेट बता दूँ।",
+  },
+  cart_quoted: {
+    en: "Thank you, I have your cart. Your quotation at our trade rates is being prepared and will reach you here as a PDF shortly: {lines}.{left}",
+    hinglish: "Dhanyavaad, aapka cart mil gaya. Hamare trade rate par quotation ban raha hai, thodi der me PDF yahan aa jayega: {lines}.{left}",
+    hi: "धन्यवाद, आपका कार्ट मिल गया। हमारे ट्रेड रेट पर कोटेशन बन रहा है, थोड़ी देर में PDF यहाँ आ जाएगा: {lines}।{left}",
+  },
+  cart_left_out: {
+    en: " I could not include {products}.",
+    hinglish: " {products} is me shamil nahi ho paya.",
+    hi: " {products} इसमें शामिल नहीं हो पाया।",
+  },
+  cart_minimum: {
+    en: "Thank you, I have your cart. Our minimum order is {lines}. Shall I quote for these quantities?",
+    hinglish: "Dhanyavaad, aapka cart mil gaya. Hamara minimum order hai: {lines}. Is quantity ka quotation bana doon?",
+    hi: "धन्यवाद, आपका कार्ट मिल गया। हमारा न्यूनतम ऑर्डर है: {lines}। इस मात्रा का कोटेशन बना दूँ?",
+  },
+  cart_nothing: {
+    en: "Thank you for your cart. I cannot quote these products right now; our team will check and get back to you.",
+    hinglish: "Cart ke liye dhanyavaad. Abhi in products ka quotation nahi de pa rahe; team check karke batayegi.",
+    hi: "कार्ट के लिए धन्यवाद। अभी इन प्रोडक्ट का कोटेशन नहीं दे पा रहे; टीम देखकर बताएगी।",
+  },
+  cart_pending: {
+    en: "Thank you, I have your cart. Our team is checking it and your quotation will follow shortly.",
+    hinglish: "Dhanyavaad, aapka cart mil gaya. Team check kar rahi hai, quotation jaldi aa jayega.",
+    hi: "धन्यवाद, आपका कार्ट मिल गया। टीम देख रही है, कोटेशन जल्दी आ जाएगा।",
+  },
   ask_product: {
     en: "Sure. Which product would you like a price for? We offer {products}.",
     hinglish: "Zaroor. Kis product ka rate chahiye? Hamare paas {products} hai.",

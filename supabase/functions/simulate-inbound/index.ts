@@ -4,6 +4,7 @@
 // code as whatsapp-webhook.
 //
 // POST { manufacturer_id, from_phone, profile_name?, text?, media?: { type: "document"|"image", filename, mime, base64 },
+//        cart?: { product_id, qty }[], about_product_id?, (what a buyer does in the WhatsApp catalogue)
 //        referral?: { source_id, source_type?: "ad"|"post", headline?, body?, ctwa_clid? } }
 //      referral simulates a buyer arriving from a Click to WhatsApp ad or boosted post.
 // POST { manufacturer_id, indiamart: { mobile, name?, company?, city?, product?, message?, query_id? } }
@@ -55,7 +56,10 @@ Deno.serve(async (req) => {
     if (!/^[1-9]\d{9,14}$/.test(from)) throw new AppError(400, "invalid_from_phone", "Enter a valid phone number", "from_phone");
     const text = typeof body.text === "string" ? body.text.slice(0, 4096) : null;
     const media = body.media as { type?: string; filename?: string; mime?: string; base64?: string } | undefined;
-    if (!text && !media) throw new AppError(400, "invalid_text", "Send text or media", "text");
+    const cart = (Array.isArray(body.cart) ? body.cart as Record<string, unknown>[] : []).slice(0, 30)
+      .map((x) => ({ id: requireUuid(x.product_id, "cart"), qty: Math.max(1, Math.min(100_000, Math.floor(Number(x.qty) || 1))) }));
+    const about = body.about_product_id ? requireUuid(body.about_product_id, "about_product_id") : null;
+    if (!text && !media && !cart.length) throw new AppError(400, "invalid_text", "Send text or media", "text");
 
     const svc = serviceClient();
     const { data: mfr } = await svc.from("manufacturers").select("id, whatsapp_phone_number_id, whatsapp_display_number").eq("id", mid).maybeSingle();
@@ -110,6 +114,8 @@ Deno.serve(async (req) => {
       text,
       media: mediaRef,
       referral,
+      order: cart.length ? { catalogueId: "sandbox", items: cart } : null,
+      aboutProduct: about ? { catalogueId: "sandbox", id: about } : null,
     });
     const result = await processWebhookPayload(svc, getAdapter("whatsapp"), payload, log.child({ simulated: true, by: caller.userId }), preuploaded);
     return json({ ok: result.messages.every((m) => m.ok), provider_message_id: providerMessageId, results: result.messages });

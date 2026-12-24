@@ -26,6 +26,7 @@ export interface AdTemplate extends TemplateLike {
   consent_phrase: string;
   editable_fields: EditableFields;
   image_slot: "product_photo" | "fixed";
+  catalogue_button?: boolean;
   image_paths: string[];
   quick_replies: string[];
   default_targeting: { radius_km?: number; age_min?: number } | null;

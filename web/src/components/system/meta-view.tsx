@@ -30,6 +30,51 @@ import {
 
 const KEY = qk.system("meta-assets");
 
+const CATALOGUES = qk.system("catalogues");
+type CatalogueRow = {
+  manufacturer_id: string;
+  business_id: string | null;
+  approved: boolean;
+  wanted: boolean;
+  state: string;
+  state_reason: string | null;
+  sandbox: boolean;
+  in_catalogue: number;
+  accepted: number;
+  refused: number;
+};
+
+function useCatalogues() {
+  return useQuery({
+    queryKey: CATALOGUES,
+    refetchInterval: 15_000,
+    queryFn: async () => (unwrap(await getSupabaseBrowser().rpc("sysadmin_catalogues")) ?? []) as unknown as CatalogueRow[],
+  });
+}
+
+function CatalogueCell({ c }: { c: CatalogueRow }) {
+  const sync = useRpc(async () => unwrap(await getSupabaseBrowser().rpc("sysadmin_sync_catalogue", { p_manufacturer: c.manufacturer_id })), {
+    invalidate: [CATALOGUES],
+    success: "Catalogue check started",
+  });
+  const label = !c.approved ? "Not approved" : !c.wanted ? "Off" : c.state === "connected" ? (c.sandbox ? "On, test mode" : "On") : c.state === "error" ? "Error" : "Waiting";
+  return (
+    <div className="grid justify-items-start gap-1">
+      <Badge tone={c.wanted && c.state === "connected" ? "success" : c.wanted && c.state === "error" ? "danger" : c.wanted ? "warning" : "neutral"}>{label}</Badge>
+      <span className="text-muted-foreground">
+        {c.in_catalogue} product{c.in_catalogue === 1 ? "" : "s"}
+        {c.wanted ? `, ${c.accepted} accepted${c.refused ? `, ${c.refused} refused` : ""}` : ""}
+      </span>
+      {c.wanted && c.state !== "connected" && c.state_reason && <span className="max-w-56 text-warning">{c.state_reason}</span>}
+      {c.wanted && (
+        <Button size="sm" variant="ghost" className="-ml-3" loading={sync.isPending} onClick={() => sync.mutate(undefined)}>
+          Check now
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type AssetRow = {
   manufacturer_id: string;
   manufacturer_name: string;
@@ -58,6 +103,8 @@ export function MetaView() {
     queryFn: async () => (unwrap(await supabase.rpc("sysadmin_meta_assets")) ?? []) as unknown as AssetRow[],
   });
   const conn = useConnections();
+  const catalogues = useCatalogues();
+  const catalogueOf = new Map((catalogues.data ?? []).map((c) => [c.manufacturer_id, c]));
   const byId = new Map((conn.data?.manufacturers ?? []).map((m) => [m.id, m]));
   const [testing, setTesting] = useState<string | null>(null);
 
@@ -79,12 +126,13 @@ export function MetaView() {
         <EmptyState icon={<Link2 aria-hidden />} title="No tenants yet" description="Activate a manufacturer first." />
       ) : (
         <Card>
-          <Table className="min-w-[1080px]">
+          <Table className="min-w-[1240px]">
             <THead>
               <TR>
                 <TH className="min-w-40">Manufacturer</TH>
                 <TH className="min-w-72">Ids</TH>
                 <TH className="min-w-64">Connection</TH>
+                <TH className="min-w-40">WhatsApp catalogue</TH>
                 <TH className="min-w-44">Go-live test</TH>
                 <TH className="min-w-40">Spend sync</TH>
                 <TH><span className="sr-only">Actions</span></TH>
@@ -93,6 +141,7 @@ export function MetaView() {
             <TBody>
               {list.data!.map((a) => {
                 const c = byId.get(a.manufacturer_id);
+                const cat = catalogueOf.get(a.manufacturer_id);
                 return (
                   <TR key={a.manufacturer_id}>
                     <TD className="align-top">
@@ -108,6 +157,7 @@ export function MetaView() {
                         <IdLine label="Ad account" value={a.ad_account_id} />
                         <IdLine label="WhatsApp acct" value={a.waba_id} />
                         <IdLine label="Dataset" value={a.dataset_id} />
+                        <IdLine label="Business" value={cat ? cat.business_id : "…"} />
                         <IdLine
                           label="Photos"
                           value={c && c.products_with_photo > 0 ? `${c.products_with_photo} of ${c.products} products` : c ? null : "…"}
@@ -124,6 +174,9 @@ export function MetaView() {
                       ) : (
                         <span className="text-muted-foreground">{conn.error ? "Unknown" : "Checking…"}</span>
                       )}
+                    </TD>
+                    <TD className="align-top text-xs">
+                      {cat ? <CatalogueCell c={cat} /> : <span className="text-muted-foreground">{catalogues.error ? "Unknown" : "…"}</span>}
                     </TD>
                     <TD className="align-top text-xs">
                       {c && <GoLiveStatus m={c} />}
@@ -163,7 +216,7 @@ export function MetaView() {
         The WhatsApp number is connected from Tenants; the Page, ad account, WhatsApp Business Account and dataset ids are entered with Edit. The
         checks ask Meta whether the ad account is active, in INR and on Indian time, and whether the Page is linked to the WhatsApp number. The spend cap is reset by the spend sync so Meta never spends more than the wallet holds.
       </p>
-      <AssetsDialog row={editing} onClose={() => setEditing(null)} />
+      <AssetsDialog row={editing} businessId={(editing && catalogueOf.get(editing.manufacturer_id)?.business_id) ?? ""} onClose={() => setEditing(null)} />
       <GoLiveDialog m={testing ? (byId.get(testing) ?? null) : null} onClose={() => setTesting(null)} />
     </div>
   );
@@ -197,32 +250,38 @@ const ID_FIELDS = [
   { key: "ad_account_id", label: "Ad account id", hint: "Format act_1234567890. One ad account belongs to one manufacturer." },
   { key: "waba_id", label: "WhatsApp Business Account id", hint: "" },
   { key: "dataset_id", label: "Conversions API dataset id", hint: "Used to send qualified leads and orders back to Meta" },
+  { key: "business_id", label: "Meta business id", hint: "The business that will own the WhatsApp catalogue. Digits only." },
 ] as const;
 
-function AssetsDialog({ row, onClose }: { row: AssetRow | null; onClose: () => void }) {
+function AssetsDialog({ row, businessId, onClose }: { row: AssetRow | null; businessId: string; onClose: () => void }) {
   return (
     <Dialog open={!!row} onOpenChange={(o) => !o && onClose()}>
       <DialogContent title="Meta assets" description={row ? `Ids for ${row.manufacturer_name}.` : undefined}>
-        {row && <AssetsForm key={row.manufacturer_id} row={row} onDone={onClose} />}
+        {row && <AssetsForm key={row.manufacturer_id} row={row} businessId={businessId} onDone={onClose} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function AssetsForm({ row, onDone }: { row: AssetRow; onDone: () => void }) {
+function AssetsForm({ row, businessId, onDone }: { row: AssetRow; businessId: string; onDone: () => void }) {
   const supabase = getSupabaseBrowser();
   const [values, setValues] = useState<Record<string, string>>({
     page_id: row.page_id ?? "",
     ad_account_id: row.ad_account_id ?? "",
     waba_id: row.waba_id ?? "",
     dataset_id: row.dataset_id ?? "",
+    business_id: businessId,
     business_verification: row.business_verification,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useRpc(
-    async () => unwrap(await supabase.rpc("sysadmin_set_meta_assets", { p_manufacturer: row.manufacturer_id, p_assets: values })),
+    async () => {
+      const { business_id, ...assets } = values;
+      unwrap(await supabase.rpc("sysadmin_set_meta_assets", { p_manufacturer: row.manufacturer_id, p_assets: assets }));
+      if (business_id.trim() !== businessId) unwrap(await supabase.rpc("sysadmin_set_business", { p_manufacturer: row.manufacturer_id, p_business_id: business_id }));
+    },
     {
-      invalidate: [KEY, CONNECTIONS],
+      invalidate: [KEY, CONNECTIONS, CATALOGUES],
       success: "Ids saved",
       onSuccess: onDone,
       onError: (e) => e.field && setErrors({ [e.field]: e.message }),
@@ -236,6 +295,7 @@ function AssetsForm({ row, onDone }: { row: AssetRow; onDone: () => void }) {
         e.preventDefault();
         const acct = values.ad_account_id.trim();
         if (acct && !/^act_\d+$/.test(acct)) return setErrors({ ad_account_id: "Use the form act_1234567890" });
+        if (values.business_id.trim() && !/^\d{5,30}$/.test(values.business_id.trim())) return setErrors({ business_id: "Digits only" });
         setErrors({});
         save.mutate(undefined);
       }}

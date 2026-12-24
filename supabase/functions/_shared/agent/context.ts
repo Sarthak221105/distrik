@@ -81,8 +81,20 @@ export interface ChatMessage {
   actor: string;
   body: string | null;
   media_type: string | null;
+  /** Product cards we sent, or a cart or product question from the buyer. */
+  interactive?: Interactive | null;
   created_at: string;
 }
+
+export type Interactive =
+  | { kind: "products"; items: { id: string; name: string }[] }
+  | { kind: "order"; cart_id: string; items: { name: string; unit: string | null; qty: number }[] }
+  | { kind: "about_product"; product_id: string; name: string };
+
+export interface Cart { id: string; status: "new" | "asked"; lines: { name: string; unit: string | null; qty: number }[] }
+
+/** "edible_oil" as buyers read it: "Edible oil". */
+const heading = (c: string | null) => c && (c[0].toUpperCase() + c.slice(1)).replace(/_/g, " ");
 
 export interface TurnContext {
   turn: Turn;
@@ -123,6 +135,10 @@ export interface TurnContext {
   policies: Record<string, { tier: string; threshold_paise: number | null }>;
   prompt: { version: number | null; system_prompt: string | null; model: string | null };
   campaignProductIds: string[];
+  /** Products that can be sent as cards now, in catalogue order. Empty when the WhatsApp catalogue is not connected. */
+  cards: { id: string; name: string; sku: string; category: string | null }[];
+  /** The buyer's latest cart that has not been quoted yet. */
+  cart: Cart | null;
 }
 
 function rows<T>(res: { data: unknown; error: unknown }, what: string): T[] {
@@ -145,13 +161,13 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
   );
   const mid = turn.manufacturer_id;
 
-  const [mfrRes, prospectRes, contactRes, msgRes, negRes, apprRes, prodRes, tplRes, docRes, polRes, promptRes] = await Promise.all([
+  const [mfrRes, prospectRes, contactRes, msgRes, negRes, apprRes, prodRes, tplRes, docRes, polRes, promptRes, shopRes, cardRes, cartRes] = await Promise.all([
     svc.from("manufacturers").select("id, name, legal_name, settings").eq("id", mid).single(),
     svc.from("prospects")
       .select("id, name, city, state, type, category, stage, fit_score, qualification, campaign_id, research")
       .eq("id", conv.prospect_id).single(),
     svc.from("contacts").select("id, name").eq("id", conv.contact_id).maybeSingle(),
-    svc.from("messages").select("id, direction, actor, body, media_type, created_at")
+    svc.from("messages").select("id, direction, actor, body, media_type, interactive, created_at")
       .eq("conversation_id", conv.id).order("created_at", { ascending: false }).limit(30),
     svc.from("negotiations")
       .select("id, product_id, qty, status, agreed_price_paise, last_floor_paise, updated_at")
@@ -170,6 +186,11 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
     svc.from("autonomy_policies").select("action_type, tier, threshold_paise").eq("manufacturer_id", mid),
     svc.from("prompt_versions").select("version, system_prompt, model").eq("agent", "sales_agent").eq("active", true)
       .maybeSingle(),
+    svc.from("catalogue_settings").select("approved_at, use_own_pdf, pdf_path, state, wanted, meta_catalogue_id").eq("manufacturer_id", mid).maybeSingle(),
+    svc.from("catalogue_items").select("product_id, position, products!inner(name, sku, category, status, in_stock)")
+      .eq("manufacturer_id", mid).eq("hidden", false).eq("meta_state", "approved").eq("products.status", "active").eq("products.in_stock", true),
+    svc.from("buyer_carts").select("id, status, lines").eq("conversation_id", conv.id).in("status", ["new", "asked"])
+      .order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const manufacturer = one<TurnContext["manufacturer"]>(mfrRes, "manufacturer");
@@ -187,6 +208,21 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
     );
   }
   const negotiations: Negotiation[] = negs.map((n) => ({ ...n, offers: offers.filter((o) => o.negotiation_id === n.id) }));
+
+  const shop = shopRes.data as { approved_at: string | null; use_own_pdf: boolean; pdf_path: string | null; state: string; wanted: boolean; meta_catalogue_id: string | null } | null;
+  const catalogues = rows<TurnContext["catalogues"][number]>(docRes, "documents");
+  // The catalogue Distrik designs is used unless the manufacturer prefers their own PDF.
+  if (shop?.approved_at && shop.pdf_path) {
+    const made = { id: "auto", title: `${manufacturer.name} catalogue`, storage_path: shop.pdf_path, kind: "catalogue" };
+    if (shop.use_own_pdf && catalogues.some((d) => d.kind === "catalogue")) catalogues.push(made);
+    else catalogues.unshift(made);
+  }
+  type Card = { product_id: string; position: number | null; products: { name: string; sku: string; category: string | null } };
+  const cards = shop?.approved_at && shop.wanted && shop.state === "connected" && shop.meta_catalogue_id
+    ? (rows<unknown>(cardRes, "catalogue items") as Card[])
+      .sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || a.products.name.localeCompare(b.products.name))
+      .map((c) => ({ id: c.product_id, ...{ name: c.products.name, sku: c.products.sku, category: heading(c.products.category) } }))
+    : [];
 
   const consent = await rpc<string>(svc, "consent_status_for", { p_contact: conv.contact_id, p_channel: conv.channel });
 
@@ -234,10 +270,12 @@ export async function loadTurnContext(svc: SupabaseClient, turn: Turn): Promise<
     approvals: rows<Approval>(apprRes, "approvals"),
     products: rows<Product>(prodRes, "products").map((r) => ({ ...r, gst_rate: Number(r.gst_rate) })),
     templates: rows<Template>(tplRes, "templates"),
-    catalogues: rows<TurnContext["catalogues"][number]>(docRes, "documents"),
+    catalogues,
     policies,
     prompt: (promptRes.data as TurnContext["prompt"]) ?? { version: null, system_prompt: null, model: null },
     campaignProductIds,
+    cards,
+    cart: (cartRes.data as Cart | null) ?? null,
   };
 }
 

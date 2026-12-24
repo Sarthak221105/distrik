@@ -33,6 +33,8 @@ export interface AdCampaignSpec {
   prefilledText: string;
   /** Tappable questions, shown instead of the prefilled message. Empty for a prefilled ad. */
   questions?: string[];
+  /** "View catalogue" in the greeting. Only for a prefilled ad whose catalogue is connected and has something to show. */
+  catalogueButton?: boolean;
   /** From the template's targeting. */
   ageMin?: number;
   /** Set for a purchase campaign: find people likely to order, not just to chat. */
@@ -53,6 +55,8 @@ export interface CreatedCampaign {
   /** Images first, in order. `extra` is the index into spec.extras. */
   ads: { metaAdId: string; label: string; extra?: number }[];
   refused?: { extra: number; reason: string }[];
+  /** Why Meta refused the "View catalogue" button; the ads were made without it. */
+  noButton?: string;
 }
 
 export interface CampaignRef {
@@ -190,7 +194,7 @@ export class SandboxAds implements AdsProvider {
     return Promise.resolve({ state: "ready", detail: "Sandbox" });
   }
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
-    this.calls.push({ op: "createCampaign", args: [spec.adCampaignId, spec.purchase ?? null] });
+    this.calls.push({ op: "createCampaign", args: [spec.adCampaignId, spec.purchase ?? null, spec.catalogueButton ?? false] });
     const short = spec.adCampaignId.replace(/-/g, "").slice(0, 10);
     // One ad per image, like Meta; two when the template has none (an A/B pair).
     const images = spec.imageHashes.length || 2;

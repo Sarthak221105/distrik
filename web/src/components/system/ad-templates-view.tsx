@@ -62,6 +62,7 @@ export type AdTemplate = {
   variants: Partial<Record<string, TemplateCopy>>;
   quick_replies: string[];
   greeting: "prefilled" | "questions";
+  catalogue_button: boolean;
   default_targeting: { radius_km?: number; age_min?: number } | null;
 };
 
@@ -232,6 +233,7 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
     return out;
   });
   const [tab, setTab] = useState<Lang>(langs[0]);
+  const [button, setButton] = useState(template?.catalogue_button ?? true);
   const [editable, setEditable] = useState<EditableFields>(template?.editable_fields ?? DEFAULT_EDITABLE);
   const [images, setImages] = useState<string[]>(template?.image_paths ?? []);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -302,7 +304,11 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
     };
   };
   const save = useRpc(
-    async (paths: string[]) => unwrap(await supabase.rpc("sysadmin_upsert_ad_template", { p_id: id as string, p_template: payload(paths) as unknown as Json }) /* null creates */) as string,
+    async (paths: string[]) => {
+      const saved = unwrap(await supabase.rpc("sysadmin_upsert_ad_template", { p_id: id as string, p_template: payload(paths) as unknown as Json }) /* null creates */) as string;
+      unwrap(await supabase.rpc("sysadmin_set_catalogue_button", { p_template: saved, p_on: button }));
+      return saved;
+    },
     {
       invalidate: [KEY],
       success: () => (id ? "Template saved" : "Template created"),
@@ -436,6 +442,7 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
           imageUrl={preview.data}
           consentPhrase={phraseOkIn(tab) ? phrase : null}
           questions={v.greeting === "questions" ? questionsShown : null}
+          catalogueButton={button}
         />
         {filled.missing.length > 0 && (
           <p className="text-xs text-warning">
@@ -599,6 +606,15 @@ function TemplateEditor({ template, onClose }: { template: AdTemplate | null; on
               <option value="questions">Show questions to tap</option>
             </NativeSelect>
           </Field>
+          {v.greeting === "prefilled" && (
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox checked={button} onCheckedChange={(c) => setButton(c === true)} />
+              <span>
+                Add a “View catalogue” button
+                <span className="block text-xs text-muted-foreground">Shown only for manufacturers whose WhatsApp catalogue is connected and has a product in stock. Others launch without it.</span>
+              </span>
+            </label>
+          )}
           {v.greeting === "questions" && (
             <Field
               label={`Questions to tap, ${tr(`adLanguage.${tab}`)}`}

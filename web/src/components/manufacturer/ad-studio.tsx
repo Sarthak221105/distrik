@@ -53,6 +53,7 @@ type StudioTemplate = TemplateCopy & {
   image_paths: string[];
   quick_replies: string[];
   greeting: string;
+  catalogue_button?: boolean;
   default_targeting: { radius_km?: number } | null;
 };
 type Suggestion = { draft: Draft; reason: string; template: StudioTemplate };
@@ -500,8 +501,18 @@ function Stepper({ step, onStep }: { step: number; onStep: (i: number) => void }
   );
 }
 
+/** Ads carry the "View catalogue" button only when buyers can really open the catalogue. */
+function useCatalogueReady() {
+  return useQuery({
+    queryKey: ["catalogue", "ready"],
+    staleTime: 60_000,
+    queryFn: async () => unwrap(await getSupabaseBrowser().rpc("my_catalogue_ready")) === true,
+  }).data === true;
+}
+
 function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
   const img = useAdImage(s.draft.image_path);
+  const catalogue = useCatalogueReady();
   return (
     <Card className="flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -518,6 +529,7 @@ function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
         imageUrl={img.data}
         consentPhrase={s.template.consent_phrase}
         questions={questionsFor(s.template, s.draft.language)}
+        catalogueButton={catalogue && s.template.catalogue_button !== false}
         stacked
       />
       <Button className="mt-auto" onClick={onPick}>
@@ -529,6 +541,7 @@ function SuggestionCard({ s, onPick }: { s: Suggestion; onPick: () => void }) {
 
 function LivePreview({ draft, template, count = 0 }: { draft: Draft; template: StudioTemplate; count?: number }) {
   const img = useAdImage(draft.image_path);
+  const catalogue = useCatalogueReady();
   return (
     <Card className="grid gap-3 p-4">
       <p className="text-sm font-medium">Preview{count > 1 ? ` (first of ${count} creatives)` : ""}</p>
@@ -539,6 +552,7 @@ function LivePreview({ draft, template, count = 0 }: { draft: Draft; template: S
         imageUrl={img.data}
         consentPhrase={template.consent_phrase}
         questions={questionsFor(template, draft.language)}
+        catalogueButton={catalogue && template.catalogue_button !== false}
       />
     </Card>
   );

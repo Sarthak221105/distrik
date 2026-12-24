@@ -88,6 +88,25 @@ async function confirmReply(ctx: TurnContext, exec: ToolExecutor, lang: Lang, in
   return phrase(lang, "nothing_to_confirm");
 }
 
+/** Answers a cart: a quotation, a question about the minimum order, or a plain no. */
+export async function cartReply(exec: ToolExecutor, lang: Lang, accept: boolean, cartId?: string, approved = false): Promise<string> {
+  const r = cartId ? (await exec.quoteCart({ accept_minimums: accept }, cartId, approved)).result : await exec.run("quote_cart", { accept_minimums: accept });
+  const o = r.output as { quoted?: boolean; approval_requested?: boolean; reason?: string; lines?: { product: string; unit: string | null; quoted_qty: number; minimum_order?: number; problem?: string }[] };
+  const lines = o.lines ?? [];
+  const list = (l: typeof lines) => l.map((x) => `${x.quoted_qty} ${unitWord(x.unit)} ${x.product}`).join(", ");
+  if (o.approval_requested) return phrase(lang, "cart_pending");
+  if (o.quoted) {
+    const out = lines.filter((l) => l.problem && l.problem !== "below_moq");
+    return phrase(lang, "cart_quoted", {
+      lines: list(lines.filter((l) => !out.includes(l))),
+      left: out.length ? " " + phrase(lang, "cart_left_out", { products: out.map((l) => l.product).join(", ") }) : "",
+    });
+  }
+  if (o.reason === "below_moq") return phrase(lang, "cart_minimum", { lines: list(lines.filter((l) => l.problem === "below_moq")) });
+  if (o.reason === "quoted") return phrase(lang, "already_quoted");
+  return phrase(lang, "cart_nothing");
+}
+
 export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang: Lang): Promise<string> {
   const text = pendingInboundText(ctx);
   const intents = detectIntents(text, ctx.products);
@@ -101,6 +120,21 @@ export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang
   if (ctx.trigger?.media_type && ["document", "image"].includes(ctx.trigger.media_type)) {
     return phrase(lang, "po_ack");
   }
+
+  // A cart is answered before anything else in the message.
+  if (ctx.cart?.status === "new") return await cartReply(exec, lang, false);
+  if (ctx.cart?.status === "asked" && intents.confirm && !intents.requestedPriceRupees) return await cartReply(exec, lang, true);
+
+  // Asked from a product's page: that is the product they mean.
+  const about = ctx.trigger?.interactive?.kind === "about_product" ? productById(ctx, ctx.trigger.interactive.product_id) : null;
+  if (about && !intents.productSku) {
+    intents.productSku = about.sku;
+    if (!intents.catalogue && !intents.confirm && !intents.credit && !intents.sample) intents.priceAsk = true;
+  }
+
+  // Straight from an ad and asking for rates: the ad's product, just shown as a card, is the one they mean.
+  const advertised = exec.productsSent.length ? productById(ctx, ctx.campaignProductIds[0]) : null;
+  if (advertised && intents.priceAsk && !intents.productSku) intents.productSku = advertised.sku;
 
   for (const f of intents.qualification) {
     await exec.run("log_qualification_field", { field: f.field, value: f.value });
@@ -147,8 +181,16 @@ export async function fallbackInbound(ctx: TurnContext, exec: ToolExecutor, lang
   }
 
   if (!handled && (intents.catalogue || intents.greeting)) {
-    const sent = ctx.catalogues.length && ctx.windowOpen ? await exec.run("send_catalogue", {}) : null;
-    if (sent?.ok && (sent.output.sent || sent.output.already_sent_today)) {
+    const pdf = /\bpdf\b|\bfile\b/i.test(text), cards = ctx.cards.length > 0 && !pdf;
+    if (exec.productsSent.length) {
+      // The ad's product was just shown; the whole range on top would bury it.
+      parts.push(phrase(lang, "ad_product", { mfr: ctx.manufacturer.name, product: exec.productsSent[0] }));
+      return parts.join(" ");
+    }
+    const sent = (cards || ctx.catalogues.length) && ctx.windowOpen ? await exec.run(cards ? "send_products" : "send_catalogue", {}) : null;
+    if (cards && sent?.ok && (sent.output.sent || sent.output.already_sent_today) && sent.output.sent_as !== "pdf") {
+      parts.push(phrase(lang, "cards_sent"));
+    } else if (sent?.ok && (sent.output.sent || sent.output.already_sent_today)) {
       parts.push(phrase(lang, intents.greeting ? "greet_catalogue" : "catalogue_sent", { mfr: ctx.manufacturer.name }));
     } else {
       parts.push(phrase(lang, "greet", { mfr: ctx.manufacturer.name, products: productList(ctx) }));

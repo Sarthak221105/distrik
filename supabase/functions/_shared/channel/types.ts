@@ -13,6 +13,8 @@ export interface OutboundMessage {
   body: string | null;
   template?: { name: string; language: string; params: string[] } | null;
   media?: { type: "document" | "image" | "audio" | "video"; url: string; filename?: string | null } | null;
+  /** Product cards from the connected WhatsApp catalogue. */
+  products?: { catalogueId: string; items: { id: string; section: string | null }[] } | null;
 }
 
 export interface SendResult {
@@ -39,6 +41,11 @@ export interface InboundReferral {
   ctwa_clid: string | null;
 }
 
+/** What a buyer did in the WhatsApp catalogue. The prices WhatsApp puts in a cart are never read. */
+export type InboundExtra =
+  | { kind: "order"; items: { id: string; qty: number }[] }
+  | { kind: "about_product"; id: string };
+
 export interface InboundMessage {
   phoneNumberId: string;
   from: string;
@@ -49,6 +56,7 @@ export interface InboundMessage {
   media: InboundMedia | null;
   type: string;
   referral?: InboundReferral | null;
+  extra?: InboundExtra | null;
 }
 
 export interface StatusUpdate {

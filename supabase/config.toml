@@ -508,3 +508,8 @@ verify_jwt = false
 [functions.creative-worker]
 verify_jwt = false
 static_files = ["./functions/creative-worker/assets/*"]
+
+# Woken by pg_cron with the worker secret. Uses the same fonts and renderer.
+[functions.catalogue-worker]
+verify_jwt = false
+static_files = ["./functions/creative-worker/assets/*"]

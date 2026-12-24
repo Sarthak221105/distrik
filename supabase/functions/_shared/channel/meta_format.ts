@@ -3,7 +3,7 @@
 // (the sandbox speaks the same payload format so simulations exercise the
 // exact production parsing code).
 
-import type { InboundMessage, InboundReferral, StatusUpdate } from "./types.ts";
+import type { InboundExtra, InboundMessage, InboundReferral, StatusUpdate } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -35,6 +35,18 @@ export function parseReferral(r: Any): InboundReferral | null {
   return out.source_id || out.ctwa_clid || out.source_url ? out : null;
 }
 
+/** A cart, or a question asked from a product's page (docs read 2026-12-24). */
+function parseExtra(m: Any): InboundExtra | null {
+  if (m.type === "order") {
+    const items = (Array.isArray(m.order?.product_items) ? m.order.product_items : [])
+      .map((x: Any) => ({ id: str(x?.product_retailer_id, 100) ?? "", qty: Math.floor(Number(x?.quantity)) }))
+      .filter((x: { id: string; qty: number }) => x.id && Number.isFinite(x.qty) && x.qty > 0).slice(0, 100);
+    return items.length ? { kind: "order", items } : null;
+  }
+  const about = str(m.context?.referred_product?.product_retailer_id, 100);
+  return about ? { kind: "about_product", id: about } : null;
+}
+
 function* changeValues(payload: Any): Generator<Any> {
   if (!payload || typeof payload !== "object") return;
   const entries = Array.isArray(payload.entry) ? payload.entry : [];
@@ -62,6 +74,9 @@ export function parseMetaInbound(payload: unknown): InboundMessage[] {
       switch (type) {
         case "text":
           body = m.text?.body ?? null;
+          break;
+        case "order": // the buyer's own note; never the products, which could be named to look like an opt-in
+          body = str(m.order?.text, 1000);
           break;
         case "button":
           body = m.button?.text ?? m.button?.payload ?? null;
@@ -102,6 +117,7 @@ export function parseMetaInbound(payload: unknown): InboundMessage[] {
         media,
         type,
         referral: parseReferral(m.referral),
+        extra: parseExtra(m),
       });
     }
   }
@@ -157,6 +173,9 @@ export function buildMetaInboundPayload(opts: {
   media?: { type: "document" | "image"; id: string; mime: string; filename?: string | null } | null;
   timestamp?: number;
   referral?: Partial<InboundReferral> | null;
+  /** A cart: the prices are filled in as WhatsApp would, so tests prove they are ignored. */
+  order?: { catalogueId: string; items: { id: string; qty: number; price?: number }[] } | null;
+  aboutProduct?: { catalogueId: string; id: string } | null;
 }): Record<string, unknown> {
   const ts = String(opts.timestamp ?? Math.floor(Date.now() / 1000));
   // deno-lint-ignore no-explicit-any
@@ -169,9 +188,17 @@ export function buildMetaInboundPayload(opts: {
       ...(opts.media.type === "document" ? { filename: opts.media.filename ?? "document.pdf" } : {}),
       ...(opts.text ? { caption: opts.text } : {}),
     };
+  } else if (opts.order) {
+    message.type = "order";
+    message.order = {
+      catalog_id: opts.order.catalogueId,
+      ...(opts.text ? { text: opts.text } : {}),
+      product_items: opts.order.items.map((i) => ({ product_retailer_id: i.id, quantity: i.qty, item_price: i.price ?? 1, currency: "INR" })),
+    };
   } else {
     message.type = "text";
     message.text = { body: opts.text ?? "" };
+    if (opts.aboutProduct) message.context = { referred_product: { catalog_id: opts.aboutProduct.catalogueId, product_retailer_id: opts.aboutProduct.id } };
   }
   if (opts.referral) message.referral = { ...opts.referral };
   return {

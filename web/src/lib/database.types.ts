@@ -521,6 +521,7 @@ export type Database = {
         Row: {
           audience: string[]
           body: string
+          catalogue_button: boolean
           categories: string[]
           consent_phrase: string
           created_at: string
@@ -548,6 +549,7 @@ export type Database = {
         Insert: {
           audience?: string[]
           body: string
+          catalogue_button?: boolean
           categories?: string[]
           consent_phrase: string
           created_at?: string
@@ -575,6 +577,7 @@ export type Database = {
         Update: {
           audience?: string[]
           body?: string
+          catalogue_button?: boolean
           categories?: string[]
           consent_phrase?: string
           created_at?: string
@@ -985,6 +988,91 @@ export type Database = {
           },
         ]
       }
+      buyer_carts: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          id: string
+          lines: Json
+          manufacturer_id: string
+          message_id: string
+          note: string | null
+          prospect_id: string
+          quotation_id: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          id?: string
+          lines: Json
+          manufacturer_id: string
+          message_id: string
+          note?: string | null
+          prospect_id: string
+          quotation_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          lines?: Json
+          manufacturer_id?: string
+          message_id?: string
+          note?: string | null
+          prospect_id?: string
+          quotation_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "buyer_carts_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "buyer_carts_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "buyer_carts_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "buyer_carts_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: true
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "buyer_carts_prospect_id_fkey"
+            columns: ["prospect_id"]
+            isOneToOne: false
+            referencedRelation: "prospects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "buyer_carts_quotation_id_fkey"
+            columns: ["quotation_id"]
+            isOneToOne: false
+            referencedRelation: "quotations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       calls: {
         Row: {
           created_at: string
@@ -1193,6 +1281,157 @@ export type Database = {
             foreignKeyName: "campaigns_manufacturer_id_fkey"
             columns: ["manufacturer_id"]
             isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      catalogue_items: {
+        Row: {
+          hidden: boolean
+          manufacturer_id: string
+          meta_reason: string | null
+          meta_state: string
+          photo_error: string | null
+          photo_path: string | null
+          photo_source: string | null
+          position: number | null
+          product_id: string
+          pushed_hash: string | null
+          updated_at: string
+        }
+        Insert: {
+          hidden?: boolean
+          manufacturer_id: string
+          meta_reason?: string | null
+          meta_state?: string
+          photo_error?: string | null
+          photo_path?: string | null
+          photo_source?: string | null
+          position?: number | null
+          product_id: string
+          pushed_hash?: string | null
+          updated_at?: string
+        }
+        Update: {
+          hidden?: boolean
+          manufacturer_id?: string
+          meta_reason?: string | null
+          meta_state?: string
+          photo_error?: string | null
+          photo_path?: string | null
+          photo_source?: string | null
+          position?: number | null
+          product_id?: string
+          pushed_hash?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "catalogue_items_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catalogue_items_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "catalogue_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: true
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      catalogue_settings: {
+        Row: {
+          approved_at: string | null
+          approved_by: string | null
+          dirty_at: string | null
+          manufacturer_id: string
+          meta_catalogue_id: string | null
+          pdf_error: string | null
+          pdf_hash: string | null
+          pdf_made_at: string | null
+          pdf_path: string | null
+          pdf_products: number | null
+          queued_at: string | null
+          sandbox: boolean
+          seller: Json | null
+          seller_sent_at: string | null
+          slug: string
+          state: string
+          state_reason: string | null
+          synced_at: string | null
+          updated_at: string
+          use_own_pdf: boolean
+          wanted: boolean
+        }
+        Insert: {
+          approved_at?: string | null
+          approved_by?: string | null
+          dirty_at?: string | null
+          manufacturer_id: string
+          meta_catalogue_id?: string | null
+          pdf_error?: string | null
+          pdf_hash?: string | null
+          pdf_made_at?: string | null
+          pdf_path?: string | null
+          pdf_products?: number | null
+          queued_at?: string | null
+          sandbox?: boolean
+          seller?: Json | null
+          seller_sent_at?: string | null
+          slug: string
+          state?: string
+          state_reason?: string | null
+          synced_at?: string | null
+          updated_at?: string
+          use_own_pdf?: boolean
+          wanted?: boolean
+        }
+        Update: {
+          approved_at?: string | null
+          approved_by?: string | null
+          dirty_at?: string | null
+          manufacturer_id?: string
+          meta_catalogue_id?: string | null
+          pdf_error?: string | null
+          pdf_hash?: string | null
+          pdf_made_at?: string | null
+          pdf_path?: string | null
+          pdf_products?: number | null
+          queued_at?: string | null
+          sandbox?: boolean
+          seller?: Json | null
+          seller_sent_at?: string | null
+          slug?: string
+          state?: string
+          state_reason?: string | null
+          synced_at?: string | null
+          updated_at?: string
+          use_own_pdf?: boolean
+          wanted?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "catalogue_settings_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "catalogue_settings_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
             referencedRelation: "v_ai_health"
             referencedColumns: ["manufacturer_id"]
           },
@@ -2427,6 +2666,7 @@ export type Database = {
           failed_at: string | null
           id: string
           idempotency_key: string | null
+          interactive: Json | null
           manufacturer_id: string
           media_filename: string | null
           media_mime: string | null
@@ -2454,6 +2694,7 @@ export type Database = {
           failed_at?: string | null
           id?: string
           idempotency_key?: string | null
+          interactive?: Json | null
           manufacturer_id: string
           media_filename?: string | null
           media_mime?: string | null
@@ -2481,6 +2722,7 @@ export type Database = {
           failed_at?: string | null
           id?: string
           idempotency_key?: string | null
+          interactive?: Json | null
           manufacturer_id?: string
           media_filename?: string | null
           media_mime?: string | null
@@ -2529,6 +2771,7 @@ export type Database = {
         Row: {
           ad_account_id: string | null
           amount_spent_paise: number | null
+          business_id: string | null
           business_verification: string
           dataset_id: string | null
           go_live: Json | null
@@ -2552,6 +2795,7 @@ export type Database = {
         Insert: {
           ad_account_id?: string | null
           amount_spent_paise?: number | null
+          business_id?: string | null
           business_verification?: string
           dataset_id?: string | null
           go_live?: Json | null
@@ -2575,6 +2819,7 @@ export type Database = {
         Update: {
           ad_account_id?: string | null
           amount_spent_paise?: number | null
+          business_id?: string | null
           business_verification?: string
           dataset_id?: string | null
           go_live?: Json | null
@@ -3210,6 +3455,7 @@ export type Database = {
           hsn_code: string | null
           id: string
           image_paths: string[]
+          in_stock: boolean
           manufacturer_id: string
           moq: number
           mrp_paise: number | null
@@ -3234,6 +3480,7 @@ export type Database = {
           hsn_code?: string | null
           id?: string
           image_paths?: string[]
+          in_stock?: boolean
           manufacturer_id: string
           moq?: number
           mrp_paise?: number | null
@@ -3258,6 +3505,7 @@ export type Database = {
           hsn_code?: string | null
           id?: string
           image_paths?: string[]
+          in_stock?: boolean
           manufacturer_id?: string
           moq?: number
           mrp_paise?: number | null
@@ -5130,6 +5378,7 @@ export type Database = {
         Args: { p_status_token_hash: string }
         Returns: Json
       }
+      approve_catalogue: { Args: { p_yes: boolean }; Returns: undefined }
       approve_outreach: {
         Args: { p_prospect_ids: string[]; p_rep?: string }
         Returns: Json
@@ -5140,6 +5389,55 @@ export type Database = {
       }
       auth_mid: { Args: never; Returns: string }
       auth_role: { Args: never; Returns: string }
+      cart_check: { Args: { p_cart: string }; Returns: Json }
+      catalogue_blocker: {
+        Args: {
+          i: Database["public"]["Tables"]["catalogue_items"]["Row"]
+          p: Database["public"]["Tables"]["products"]["Row"]
+        }
+        Returns: string
+      }
+      catalogue_ensure: { Args: { p_manufacturer: string }; Returns: undefined }
+      catalogue_load: { Args: { p_manufacturer: string }; Returns: Json }
+      catalogue_overview: { Args: never; Returns: Json }
+      catalogue_pdf_done: {
+        Args: {
+          p_error: string
+          p_hash: string
+          p_manufacturer: string
+          p_path: string
+          p_products: number
+        }
+        Returns: string
+      }
+      catalogue_photo_done: {
+        Args: {
+          p_error: string
+          p_path: string
+          p_product: string
+          p_source: string
+        }
+        Returns: Json
+      }
+      catalogue_products: { Args: { p_manufacturer: string }; Returns: Json }
+      catalogue_queue: {
+        Args: { p_manufacturer: string; p_op: string }
+        Returns: undefined
+      }
+      catalogue_ready: { Args: { p_manufacturer: string }; Returns: Json }
+      catalogue_synced: {
+        Args: {
+          p_catalogue: string
+          p_items: Json
+          p_manufacturer: string
+          p_reason: string
+          p_sandbox: boolean
+          p_seller_sent: boolean
+          p_state: string
+        }
+        Returns: undefined
+      }
+      catalogue_touch: { Args: { p_manufacturer: string }; Returns: undefined }
       claim_ai_turn: {
         Args: { p_max_attempts?: number; p_turn: string }
         Returns: {
@@ -5280,6 +5578,17 @@ export type Database = {
         Args: { p_creative: string; p_product: string }
         Returns: Json
       }
+      creative_spent: {
+        Args: {
+          p_cost_paise: number
+          p_creative: string
+          p_error: string
+          p_manufacturer: string
+          p_product: string
+          p_provider: string
+        }
+        Returns: undefined
+      }
       creative_video_uploaded: {
         Args: { p_creative: string; p_meta: Json }
         Returns: undefined
@@ -5319,6 +5628,8 @@ export type Database = {
         }
         Returns: string
       }
+      enqueue_catalogue_syncs: { Args: never; Returns: number }
+      enqueue_catalogues: { Args: never; Returns: number }
       enqueue_indiamart_pulls: { Args: never; Returns: number }
       enqueue_outbound_message: {
         Args: {
@@ -5333,6 +5644,17 @@ export type Database = {
           p_template?: string
           p_template_params?: Json
           p_turn?: string
+        }
+        Returns: string
+      }
+      enqueue_products_message: {
+        Args: {
+          p_ai_action: string
+          p_body: string
+          p_conversation: string
+          p_idempotency_key: string
+          p_items: Json
+          p_turn: string
         }
         Returns: string
       }
@@ -5431,6 +5753,19 @@ export type Database = {
           p_media_mime?: string
           p_media_path?: string
           p_media_type?: string
+          p_phone_number_id: string
+          p_profile_name?: string
+          p_provider_message_id: string
+          p_referral?: Json
+          p_sent_at?: string
+        }
+        Returns: Json
+      }
+      ingest_inbound_rich: {
+        Args: {
+          p_body: string
+          p_extra: Json
+          p_from: string
           p_phone_number_id: string
           p_profile_name?: string
           p_provider_message_id: string
@@ -5556,6 +5891,7 @@ export type Database = {
         Args: { p_manufacturer: string }
         Returns: string[]
       }
+      my_catalogue_ready: { Args: never; Returns: boolean }
       negotiate_offer: {
         Args: {
           p_by_party?: string
@@ -5599,6 +5935,7 @@ export type Database = {
         Args: { p_conversation: string; p_product: string; p_qty: number }
         Returns: string
       }
+      order_catalogue: { Args: { p_products: string[] }; Returns: undefined }
       pause_ai: {
         Args: { p_conversation: string; p_reason?: string }
         Returns: undefined
@@ -5627,6 +5964,7 @@ export type Database = {
         }
         Returns: Json
       }
+      public_catalogue: { Args: { p_slug: string }; Returns: Json }
       public_stats: { Args: never; Returns: Json }
       purchase_suggestions: { Args: never; Returns: Json }
       purge_integration_events: { Args: never; Returns: number }
@@ -5656,6 +5994,10 @@ export type Database = {
       queue_send: {
         Args: { p_delay?: number; p_msg: Json; p_queue: string }
         Returns: number
+      }
+      quote_cart: {
+        Args: { p_accept_changes?: boolean; p_cart: string; p_turn?: string }
+        Returns: Json
       }
       record_ad_spend: {
         Args: {
@@ -5779,6 +6121,7 @@ export type Database = {
         Args: { p_manufacturer: string }
         Returns: number
       }
+      retry_framed_photos: { Args: { p_provider: string }; Returns: number }
       review_prospects: {
         Args: { p_decision: string; p_ids: string[]; p_reason?: string }
         Returns: Json
@@ -5830,6 +6173,14 @@ export type Database = {
       set_ad_campaign_paused: {
         Args: { p_id: string; p_paused: boolean }
         Returns: string
+      }
+      set_catalogue_item: {
+        Args: { p_changes: Json; p_product: string }
+        Returns: undefined
+      }
+      set_catalogue_pdf_choice: {
+        Args: { p_use_own: boolean }
+        Returns: undefined
       }
       set_consent: {
         Args: {
@@ -5917,6 +6268,10 @@ export type Database = {
         }
         Returns: Json
       }
+      switch_whatsapp_catalogue: {
+        Args: { p_on: boolean; p_seller?: Json }
+        Returns: undefined
+      }
       sysadmin_ad_campaign_ops: {
         Args: never
         Returns: {
@@ -5993,6 +6348,7 @@ export type Database = {
         Returns: {
           audience: string[]
           body: string
+          catalogue_button: boolean
           categories: string[]
           consent_phrase: string
           created_at: string
@@ -6044,6 +6400,23 @@ export type Database = {
           spend_today_paise: number
           starts_on: string
           status: string
+        }[]
+      }
+      sysadmin_catalogues: {
+        Args: never
+        Returns: {
+          accepted: number
+          approved: boolean
+          business_id: string
+          in_catalogue: number
+          manufacturer_id: string
+          meta_catalogue_id: string
+          refused: number
+          sandbox: boolean
+          state: string
+          state_reason: string
+          synced_at: string
+          wanted: boolean
         }[]
       }
       sysadmin_check_meta_assets: {
@@ -6191,6 +6564,14 @@ export type Database = {
         Args: { p_purchase_enabled: boolean; p_purchase_min_events: number }
         Returns: undefined
       }
+      sysadmin_set_business: {
+        Args: { p_business_id: string; p_manufacturer: string }
+        Returns: undefined
+      }
+      sysadmin_set_catalogue_button: {
+        Args: { p_on: boolean; p_template: string }
+        Returns: undefined
+      }
       sysadmin_set_creative_limits: {
         Args: { p_daily_cap_paise: number; p_monthly: number }
         Returns: undefined
@@ -6249,6 +6630,10 @@ export type Database = {
           terms_note: string
           yield_pct: number
         }[]
+      }
+      sysadmin_sync_catalogue: {
+        Args: { p_manufacturer: string }
+        Returns: undefined
       }
       sysadmin_tenant_products: {
         Args: { p_manufacturer: string }

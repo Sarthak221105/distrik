@@ -8,7 +8,7 @@
 import { aiEnabled, aiModel, isRetryableAiError } from "../_shared/ai.ts";
 import { describeError, runClaudeAgent, type Validation } from "../_shared/agent/claude_agent.ts";
 import { loadTurnContext, pendingInboundText, type Turn, type TurnContext } from "../_shared/agent/context.ts";
-import { fallbackEvent, fallbackInbound } from "../_shared/agent/fallback_agent.ts";
+import { cartReply, fallbackEvent, fallbackInbound } from "../_shared/agent/fallback_agent.ts";
 import { detectIntents, detectLanguage, forcedEscalationReason, type Lang } from "../_shared/agent/intents.ts";
 import { holdingMessage } from "../_shared/agent/phrases.ts";
 import { pickTemplate, renderTemplate } from "../_shared/agent/templates.ts";
@@ -77,6 +77,9 @@ function eventDescription(ctx: TurnContext): string {
   const c = ctx.turn.context ?? {};
   switch (ctx.turn.reason) {
     case "inbound_message":
+      if (ctx.cart?.status === "new") {
+        return "The buyer sent a cart from the WhatsApp catalogue. It is a request, not an order. Call quote_cart, then tell them what happens next in one or two sentences.";
+      }
       if (c.po_id) return "The buyer sent a purchase order document. Thank them and say the team will verify it against the quotation.";
       if (c.lead_source) return arrivalNote(c) + " Reply to the buyer's latest message(s). Use tools for any facts or prices.";
       return "Reply to the buyer's latest message(s). Use tools for any facts or prices.";
@@ -212,9 +215,25 @@ async function runTurn(jc: JobContext, turn: Turn) {
       }
     }
 
+    // The product from the ad comes first, as a card, whatever the buyer wrote.
+    if (!reply && turn.reason === "inbound_message" && turn.context?.lead_source === "ctwa_ad" && !ctx.cart) {
+      const p = ctx.products.find((x) => x.id === ctx.campaignProductIds[0]);
+      if (p && ctx.cards.some((x) => x.id === p.id)) await exec.run("send_products", { product_skus: [p.sku] });
+    }
+
+    // The owner approved a cart's quotation: issue it, then say so.
+    if (!reply && turn.reason === "approval_decided" && turn.context?.decision === "approve") {
+      const { data } = await svc.from("human_approvals").select("context").eq("id", String(turn.context.approval_id)).maybeSingle();
+      const asked = (data as { context?: { cart_id?: string; accept_minimums?: boolean } } | null)?.context;
+      if (asked?.cart_id) {
+        reply = await cartReply(exec, lang, asked.accept_minimums === true, asked.cart_id, true);
+        path = "fallback";
+      }
+    }
+
     if (!reply && useClaude) {
       try {
-        const out = await runClaudeAgent({ ctx, exec, log, lang, event: eventDescription(ctx), validate, onBlocked });
+        const out = await runClaudeAgent({ ctx, exec, log, lang, event: eventDescription(ctx) + (exec.productsSent.length ? ` The product from the ad (${exec.productsSent[0]}) was just shown as a card; refer to it, don't send it again.` : ""), validate, onBlocked });
         if (out.reply) reply = out.reply;
         else if (out.failedValidation) {
           exec.escalation = { reason: "Price validator blocked two drafted replies", source: "price_validator" };

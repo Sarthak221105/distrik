@@ -9,6 +9,8 @@ const PUBLIC_PATHS = [
   "/login", "/verify", "/auth", "/no-access", "/offline", "/manifest.webmanifest", "/sw.js",
   // public marketing site and self-serve signup
   "/signup", "/policies",
+  // a manufacturer's public catalogue
+  "/c",
 ];
 
 const SURFACES: { prefix: string; roles: AppRole[] }[] = [

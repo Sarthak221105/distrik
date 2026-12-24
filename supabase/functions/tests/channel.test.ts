@@ -78,7 +78,7 @@ Deno.test("sandbox adapter sends without network and returns sbx ids", async () 
   assertEquals(await a.downloadMedia("123"), null);
 });
 
-Deno.test("meta_cloud adapter builds Graph v21.0 payloads and maps errors", async () => {
+Deno.test("meta_cloud adapter builds Graph v27.0 payloads and maps errors", async () => {
   const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
   const okFetch = ((url: string, init?: RequestInit) => {
     calls.push({ url, body: JSON.parse(String(init?.body)) });
@@ -90,7 +90,7 @@ Deno.test("meta_cloud adapter builds Graph v21.0 payloads and maps errors", asyn
     template: { name: "quotation_ready", language: "en", params: ["Ramesh", "SF/2026/0003"] },
   });
   assertEquals(r.providerMessageId, "wamid.OUT1");
-  assertEquals(calls[0].url, "https://graph.facebook.com/v21.0/PNID/messages");
+  assertEquals(calls[0].url, "https://graph.facebook.com/v27.0/PNID/messages");
   assertEquals(calls[0].body.to, "919827010001");
   assertEquals(calls[0].body.type, "template");
   const tpl = calls[0].body.template as { components: Array<{ parameters: Array<{ text: string }> }> };
