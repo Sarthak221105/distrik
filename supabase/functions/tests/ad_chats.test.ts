@@ -164,10 +164,10 @@ Deno.test("turning down credit or a sample is not asking for it", () => {
 Deno.test("a refusal in everyday words is a no, and a strange message costs nothing", () => {
   const no = (t: string) => detectIntents(t).saidNo;
   for (const t of ["We're not interested", "Not interested anymore", "Not interested bro", "Thanks but not interested", "Not interested, dont message me", "nahi chahiye bahut mehnga hai", "nahi chahiye yaar", "bilkul nahi chahiye",
-    "No thanks", "not interested, we already have a supplier", "मुझे नहीं चाहिए", "sorry sir, filhaal zaroorat nahi hai"]) assertEquals(no(t), true, t);
-  for (const t of ["ye nahi chahiye", "credit nahi chahiye, rate zyada hai", "I don't need credit, send me 100 cartons", "nahi chahiye bada pack", "not interested in credit", "not interested?", "sample nahi chahiye rate batao", "I don't want to wait, send rates", "ok", ""]) assertEquals(no(t), false, t);
+    "No thanks", "not interested, we already have a supplier", "मुझे नहीं चाहिए", "sorry sir, filhaal zaroorat nahi hai", "nahi chahiye, rate zyada hai", "not interested in your oil"]) assertEquals(no(t), true, t);
+  for (const t of ["ye nahi chahiye", "credit nahi chahiye, rate zyada hai", "I don't need credit, send me 100 cartons", "nahi chahiye bada pack", "not interested in credit", "not interested?", "sample nahi chahiye rate batao", "I don't want to wait, send rates", "no need now, message me", "no need for message, contact me", "We have own transport no need delivery", "not interested in your credit", "ok", ""]) assertEquals(no(t), false, t);
   const start = performance.now();
-  for (const t of ["no thanks ".repeat(30) + "x", "no thanks ".repeat(19) + "x", "nahi chahiye ".repeat(5000), "i have ".repeat(9000), "credit ".repeat(9000), "is ".repeat(20000), "looking for ".repeat(5000)]) detectIntents(t), shopAnswer(t);
+  for (const t of ["no thanks ".repeat(30) + "x", "no thanks ".repeat(19) + "x", "nahi chahiye ".repeat(5000), "i have ".repeat(9000), "credit ".repeat(9000), "9".repeat(16000), "is ".repeat(20000), "looking for ".repeat(5000)]) detectIntents(t), shopAnswer(t);
   assert(performance.now() - start < 1500, `slow: ${performance.now() - start} ms`);
 });
 
@@ -177,6 +177,6 @@ Deno.test("needing credit or missing a sample is not turning it down", () => {
   assertEquals(cs("we cannot buy without credit"), [true, false]);
   assertEquals(cs("credit nahi hai kya?"), [true, false]);
   assertEquals(cs("no sample received yet, please send sample"), [false, true]);
-  for (const t of ["is it too far from your factory?", "looking for another 50 cartons", "mera margin kam nahi hona chahiye"]) assertEquals(detectIntents(t).obstacle, null, t);
-  for (const t of ["my shop is closed, Indore", "Distributor, Indore"]) assertEquals(shopAnswer(t), null, t);
+  for (const t of ["is it too far from your factory?", "looking for another 50 cartons", "mera margin kam nahi hona chahiye", "Fortune se sasta mil raha hai aapka", "kal area me nahi hu", "min 50 carton chahiye, jyada bhi le sakte hain"]) assertEquals(detectIntents(t).obstacle, null, t);
+  for (const t of ["my shop is closed, Indore", "Distributor, Indore", "dukaan pe aao, Kolar Road", "General store ke liye, sarson tel"]) assertEquals(shopAnswer(t), null, t);
 });

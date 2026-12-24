@@ -215,6 +215,12 @@ select pg_temp.writes('cross', '919811100042', 'ok', false, '0 minutes') is not 
 select mark_message_sent(pg_temp.id('cross_m'), 's-cross') is null as ok;
 select is(pg_temp.followup('cross'), 'done:cut_short', 'a reply that crosses it does not undo it');
 
+-- The cards went out and the text was refused
+select pg_temp.fresh('capped', '919811100047') is not null and pg_temp.working('capped') is not null and pg_temp.queued('capped') is not null as ok;
+select mark_message_sent(pg_temp.id('capped_m'), 's-capped') is null as ok;
+select finish_followup(pg_temp.id('capped_f'), false, 'daily_cap_reached') is null as ok;
+select is(pg_temp.followup('capped'), 'done:cut_short', 'a step sent in part is not sent again');
+
 -- A step whose turn waits to be tried again is not given up
 select pg_temp.fresh('retry', '919811100043') is not null and pg_temp.working('retry') is not null as ok;
 update followups set due_at = now() - interval '65 minutes' where id = pg_temp.id('retry_f');
@@ -256,11 +262,22 @@ select is((select status::text from followups where conversation_id = pg_temp.id
 select is((select array_agg(x) from unnest(array['STOP', 'stop.', 'STOP please', 'Please stop', 'STOP STOP', 'Stop messages', 'stop sending me messages', 'unsubscribe me', 'band karo please', 'message mat bhejo',
   'स्टॉप', 'बंद करो', 'मत भेजो', 'STOP 🙏', 'Don''t message me again', 'opt out', 'Stop sending me messages, I am not interested', 'remove my number from your list',
   'mat bhejo', 'mujhe message mat bhejo', 'message bhejna band karo', 'message karna band karo', 'stop karo', 'unsubscribe karo', 'leave me alone', 'not interested, stop', 'मुझे मैसेज मत भेजो', 'मैसेज भेजना बंद करो',
-  'please do not send me offers', 'message na karo', 'opt me out', 'no more messages please', 'stop these messages', 'whatsapp messages nahi chahiye']) x where not is_stop_message(x)), null, 'all of these stop');
+  'STOP, not interested', 'Stop. Not interested', 'STOP mat bhejo', 'please stop, not interested in ads', 'please unsubscribe my number', 'I don''t want any messages', 'I want to stop',
+  'Stop messaging me on WhatsApp', 'kindly stop sending messages on whatsapp', 'stop calling me', 'Stop sending me these messages again and again', 'message na bhejein', 'aap message mat bhejo', 'ye message band karo', 'msg mat karo yaar',
+  'कृपया संदेश न भेजें', 'message na karo', 'opt me out', 'no more messages please', 'stop these messages', 'whatsapp messages nahi chahiye']) x where not is_stop_message(x)), null, 'all of these stop');
 select is((select array_agg(x) from unnest(array['Don''t stop the supply', 'shop near bus stop', 'stop, wrong product sent', 'ok', '', 'please send rates', 'oil band hai kya', 'why did you stop supply', 'non stop chalta hai',
   'don''t send the 5 litre jar', 'abhi maal mat bhejo', 'dukaan band hai',
   'Don''t send now', 'Please don''t send now', 'dont send more', 'don''t send these', 'ok dont send', 'stop it', 'stop this', 'ok मत करो', 'abhi mat bhejo', 'don''t stop', 'stop mat karo', 'message karo na', 'not interested', 'ye band karo',
-  'don''t send message, send rates', 'please message me', repeat('stop ', 60)]) x where is_stop_message(x)), null, 'none of these do');
+  'don''t send message, send rates', 'please message me', repeat('stop ', 60), 'message mat band karo', 'messages band mat karo', 'whatsapp karo, text mat karo', 'dont text, whatsapp me',
+  'don''t contact now, message again', 'Don''t message now', 'offer nahi chahiye', 'no more offers', 'don''t want to stop', 'my whatsapp number band', 'don''t call, message me', 'stop, call me', 'I want messages']) x where is_stop_message(x)), null, 'none of these do');
+select is((select array_agg(x) from unnest(array['no more offers', 'offer nahi chahiye', 'please do not send me offers', 'stop it', 'Stop it please', 'don''t message now', 'don''t call me', 'whatsapp karo, text mat karo', 'please unsubscribe this shop from the list',
+  'stop sending so many messages to my shop']) x where not is_stop_hint(x)), null, 'these end offers and follow-ups, not answers');
+select is((select array_agg(x) from unnest(array['Don''t stop the supply', 'shop near bus stop', 'stop, wrong product sent', 'message karo na', 'messages band mat karo', 'please send rates', 'don''t send the 5 litre jar', 'Don''t send now', 'dukaan band hai',
+  'Hi, please send me rates and offers', 'why did you stop supply', 'credit nahi chahiye', 'I don''t need credit, send me offers', 'ok']) x where is_stop_hint(x)), null, 'these end nothing');
+select pg_temp.fresh('hint', '919811100046') is not null as ok;
+select is(pg_temp.writes('hint', '919811100046', 'no more offers please') ->> 'consent', 'engaged', 'the opt in to offers ends');
+select is(pg_temp.over('hint'), 'declined/0', 'and so does the plan');
+select is((select count(*) from ai_turns where conversation_id = pg_temp.id('hint') and reason = 'inbound_message' and trigger_message_id in (select id from messages where conversation_id = pg_temp.id('hint') and body like 'no more%')), 1::bigint, 'but they get an answer');
 select pg_temp.fresh('words', '919811100037') is not null as ok;
 select pg_temp.writes('words', '919811100037', 'please stop sending messages') ->> 'consent' as consent;
 select is(pg_temp.over('words'), 'stopped/0', 'and the plan ends with them');

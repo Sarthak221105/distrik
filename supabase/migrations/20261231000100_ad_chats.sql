@@ -235,6 +235,25 @@ language sql security definer set search_path = public as $$
   select public.drop_followup_messages(p_conversation, 'buyer_replied');
 $$;
 
+/** A message in plain lower case words, with the ways to write "don't" and "stop doing" brought together. */
+create or replace function public.stop_text(p_body text) returns text
+language plpgsql immutable set search_path = public as $$
+declare
+  v text := lower(left(coalesce(p_body, ''), 400));
+begin
+  v := regexp_replace(v, '[''’]', '', 'g');
+  v := btrim(regexp_replace(v, '[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D[:punct:]।[:space:]]+', ' ', 'g'));
+  v := regexp_replace(v, '\mdo not\M', 'dont', 'g');
+  v := regexp_replace(v, '\mopt (me )?out\M', 'optout', 'g');
+  v := regexp_replace(v, '\mno more\M', 'nomore', 'g');
+  v := regexp_replace(v, '\m(nahi|nahin|nhi) chahiye\M', 'nahichahiye', 'g');
+  v := replace(v, 'नहीं चाहिए', 'नहींचाहिए');
+  -- "Message na karo" is a no; "message karo na" asks for one. "Band karo" is stop doing; "band hai" is closed.
+  v := regexp_replace(v, '\mna (?=bhej|kar|kro|kij)', 'mat ', 'g');
+  v := regexp_replace(v, '(^| )न (?=भेज|कर)', '\1मत ', 'g');
+  return regexp_replace(v, '\mband (?=kar|kro|krd|kij)', 'bandkaro ', 'g');
+end $$;
+
 /**
  * Does this message ask us to stop? Word by word: every word must belong to such a request, so anything about goods,
  * rates or dates is never one. It then needs a word like STOP, or "don't" together with "message"; "don't send now"
@@ -243,39 +262,50 @@ $$;
 create or replace function public.is_stop_message(p_body text) returns boolean
 language plpgsql immutable set search_path = public as $$
 declare
-  v text := lower(coalesce(p_body, ''));
-  c_polite constant text[] := '{please,pls,plz,kindly,ok,okay,bhai,sir,ji,madam,just,hi,hello,no,thanks,thank,you,mujhe,mujhko,hume,hamein,humein,कृपया,प्लीज,भाई,जी,सर,मुझे,हमें}';
+  v text := public.stop_text(p_body);
+  c_polite constant text[] := '{please,pls,plz,kindly,ok,okay,bhai,sir,ji,madam,yaar,just,hi,hello,no,thanks,thank,you,aap,mujhe,mujhko,hume,hamein,humein,कृपया,प्लीज,भाई,जी,सर,मुझे,हमें,आप}';
   c_stop constant text[] := '{stop,unsubscribe,optout,स्टॉप,स्टाप}';
-  c_not constant text[] := '{dont,mat,band,nomore,nahichahiye,मत,बंद,नहींचाहिए}';
-  c_message constant text[] := '{message,messages,messaging,msg,msgs,text,texts,texting,spam,spamming,contact,contacting,disturb,ad,ads,offer,offers,promotion,promotions,promotional,marketing,whatsapp,updates,मैसेज,मेसेज,संदेश}';
-  c_other constant text[] := '{me,my,i,am,im,na,not,interested,to,from,the,your,this,these,any,all,more,now,again,anymore,immediately,at,ever,sab,ab,abhi,aur,send,sending,bhejo,bhejna,bhejiye,bhejiyega,karo,karna,kar,do,kardo,krdo,kro,krna,kare,karein,kariye,kijiye,dijiye,अब,अभी,भेजो,भेजना,भेजिए,भेजिये,करो,करना,कर,दो,करें,कीजिए,कीजिये,दीजिए}';
-  w text[];
+  c_not constant text[] := '{dont,mat,bandkaro,nomore,nahichahiye,मत,बंद,नहींचाहिए}';
+  c_message constant text[] := '{message,messages,messaging,msg,msgs,text,texts,texting,spam,spamming,contact,contacting,disturb,whatsapp,मैसेज,मेसेज,संदेश}';
+  c_offer constant text[] := '{ad,ads,offer,offers,promotion,promotions,promotional,marketing,updates}';
+  c_other constant text[] := '{me,my,i,am,im,na,not,want,need,interested,in,on,to,from,the,your,this,these,any,all,and,over,more,now,again,anymore,immediately,at,ever,number,call,calling,ye,yeh,sab,ab,abhi,aur,send,sending,bhejo,bhejna,bhejiye,bhejiyega,bheje,bhejein,bhejen,karo,karna,kar,do,kardo,krdo,kro,krna,kare,karein,karen,kariye,kijiye,dijiye,अब,अभी,भेजो,भेजना,भेजिए,भेजिये,भेजें,करो,करना,कर,दो,करें,कीजिए,कीजिये,दीजिए}';
+  w text[] := string_to_array(v, ' ');
 begin
-  if length(v) > 200 then
+  if v = '' or length(p_body) > 200
+     -- "Don't stop", "stop mat karo", "message band mat karo": go on, please.
+     or v ~ '\m(dont|never|mat)( (want|need))?( to)? stop\M' or v ~ '\mstop (mat|na|nahi) (kar|kro|kij)' or v ~ '\m(bandkaro|band) mat\M|\mmat band|मत बंद|बंद मत'
+     -- "Don't text, WhatsApp me": they want to be written to, only differently.
+     or lower(p_body) ~ '(^|[.,;!\n]|\m(but|and|now)\M)\s*(please |pls )?(message|msg|text|whatsapp|call|contact) (me|karo|kar do|kro|again)\M'
+        and v !~ '\m(message|msg|text|whatsapp|call|contact) (karo|kar do|kro) (bandkaro|mat)\M'
+     or v ~ '(?<!dont |stop |mat )\m(call|whatsapp) me\M' then
     return false;
   end if;
-  v := regexp_replace(v, '[''’]', '', 'g');
-  v := btrim(regexp_replace(v, '[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D[:punct:]।[:space:]]+', ' ', 'g'));
-  v := regexp_replace(v, '\mdo not\M', 'dont', 'g');
-  v := regexp_replace(v, '\mopt (me )?out\M', 'optout', 'g');
-  v := regexp_replace(v, '\mno more\M', 'nomore', 'g');
-  v := regexp_replace(v, '\m(nahi|nahin|nhi) chahiye\M', 'nahichahiye', 'g');
-  v := replace(v, 'नहीं चाहिए', 'नहींचाहिए');
-  -- "Message na karo" is a no; "message karo na" asks for one.
-  v := regexp_replace(v, '\mna (?=bhej|kar|kro|kij)', 'mat ', 'g');
-  -- "Don't stop", "stop mat karo"
-  if v = '' or v ~ '\m(dont|never|mat|not) stop\M' or v ~ '\mstop (mat|na|nahi|not)\M' then
-    return false;
-  end if;
-  w := string_to_array(v, ' ');
-  if w <@ (c_polite || c_stop || c_not || c_message || c_other) and
-     ((w && c_stop and (w && c_message or not w && '{this,these,all}')) or (w && c_not and w && c_message)) then
+  if w <@ (c_polite || c_stop || c_not || c_message || c_offer || c_other) and (
+     (w && c_stop and (w && (c_message || c_offer) or not w && '{this,these,all}'))
+     -- "Don't message now" is about now.
+     or (w && c_not and w && c_message and (not w && '{now,abhi,अभी}' or w && '{any,more,again,anymore,ever,interested}'))) then
     return true;
   end if;
   -- Whole requests of their own, apart from please and thanks.
-  select coalesce(string_agg(x, ' ' order by n), '') into v from unnest(w) with ordinality u(x, n) where x <> all (c_polite) or x = 'mujhe';
-  return v ~ '^(stop all|leave me alone|(remove|delete) (me|my number)( from (the|your|this)? ?list)?|(bhejna )?band (karo|kardo|krdo|kro|kar do|kare|karein|kariye|kijiye|kar dijiye)|mat (bhejo|bhejna|bhejiye|bhejiyega)|(भेजना )?बंद (करो|करें|कर दो|कीजिए|कीजिये|कर दीजिए)|मत (भेजो|भेजना|भेजिए|भेजिये))$';
+  select coalesce(string_agg(x, ' ' order by n), '') into v from unnest(w) with ordinality u(x, n) where x <> all (c_polite);
+  return v ~ '^(stop all|leave me alone|(remove|delete) (me|my number)( from (the|your|this)? ?list)?|(bhejna )?bandkaro (karo|kardo|krdo|kro|kar do|kare|karein|kariye|kijiye|kar dijiye)|mat (bhejo|bhejna|bhejiye|bhejiyega)|(भेजना )?बंद (करो|करें|कर दो|कीजिए|कीजिये|कर दीजिए)|मत (भेजो|भेजना|भेजिए|भेजिये))$';
 end $$;
+
+/**
+ * Not a clear STOP, but it sounds like one: "no more offers", "stop it", "don't message now". The buyer still gets
+ * answers; what we send by ourselves ends, and so does an opt in to offers. A wrong guess costs no more than that.
+ */
+create or replace function public.is_stop_hint(p_body text) returns boolean
+language sql immutable set search_path = public as $$
+  select v !~ '\m(dont|never|mat)( (want|need))?( to)? stop\M' and v !~ '\m(bandkaro|band) mat\M|\mmat band|मत बंद|बंद मत' and (
+    v ~ '\munsubscribe\M|\moptout\M|\mleave me alone\M'
+    or v ~ '^((ok|okay|please|pls|bhai|sir) )*stop( (it|this|that|now|please|pls|sir|bhai))*$'
+    or v ~ '\m(stop|स्टॉप|स्टाप)\M.{0,40}\m(message|messages|messaging|msg|msgs|text|texts|texting|spam|spamming|contacting|calling|calls|ads|offers|promotions|मैसेज|मेसेज|संदेश)\M'
+    or v ~ '\m(dont|nomore)\M( (want|need|send|me|us|any|more|your|the|these|such)){0,5} (message|messages|msg|msgs|text|contact|call|calls|disturb|spam|ads|offers|promotions)\M'
+    or v ~ '\m(message|messages|msg|msgs|text|call|whatsapp|offer|offers)( \S+){0,2} (mat|bandkaro|nahichahiye)\M'
+    or v ~ '(मैसेज|मेसेज|संदेश|ऑफर|कॉल)( \S+){0,2} (मत|बंद|नहींचाहिए)')
+  from (select public.stop_text(p_body) as v) x
+$$;
 
 /** "Yes" after a STOP: we may answer again. It says nothing about offers, so it is not an opt in. */
 create or replace function public.resume_service(p_contact uuid, p_channel public.channel, p_evidence jsonb) returns public.consent_status
@@ -303,7 +333,12 @@ begin
   if position(v_stop in v) = 0 or position(v_followups in v) = 0 or position(v_yes in v) = 0 or position(v_lost in v) = 0 or position(v_first in v) = 0 then
     raise exception 'ingest_inbound_message is not the version this migration changes';
   end if;
-  v := replace(replace(v, v_stop, 'public.is_stop_message(p_body)'), v_followups, 'perform public.buyer_wrote(v_conv.id);');
+  v := replace(replace(v, v_stop, 'public.is_stop_message(p_body)'), v_followups, $x$perform public.buyer_wrote(v_conv.id);
+  if v_consent <> 'opted_out' and v_scope is distinct from 'marketing' and public.is_stop_hint(p_body) then
+    perform public.stop_marketing(v_contact.id, 'inbound_stop_hint', jsonb_build_object('provider_message_id', p_provider_message_id, 'text', left(p_body, 100)));
+    perform public.stop_ad_followups(v_conv.id, 'declined');
+    v_consent := public.consent_status_for(v_contact.id, p_channel);
+  end if;$x$);
   v := replace(v, v_lost, $x$if v_prospect.stage in ('new', 'contacted') or (v_prospect.stage = 'lost' and v_consent <> 'opted_out') then$x$);
   v := replace(v, v_yes, $x$elsif v_lower ~ '^\s*(yes|haan|हाँ)\s*[.!]*\s*$' and public.consent_status_for(v_contact.id, p_channel) = 'opted_out' then
     v_consent := public.resume_service(v_contact.id, p_channel, jsonb_build_object('provider_message_id', p_provider_message_id, 'text', left(p_body, 100)));
@@ -406,11 +441,11 @@ begin
       and (t.status in ('queued', 'running') or (t.status = 'failed' and t.attempts < 5)) and t.created_at > now() - interval '6 hours');
   for r in
     select f.*, c.prospect_id, c.ai_paused, c.contact_id, c.channel
-    from public.followups f join public.conversations c on c.id = f.conversation_id
+    from public.followups f join public.conversations c on c.id = f.conversation_id join public.prospects p on p.id = c.prospect_id
     where f.status = 'pending' and f.due_at <= now()
     order by f.due_at
     limit 200
-    for update of c, f skip locked
+    for no key update of p skip locked for update of c, f skip locked
   loop
     if r.step is not null then
       -- A plan step: everything is checked again, because days may have passed.
@@ -473,6 +508,11 @@ begin
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
   perform public.lock_chat((select conversation_id from public.followups where id = p_followup));
+  -- The cards went out and the text was refused: the step has been sent, in part.
+  if not p_sent and public.followup_went_out(p_followup) then
+    p_sent := true;
+    p_outcome := 'cut_short';
+  end if;
   update public.followups set status = case when p_sent then 'done' else 'cancelled' end::public.followup_status,
     outcome = coalesce(p_outcome, case when p_sent then 'sent' end)
   where id = p_followup and status in ('pending', 'processing')
@@ -506,7 +546,7 @@ begin
       and not exists (select 1 from public.messages m where m.conversation_id = c.id and m.direction = 'outbound' and m.created_at > now() - interval '2 days')
       and not exists (select 1 from public.ad_arrivals b where b.conversation_id = a.conversation_id and b.arrived_at > a.arrived_at)
       and not exists (select 1 from public.human_approvals h where h.prospect_id = p.id and h.status = 'pending')
-    limit 200 for update of a skip locked
+    limit 200 for no key update of p skip locked for update of a skip locked
   loop
     update public.ad_arrivals set followups_off = 'finished' where id = r.id;
     update public.prospects set is_stale = true where id = r.prospect_id;
@@ -732,6 +772,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Webhook only', null);
   end if;
+  perform 1 from public.conversations where contact_id = p_contact and channel = 'whatsapp' for update;
   -- set_consent never takes an opt in back, on purpose. This is the buyer taking it back.
   update public.consents set status = 'engaged', source = p_source, evidence = p_evidence, changed_at = now(), changed_by = null
   where contact_id = p_contact and channel = 'whatsapp' and status = 'opted_in';
@@ -856,6 +897,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
+  perform public.lock_chat((select conversation_id from public.ad_arrivals where id = p_arrival));
   select * into v_a from public.ad_arrivals where id = p_arrival for update;
   if v_a.id is null or v_a.form_arm is distinct from 'form' or v_a.form_sent_at is not null
      or not exists (select 1 from public.lead_forms where manufacturer_id = v_a.manufacturer_id and state = 'ready' and mode <> 'off') then
@@ -880,6 +922,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Webhook only', null);
   end if;
+  perform public.lock_chat((select conversation_id from public.messages where id = p_message));
   select a.* into v_a from public.ad_arrivals a join public.messages m on m.conversation_id = a.conversation_id
   where m.id = p_message and a.id::text = p_token and a.form_sent_at is not null for update of a;
   if v_a.id is null then
@@ -1254,7 +1297,7 @@ create trigger erase_form_answers after update of erased_at on public.contacts
 
 -- ---------------------------------------------------------------- grants and schedule
 revoke all on function public.note_ad_arrival(), public.followup_time(timestamptz, text, timestamptz), public.followup_block(uuid), public.plan_ad_followup(uuid),
-  public.lock_chat(uuid), public.stop_ad_followups(uuid, text), public.followup_went_out(uuid), public.resume_service(uuid, public.channel, jsonb), public.drop_followup_messages(uuid, text), public.buyer_wrote(uuid), public.is_stop_message(text), public.lead_reopened(), public.ad_chat_on_message(), public.ad_chat_on_change(), public.finish_followup(uuid, boolean, text), public.close_quiet_ad_chats(),
+  public.lock_chat(uuid), public.stop_ad_followups(uuid, text), public.followup_went_out(uuid), public.resume_service(uuid, public.channel, jsonb), public.drop_followup_messages(uuid, text), public.buyer_wrote(uuid), public.stop_text(text), public.is_stop_message(text), public.is_stop_hint(text), public.lead_reopened(), public.ad_chat_on_message(), public.ad_chat_on_change(), public.finish_followup(uuid, boolean, text), public.close_quiet_ad_chats(),
   public.stop_marketing(uuid, text, jsonb), public.marketing_preference(text, text, boolean, timestamptz), public.marketing_refused(), public.confirm_free_window(text),
   public.enqueue_lead_form(uuid, text, text, uuid), public.save_lead_form(uuid, text, jsonb),
   public.ingest_form_reply(text, jsonb, text, text, text, timestamptz, text), public.lead_form_results(uuid), public.lead_form_minimum(), public.set_lead_form(text),

@@ -6331,6 +6331,7 @@ export type Database = {
         Args: { p_last_inbound: string; p_not_before?: string; p_step: string }
         Returns: string
       }
+      followup_went_out: { Args: { p_followup: string }; Returns: boolean }
       gst_state_code: { Args: { p_state: string }; Returns: string }
       has_permission: { Args: { p_permission: string }; Returns: boolean }
       import_prospect_records: {
@@ -6449,6 +6450,7 @@ export type Database = {
       }
       is_enhanced_photo: { Args: { p_path: string }; Returns: boolean }
       is_manager: { Args: never; Returns: boolean }
+      is_stop_hint: { Args: { p_body: string }; Returns: boolean }
       is_stop_message: { Args: { p_body: string }; Returns: boolean }
       is_system_admin: { Args: never; Returns: boolean }
       is_trusted: { Args: never; Returns: boolean }
@@ -6493,6 +6495,7 @@ export type Database = {
           revenue_paise: number
         }[]
       }
+      lock_chat: { Args: { p_conversation: string }; Returns: undefined }
       log_prospect_event: {
         Args: {
           p_body: string
@@ -6807,6 +6810,14 @@ export type Database = {
         Args: { p_manufacturer: string }
         Returns: number
       }
+      resume_service: {
+        Args: {
+          p_channel: Database["public"]["Enums"]["channel"]
+          p_contact: string
+          p_evidence: Json
+        }
+        Returns: Database["public"]["Enums"]["consent_status"]
+      }
       resume_waiting_conversions: {
         Args: { p_manufacturer: string }
         Returns: number
@@ -6949,6 +6960,7 @@ export type Database = {
         Args: { p_contact: string; p_evidence: Json; p_source: string }
         Returns: boolean
       }
+      stop_text: { Args: { p_body: string }; Returns: string }
       submit_ad_campaign: {
         Args: {
           p_check: Json
