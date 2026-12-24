@@ -59,8 +59,8 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
       // 1. Spend per campaign and day -> wallet
       const asked = Math.min(Math.max(Number(job.days) || 2, 1), 28);
       const nightly = asked >= 28;
-      // After an outage every missed day is read, or the month's spend would look smaller than it is.
-      const missed = assets?.insights_synced_at ? Math.ceil((Date.now() - Date.parse(assets.insights_synced_at)) / 86400_000) + 1 : 0;
+      // After an outage, and the first time, every missed day is read, or the month's spend would look smaller than it is.
+      const missed = assets?.insights_synced_at ? Math.ceil((Date.now() - Date.parse(assets.insights_synced_at)) / 86400_000) + 1 : provider.name === "sandbox" ? 0 : 35;
       const days = lastDaysIst(Math.min(Math.max(asked, missed), 35));
       const byMeta = new Map(t.campaigns.map((c) => [c.meta_campaign_id, c]));
       const rows = await provider.insights(

@@ -29,7 +29,10 @@ alter table public.ad_campaigns
   -- The daily budget Meta has. A raise can wait here until the cut that pays for it is in.
   add column meta_daily_budget_paise bigint,
   -- The day the owner took it out of the autopilot plan: what it spent until then still counts for that month.
-  add column autopilot_left_on date;
+  add column autopilot_left_on date,
+  -- When the campaign was put on Meta. Before that it can't have spent anything.
+  add column meta_launched_at timestamptz;
+update public.ad_campaigns set meta_launched_at = coalesce(approved_at, created_at) where meta_campaign_id is not null;
 update public.ad_campaigns set meta_daily_budget_paise = daily_budget_paise where meta_campaign_id is not null and not meta_sync_pending;
 
 create or replace function public.ad_campaigns_review_time() returns trigger
@@ -42,6 +45,15 @@ begin
 end $$;
 create trigger ad_campaigns_review_time before update of meta_review_status on public.ad_campaigns
   for each row execute function public.ad_campaigns_review_time();
+
+create or replace function public.ad_campaigns_launched() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  new.meta_launched_at := coalesce(new.meta_launched_at, now());
+  return new;
+end $$;
+create trigger ad_campaigns_launched before insert or update of meta_campaign_id on public.ad_campaigns
+  for each row when (new.meta_campaign_id is not null) execute function public.ad_campaigns_launched();
 
 -- ---------------------------------------------------------------- tables
 
@@ -165,19 +177,28 @@ begin
     and (s.day <= c.autopilot_left_on or c.id in (select x.id from public.autopilot_campaigns(p_manufacturer) x));
   select coalesce(sum(x.daily) filter (where x.running), 0), coalesce(sum(d.most), 0) into v_daily, v_reserve
   from (
-    select c.id, c.starts_on, c.ends_on, c.daily_budget_paise daily, greatest(c.daily_budget_paise, c.meta_daily_budget_paise) worst,
-      c.status in ('approved', 'active') or (c.status in ('paused', 'paused_low_balance') and c.meta_sync_pending and c.meta_sync_error is not null) running,
-      greatest(c.updated_at, c.meta_synced_at) stopped_at
+    select c.id, c.ends_on, c.daily_budget_paise daily,
+      -- Nothing is spent before the campaign is on Meta: one that isn't there yet can only start today.
+      greatest(c.starts_on, case when c.meta_campaign_id is null then v_today else (c.meta_launched_at at time zone 'Asia/Kolkata')::date end) starts_on, greatest(c.daily_budget_paise, c.meta_daily_budget_paise) worst,
+      -- A pause Meta has refused, or that did not get there within half an hour, has not stopped anything.
+      c.status in ('approved', 'active') or (c.status in ('paused', 'paused_low_balance') and c.meta_sync_pending
+        and (c.meta_sync_error is not null or c.updated_at < now() - interval '30 minutes')) running,
+      greatest(c.updated_at, c.meta_synced_at) stopped_at, null::date left_on
     from public.autopilot_campaigns(p_manufacturer) c
     where c.status in ('approved', 'active')
-       or (c.meta_campaign_id is not null and c.status in ('paused', 'paused_low_balance', 'ended', 'rejected_by_meta'))) x
+       or (c.meta_campaign_id is not null and c.status in ('paused', 'paused_low_balance', 'ended', 'rejected_by_meta'))
+    union all
+    -- Taken out of the plan while figures were missing: the days before that still count.
+    select c.id, c.ends_on, 0, greatest(c.starts_on, (c.meta_launched_at at time zone 'Asia/Kolkata')::date), greatest(c.daily_budget_paise, c.meta_daily_budget_paise),
+      false, now(), c.autopilot_left_on
+    from public.ad_campaigns c where c.manufacturer_id = p_manufacturer and c.meta_campaign_id is not null and c.autopilot_left_on >= v_from) x
   cross join lateral (
-    select sum(greatest(0, ceil(x.worst * 1.75) - coalesce(s.spend_paise, 0))) most
-    from generate_series(greatest(v_from, x.starts_on)::timestamp, least(v_today, x.ends_on)::timestamp, interval '1 day') g
+    -- One that stopped soon after the last sync can't have spent a whole day since: a third of it for each hour.
+    select sum(greatest(0, ceil(x.worst * 1.75 * case when x.running or g::date <> (x.stopped_at at time zone 'Asia/Kolkata')::date or x.left_on is not null then 1
+      else case when v_synced is null then 1 else least(1, greatest(0, extract(epoch from x.stopped_at - v_synced) / 10800)) end end) - coalesce(s.spend_paise, 0))) most
+    from generate_series(greatest(v_from, x.starts_on)::timestamp, least(v_today, x.ends_on, x.left_on)::timestamp, interval '1 day') g
     left join public.ad_spend_daily s on s.ad_campaign_id = x.id and s.day = g::date
-    -- One that stopped since the last sync may have spent until it did.
-    where x.running or g::date < (x.stopped_at at time zone 'Asia/Kolkata')::date
-       or (g::date = (x.stopped_at at time zone 'Asia/Kolkata')::date and x.stopped_at > coalesce(v_synced, '-infinity') + interval '3 hours')) d;
+    where x.running or g::date <= (x.stopped_at at time zone 'Asia/Kolkata')::date) d;
   return jsonb_build_object('budget_paise', v_total, 'spent_paise', v_spent, 'daily_paise', v_daily,
     'reserve_paise', v_reserve, 'left_paise', v_total - v_spent - v_reserve);
 end $$;
@@ -196,7 +217,7 @@ begin
   select * into v_a from public.meta_assets where manufacturer_id = p_manufacturer;
   -- One that only just started has no figures yet, and none are due.
   if exists (select 1 from public.autopilot_campaigns(p_manufacturer) c where c.status = 'active' and c.meta_campaign_id is not null
-       and greatest(coalesce(c.meta_synced_at, c.created_at), c.starts_on::timestamp at time zone 'Asia/Kolkata') < now() - interval '12 hours')
+       and greatest(c.meta_launched_at, c.starts_on::timestamp at time zone 'Asia/Kolkata') < now() - interval '12 hours')
      and (v_a.insights_synced_at is null or v_a.insights_synced_at < now() - interval '12 hours') then
     return 'Spend figures from Meta are late';
   end if;
@@ -406,6 +427,15 @@ $$;
 -- ---------------------------------------------------------------- doing it
 
 /* Makes one recorded change. Every rule is checked here again, whoever asks. */
+/*
+ * Every function that touches a plan, its actions or its campaigns takes the
+ * plan first, then actions, then campaigns, so two of them can't block each other.
+ */
+create or replace function public.autopilot_lock(p_manufacturer uuid) returns void
+language sql security definer set search_path = public as $$
+  select 1 from public.ad_autopilot_plans where manufacturer_id = p_manufacturer for update
+$$;
+
 create or replace function public.autopilot_execute(p_action uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
@@ -607,6 +637,7 @@ declare
   v_m jsonb;
   v_n integer := 0;
 begin
+  perform public.autopilot_lock(p_manufacturer);
   -- Still held after it stopped itself or Distrik closed autopilot; not once the owner switched it off.
   if not exists (select 1 from public.ad_autopilot_plans where manufacturer_id = p_manufacturer and status <> 'off') then
     return 0;
@@ -662,6 +693,8 @@ end $$;
 create constraint trigger ad_campaigns_hold_month after update on public.ad_campaigns deferrable initially deferred for each row
   when (new.status in ('approved', 'active') and (old.status not in ('approved', 'active') or new.daily_budget_paise > old.daily_budget_paise))
   execute function public.ad_campaigns_hold_month();
+create constraint trigger ad_campaigns_hold_month_new after insert on public.ad_campaigns deferrable initially deferred for each row
+  when (new.status in ('approved', 'active')) execute function public.ad_campaigns_hold_month();
 
 /* As before, and a campaign in the plan can't be started past the month's budget. */
 create or replace function public.set_ad_campaign_paused(p_id uuid, p_paused boolean) returns text
@@ -670,6 +703,8 @@ declare
   v_c public.ad_campaigns%rowtype;
   v_status text;
 begin
+  perform public.autopilot_lock((select manufacturer_id from public.ad_campaigns where id = p_id
+    and (public.is_system_admin() or public.is_trusted() or manufacturer_id = public.auth_mid())));
   select * into v_c from public.ad_campaigns where id = p_id for update;
   if not found or not (public.is_system_admin() or public.is_trusted()
                        or (v_c.manufacturer_id = public.auth_mid() and public.has_permission('approve_ads'))) then
@@ -731,6 +766,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
+  perform public.autopilot_lock((select manufacturer_id from public.ad_autopilot_actions where id = p_action));
   select * into v_a from public.ad_autopilot_actions where id = p_action for update;
   if not found or v_a.status <> 'queued' then
     return false;
@@ -777,8 +813,7 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
-  -- The plan first, then its actions, then campaigns: every function locks in this order.
-  perform 1 from public.ad_autopilot_plans where manufacturer_id = (select manufacturer_id from public.ad_autopilot_actions where id = p_action) for update;
+  perform public.autopilot_lock((select manufacturer_id from public.ad_autopilot_actions where id = p_action));
   select * into v_a from public.ad_autopilot_actions where id = p_action for update;
   if not found or v_a.status <> 'reviewing' or p_review = 'in_review' then
     return;
@@ -816,7 +851,10 @@ begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
-  update public.ad_mappings m set sync_pending = false, sync_error = left(x ->> 'error', 300)
+  perform public.autopilot_lock(m.manufacturer_id) from (select distinct manufacturer_id from public.ad_mappings
+    where meta_ad_id in (select x ->> 'meta_ad_id' from jsonb_array_elements(coalesce(p_ads, '[]'::jsonb)) x)) m;
+  -- An image Meta did not pause still runs: it stays open and is asked again every hour.
+  update public.ad_mappings m set sync_pending = m.paused and x ->> 'error' is not null, sync_error = left(x ->> 'error', 300)
   from jsonb_array_elements(coalesce(p_ads, '[]'::jsonb)) x
   where m.meta_ad_id = x ->> 'meta_ad_id' and m.paused = (x ->> 'paused')::boolean;
   -- A new image Meta would not switch on never gets a review: the change has failed, the old image goes on.
@@ -974,9 +1012,10 @@ begin
   update public.ad_campaigns c set autopilot_left_on = case when c.id in (select x.id from public.autopilot_campaigns(v_mid) x) then null else public.today_ist() end
   where c.manufacturer_id = v_mid and (c.id = any (v_before) or c.id in (select x.id from public.autopilot_campaigns(v_mid) x))
     and (c.autopilot_left_on is null) is distinct from (c.id in (select x.id from public.autopilot_campaigns(v_mid) x));
-  -- An image no longer allowed does not go live, even when it is already on its way.
+  -- What is no longer allowed does not go live, even when it is already on its way.
   for v_ad in update public.ad_autopilot_actions set status = 'dismissed', decided_at = clock_timestamp(), decided_by = auth.uid()
-    where manufacturer_id = v_mid and status in ('queued', 'reviewing') and creative_id is not null and not creative_id = any (v_creatives)
+    where manufacturer_id = v_mid and status in ('queued', 'reviewing') and creative_id is not null and (not creative_id = any (v_creatives)
+      or not 'replace_creative' = any (v_actions) and decided_by is null or not ad_campaign_id in (select x.id from public.autopilot_campaigns(v_mid) x))
     returning new_meta_ad_id
   loop
     if v_ad is not null then
@@ -984,6 +1023,8 @@ begin
     end if;
   end loop;
   perform public.write_audit(v_mid, 'save_autopilot_plan', 'manufacturer', v_mid, p_plan);
+  -- A smaller budget, or one more city, holds from now on.
+  perform public.autopilot_hold(v_mid, null);
 end $$;
 
 create or replace function public.set_autopilot(p_on boolean) returns text
@@ -1018,6 +1059,9 @@ begin
     perform public.autopilot_cancel_open(v_mid);
   end if;
   perform public.write_audit(v_mid, case when p_on then 'autopilot_on' else 'autopilot_off' end, 'manufacturer', v_mid, '{}'::jsonb);
+  if p_on then
+    perform public.autopilot_hold(v_mid, null);
+  end if;
   return case when p_on then 'on' else 'off' end;
 end $$;
 
@@ -1307,17 +1351,27 @@ language plpgsql security definer set search_path = public as $$
 declare
   v uuid;
   v_problem text;
+  v_ad uuid;
   v_n integer := 0;
 begin
   if not public.is_trusted() then
     perform public.app_error('forbidden', 'Workers only', null);
   end if;
   for v in select manufacturer_id from public.ad_autopilot_plans where status <> 'off' loop
+   begin -- one company's trouble must not cost the others their check
     -- A pause or a cut Meta has not taken is money still being spent: asked again every hour. So is anything that got lost.
     perform public.queue_send('ad_ops', jsonb_build_object('ad_campaign_id', c.id)) from public.ad_campaigns c
-    where c.manufacturer_id = v and c.meta_campaign_id is not null and c.meta_sync_pending and not public.ad_budget_waits(c.id)
-      and case when c.meta_sync_error is null then c.updated_at < now() - interval '30 minutes'
-               else c.status in ('paused', 'paused_low_balance', 'ended') or c.daily_budget_paise < c.meta_daily_budget_paise end;
+    where c.manufacturer_id = v and c.meta_campaign_id is not null and c.meta_sync_pending
+      and case when c.status in ('paused', 'paused_low_balance', 'ended') then c.meta_sync_error is not null or c.updated_at < now() - interval '30 minutes'
+               when public.ad_budget_waits(c.id) then false
+               else c.meta_sync_error is null and c.updated_at < now() - interval '30 minutes' or c.daily_budget_paise < c.meta_daily_budget_paise end;
+    -- So is an image it did not pause.
+    for v_ad in update public.ad_campaigns c set meta_sync_pending = true, updated_at = clock_timestamp()
+      where c.manufacturer_id = v and not c.meta_sync_pending and c.status = 'active'
+        and exists (select 1 from public.ad_mappings m where m.ad_campaign_id = c.id and m.sync_pending and m.paused and m.sync_error is not null) returning c.id
+    loop
+      perform public.queue_send('ad_ops', jsonb_build_object('ad_campaign_id', v_ad));
+    end loop;
     -- The budget first: it holds even after autopilot stopped itself, until the owner switches it off.
     perform public.autopilot_hold_month(v);
     -- Late in the evening for tomorrow too, so nothing is spent after midnight before the first check.
@@ -1330,7 +1384,15 @@ begin
       v_n := v_n + 1;
     end if;
     update public.ad_autopilot_actions set status = 'expired'
-    where manufacturer_id = v and status = 'suggested' and kind in ('pause_creative', 'move_budget', 'replace_creative') and day < public.today_ist() - 1;
+    where manufacturer_id = v and status = 'suggested' and (kind in ('pause_creative', 'move_budget', 'replace_creative') and day < public.today_ist() - 1
+      or kind = 'resume_campaign' and (day < public.today_ist() - 14 or not exists (select 1 from public.ad_campaigns c where c.id = ad_campaign_id and c.status = 'paused')));
+    -- A new image for a campaign that has ended will never be reviewed.
+    update public.ad_autopilot_actions a set status = 'failed', error = 'The campaign ended first', decided_at = clock_timestamp()
+    where a.manufacturer_id = v and a.status in ('queued', 'reviewing')
+      and exists (select 1 from public.ad_campaigns c where c.id = a.ad_campaign_id and c.status in ('ended', 'rejected_by_meta'));
+   exception when deadlock_detected or lock_not_available then
+    raise warning 'autopilot check skipped for one company, next try in an hour';
+   end;
   end loop;
   return v_n;
 end $$;
@@ -1365,7 +1427,7 @@ begin
 end $$;
 
 revoke all on function
-  public.ad_campaigns_review_time(), public.ad_campaign_product(public.ad_campaigns), public.autopilot_campaigns(uuid),
+  public.ad_campaigns_review_time(), public.ad_campaigns_launched(), public.autopilot_lock(uuid), public.ad_campaign_product(public.ad_campaigns), public.autopilot_campaigns(uuid),
   public.autopilot_month(uuid, date), public.autopilot_problem(uuid), public.autopilot_stop(uuid, text), public.ad_budget_changed_on(uuid),
   public.autopilot_cancel_open(uuid), public.ad_mapping_running(public.ad_mappings), public.autopilot_hold(uuid, date), public.ad_campaigns_hold_month(),
   public.ad_ads_reviewed(uuid, jsonb), public.ad_budget_waits(uuid), public.ad_op_done(uuid, text, timestamptz, bigint),

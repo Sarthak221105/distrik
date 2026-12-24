@@ -44,7 +44,7 @@ declare v uuid;
 begin
   v := sysadmin_propose_ad_campaign(pg_temp.id('mid'), pg_temp.id('tpl'), array[pg_temp.id(p_product)], p_city, p_daily);
   update ad_campaigns set status = 'active', name = p_key, meta_campaign_id = 'm-' || p_key, meta_adset_id = 's-' || p_key, meta_review_status = 'approved', meta_sync_pending = false,
-    starts_on = today_ist() - 30, created_at = now() - interval '30 days' where id = v;
+    starts_on = today_ist() - 30, created_at = now() - interval '30 days', meta_launched_at = now() - interval '30 days' where id = v;
   insert into ad_mappings (meta_ad_id, meta_adset_id, ad_campaign_id, manufacturer_id, label)
   select p_key || x, 's-' || p_key, v, pg_temp.id('mid'), 'Creative ' || x from unnest(array['A', 'B']) x;
   insert into k values (p_key, v);
@@ -361,6 +361,66 @@ update ad_campaigns set status = 'active', updated_at = clock_timestamp() where 
 set constraints all immediate;
 select is(pg_temp.status('one'), 'paused', 'started some other way, it is held at once');
 set constraints all deferred;
+
+-- A smaller budget holds from the moment it is saved
+update ad_spend_daily set spend_paise = 0 where day = today_ist() and manufacturer_id = pg_temp.id('mid');
+update ad_campaigns set status = 'active', meta_sync_pending = false where name in ('one', 'two');
+select pg_temp.as_owner();
+select save_autopilot_plan((select j || '{"monthly_budget_paise": 300000}' from plan)) is null as ok;
+select pg_temp.as_service();
+select is((select count(*) from autopilot_campaigns(pg_temp.id('mid')) where status = 'active') < 2, true, 'saving less pauses at once');
+
+-- A first campaign waiting for the start: nothing can have been spent
+savepoint first;
+update meta_assets set insights_synced_at = null where manufacturer_id = pg_temp.id('mid');
+delete from ad_spend_daily where manufacturer_id = pg_temp.id('mid');
+update ad_campaigns set status = 'ended', meta_sync_pending = false, updated_at = now() - interval '40 days', meta_synced_at = now() - interval '40 days', ends_on = today_ist() - 40, starts_on = today_ist() - 60 where name in ('two', 'out');
+update ad_autopilot_plans set monthly_budget_paise = 2000000;
+update ad_campaigns set status = 'approved', meta_campaign_id = null, meta_launched_at = null, daily_budget_paise = 100000, starts_on = today_ist() - 14, updated_at = clock_timestamp() where name = 'one';
+set constraints all immediate;
+select is(pg_temp.status('one'), 'approved', 'a first campaign that starts late is not paused with nothing spent');
+select check_autopilots() >= 0 as ok;
+select is(pg_temp.status('one'), 'approved', 'nor by the hourly check');
+update ad_campaigns set meta_campaign_id = 'm-first' where name = 'one';
+select isnt((select meta_launched_at from ad_campaigns where name = 'one'), null, 'the start is dated');
+rollback to first;
+
+-- Late figures are late, whatever was pushed to Meta since
+savepoint late;
+update ad_wallets set balance_paise = 100000000, arrears_paise = 0 where manufacturer_id = pg_temp.id('mid');
+update ad_campaigns set status = 'active', meta_synced_at = now() - interval '1 hour' where name = 'one';
+update meta_assets set insights_synced_at = now() - interval '10 days' where manufacturer_id = pg_temp.id('mid');
+select is(autopilot_problem(pg_temp.id('mid')), 'Spend figures from Meta are late', 'a recent change does not hide late figures');
+rollback to late;
+
+-- What Meta refused to stop is asked again
+savepoint again;
+delete from pgmq.q_ad_ops;
+update ad_campaigns set status = 'active', meta_sync_pending = false, meta_sync_error = null where name = 'one';
+select ad_set_ad_paused('oneB', true) is null as ok;
+select ad_op_ads_synced('[{"meta_ad_id": "oneB", "paused": true, "error": "Try later"}]') is null as ok;
+select is((select sync_pending from ad_mappings where meta_ad_id = 'oneB'), true, 'an image Meta did not pause stays open');
+update ad_campaigns set meta_sync_pending = false where name = 'one';
+delete from pgmq.q_ad_ops;
+select check_autopilots() >= 0 as ok;
+select isnt((select count(*) from pgmq.q_ad_ops where message ->> 'ad_campaign_id' = pg_temp.id('one')::text), 0::bigint, 'and is asked again');
+insert into ad_autopilot_actions (manufacturer_id, day, kind, status, ad_campaign_id, other_campaign_id, summary, decided_at) values (pg_temp.id('mid'), today_ist(), 'move_budget', 'done', pg_temp.id('one'), pg_temp.id('two'), 'Moved it', now());
+update ad_campaigns set meta_daily_budget_paise = daily_budget_paise + 100, meta_sync_pending = true, meta_sync_error = 'No' where name = 'one';
+update ad_campaigns set status = 'paused', meta_sync_pending = true, meta_sync_error = 'No' where name = 'two';
+delete from pgmq.q_ad_ops;
+select check_autopilots() >= 0 as ok;
+select isnt((select count(*) from pgmq.q_ad_ops where message ->> 'ad_campaign_id' = pg_temp.id('two')::text), 0::bigint, 'a pause never waits for a budget move');
+rollback to again;
+
+-- Suggestions and swaps don't outlive their campaign
+savepoint done;
+update ad_campaigns set status = 'active', meta_sync_pending = false where name = 'one';
+update ad_campaigns set status = 'ended', meta_sync_pending = false where name = 'two';
+insert into ad_autopilot_actions (manufacturer_id, day, kind, status, ad_campaign_id, summary) values (pg_temp.id('mid'), today_ist() - 1, 'resume_campaign', 'suggested', pg_temp.id('one'), 'Start one'),
+  (pg_temp.id('mid'), today_ist(), 'replace_creative', 'reviewing', pg_temp.id('two'), 'Swap two');
+select check_autopilots() >= 0 as ok;
+select is((select string_agg(summary || ':' || status, ',' order by summary) from ad_autopilot_actions where summary in ('Start one', 'Swap two')), 'Start one:expired,Swap two:failed', 'nor does "start again" once it runs');
+rollback to done;
 
 -- The week: by the day it was done, and what stopped comes first
 insert into ad_autopilot_actions (manufacturer_id, day, kind, status, ad_campaign_id, summary, decided_at, undone_at)
