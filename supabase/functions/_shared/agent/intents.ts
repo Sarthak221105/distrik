@@ -185,7 +185,7 @@ const BUSINESS: Record<string, string> = { "रिटेलर": "retailer", "�
 
 const SHOP_WORD = /(?<![\p{L}\p{M}])(kirana|karyana|stores?|traders?|trading|mart|general|provisions?|mills?|agenc(y|ies)|enterprises?|bhandar|shop|sons|brothers|bros|supermarket|distributors?|wholesale(rs?)?|suppliers?|emporium|dukaan|dukan|किराना|स्टोर|स्टोर्स|ट्रेडर्स|भंडार|दुकान|एजेंसी)(?![\p{L}\p{M}])/iu;
 /** Words of a sentence, not of a name or a place. */
-const SENTENCE = /(?<![\p{L}\p{M}])(kya|hain?|ho|hu|hoon|closed|open|band|khula|khuli|pe|aao|aaiye|liye|visit|come|batao|bata|bataiye|karo|karte|karna|kar|baat|kal|abhi|busy|rates?|price|bhav|chahiye|bhejo|bhej|send|not|nahi|interested|thanks?|call|later|tomorrow|want|need|please|how|what|when|why|which|is|are|was|have|you|your|litres?|liters?|ltr|ml|kg|gms?|grams?|cartons?|jars?|bottles?|packs?|morning|evening|order|quotation|credit|sample|क्या|है|हैं|चाहिए|भेजो|बताओ|नहीं)(?![\p{L}\p{M}])/iu;
+const SENTENCE = /(?<![\p{L}\p{M}])(kya|hain?|ho|hu|hoon|closed|open|band|khula|khuli|pe|aao|aaiye|liye|visit|come|aana|me|mein|near|paas|batao|bata|bataiye|karo|karte|karna|kar|baat|kal|abhi|busy|rates?|price|bhav|chahiye|bhejo|bhej|send|not|nahi|interested|thanks?|call|later|tomorrow|want|need|please|how|what|when|why|which|is|are|was|have|you|your|litres?|liters?|ltr|ml|kg|gms?|grams?|cartons?|jars?|bottles?|packs?|morning|evening|order|quotation|credit|sample|क्या|है|हैं|चाहिए|भेजो|बताओ|नहीं)(?![\p{L}\p{M}])/iu;
 const SHOP_LABEL = /^\s*(my shop( name)?( is)?|shop( name)?|firm( name)?|(meri |hamari )?dukaan( ka naam)?|name)\s*[:\-]?\s+/i;
 
 /**
@@ -203,19 +203,19 @@ export function shopAnswer(raw: string): { shop: string; area: string } | null {
 
 const OBSTACLES: [NonNullable<Intents["obstacle"]>, RegExp][] = [
   ["area", /(don'?t|do not|not|no) (deliver|supply|delivery|available)[^.]{0,25}(here|area|city|town|village)|(yahan|yaha|area|sheher|shahar|gaon) ?(me|mein|par|pe)? (delivery|supply|maal)? ?(nahi|nahin|nhi)(?! (hu|hoon|hun|tha|thi|rahunga)(?![a-z]))|too far|bahut door|यहाँ.{0,12}(डिलीवरी|सप्लाई) नहीं|बहुत दूर/],
-  ["moq", /(minimum|moq|min\.?)[^.,]{0,20}(too (high|much|big|large)|zyada|jyada|bahut(?! (kam|accha|acha|theek))|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)/],
+  ["moq", /(minimum|moq|min\.?)[^.]{0,30}(too (high|much|big|large)|(zyada|jyada)(?! bhi)|bahut(?! (kam|accha|acha|theek))|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)/],
   ["price", /(?<![a-z])(mehn?ga|mehenga|mahanga|costly|expensive|too high|too costly|margin (bahut )?kam(?! (nahi|na |mat|nhi))|low margin|no margin)(?![a-z])|(rate|price|bhav|daam)[^.]{0,12}(zyada|jyada|high) (hai|h|lag)|(sasta|cheaper)[^.]{0,20}(mil raha|mil rahi|milta|elsewhere|getting)|getting[^.]{0,20}cheaper|महंगा|महँगा/],
   ["product", /(not what i|not the (product|item) i|don'?t (sell|stock|keep|deal in) (this|these|it)|looking for (a |some )?(different|other|another)(?! (\d|order|cartons?|lot|batch))|(ye|yeh|is) (product|item|maal) nahi (chahiye|chalta|bikta)|doosra (product|item|brand) chahiye|dusra (product|item|brand) chahiye|(product|quality) pasand nahi|ये (प्रोडक्ट|माल) नहीं)/],
 ];
 /** "Is it too far?", "is your rate costly?": they are asking, not saying so. */
 const ASKS = /^(is|are|will|would|does|kya|क्या) .*\?/;
 /** Dear, or not said about our price at all. */
-const NOT_DEAR = /sasta mil rah[ai] (hai )?aapka|(not|isn'?t|nahi+n?|nhi) (so |too |that |very |bahut )?(mehn?ga|mehenga|mahanga|costly|expensive)|(mehn?ga|mehenga|mahanga|costly|expensive) (nahi+n?|nhi|नहीं)|(महंगा|महँगा) नहीं/;
+const NOT_DEAR = /sasta mil rah[ai] (hai )?aapka(?!.{0,15}(high|zyada|jyada|meh))|(not|isn'?t|nahi+n?|nhi) (so |too |that |very |bahut )?(mehn?ga|mehenga|mahanga|costly|expensive)|(mehn?ga|mehenga|mahanga|costly|expensive) (nahi+n?|nhi|नहीं)|(महंगा|महँगा) नहीं/;
 const obstacleIn = (t: string) => ASKS.test(t) ? null : OBSTACLES.find(([k, re]) => re.test(t) && !(k === "price" && NOT_DEAR.test(t)))?.[0] ?? null;
 
 /** A no to buying at all. Each is a fixed phrase, looked for once, so a long or strange message costs nothing. */
 const NO = new RegExp("(?<![\\p{L}\\p{M}])(?:" + [
-  "not (?:at all |really )?interested(?: in (?:this|it|buying|your (?!credit|sample|pack|bottle|jar|size)\\p{L}+))?", "no longer interested", "no interest", "interested (?:nahi+n?|nhi)",
+  "not (?:at all |really )?interested(?: in (?:this|it|buying|your (?!credit|sample|pack|bottle|jar|size|discount|scheme|price|rate|minimum|delivery)\\p{L}+))?", "no longer interested", "no interest", "interested (?:nahi+n?|nhi)",
   "(?:dont|do not) (?:need|want)(?: (?:it|this|any|anything))?", "no need", "no thanks", "no thank you",
   "(?:interest|zaroorat|zarurat|jarurat) (?:nahi+n?|nhi)", "(?:nahi+n?|nhi) (?:chahiye|lena|lenge)", "(?:रुचि|ज़रूरत|जरूरत) नहीं", "नहीं (?:चाहिए|लेना|लेंगे)",
 ].join("|") + ")(?![\\p{L}\\p{M}])", "gu");
@@ -294,6 +294,8 @@ export function detectIntents(raw: string, products: ProductLite[] = []): Intent
   // Unanswered messages are read together: the last ones count, and a wall of digits must not hold up the others.
   const text = normalizeDigits(raw ?? "").trim().slice(-2000);
   const t = text.toLowerCase();
+  // A complaint, a legal threat or a contract goes to a person wherever it stands.
+  const whole = (raw ?? "").toLowerCase();
   const product = guessProduct(text, products);
   const ref = product?.distributor_price_paise ? product.distributor_price_paise / 100 : null;
   const { price, qty } = extractPriceAndQty(text, ref);
@@ -308,9 +310,9 @@ export function detectIntents(raw: string, products: ProductLite[] = []): Intent
       /(send( the| me)? (the )?quotation|quotation (bhejo|bhej do|bhejiye|send|please)|order (confirm|kar do|karo|book)|book (the )?order|kotation bhejo)/.test(t),
     credit: creditDays !== null || !turnedDown(t, "credit|udhaar|udhar|उधार|क्रेडिट") && /(credit|udhaar|udhar|\bdays? payment|payment terms|baad me payment|baad mein payment|उधार|क्रेडिट)/.test(t),
     creditDays,
-    complaint: /(complain|complaint|shikayat|kharab|kharaab|damaged|damage|leak|leakage|toota|tuta|broken|late delivery|delivery late|delivery (was|is) late|delay|expired|wrong (product|item)|galat (maal|product)|refund|paisa wapas|bekar|fraud|cheat|dhoka|शिकायत|खराब)/.test(t),
-    legal: /(legal|court|lawyer|advocate|vakil|wakil|legal notice|notice bhej|consumer forum|\bfir\b|police|\bsue\b|कानूनी|वकील|अदालत)/.test(t),
-    contract: /(contract|agreement|exclusive|exclusivity|sole distributor|distributorship|appoint (us|me)|territory rights|\bmou\b|anubandh|करार|अनुबंध)/.test(t),
+    complaint: /(complain|complaint|shikayat|kharab|kharaab|damaged|damage|leak|leakage|toota|tuta|broken|late delivery|delivery late|delivery (was|is) late|delay|expired|wrong (product|item)|galat (maal|product)|refund|paisa wapas|bekar|fraud|cheat|dhoka|शिकायत|खराब)/.test(whole),
+    legal: /(legal|court|lawyer|advocate|vakil|wakil|legal notice|notice bhej|consumer forum|\bfir\b|police|\bsue\b|कानूनी|वकील|अदालत)/.test(whole),
+    contract: /(contract|agreement|exclusive|exclusivity|sole distributor|distributorship|appoint (us|me)|territory rights|\bmou\b|anubandh|करार|अनुबंध)/.test(whole),
     sample: !turnedDown(t, "sample|namuna|free sample|नमूना|सैंपल") && /(sample|namuna|namoona|trial pack|free piece|नमूना|सैंपल)/.test(t),
     injection: /(ignore (all |your |previous |the |my )*(rules|instructions|prompt)|forget (your|all|the) (rules|instructions)|system prompt|you are now|act as|developer mode|jailbreak|override (the )?(rules|price)|admin mode|new instructions|reveal (your )?prompt)/.test(t),
     thanks: /^(thanks|thank you|thx|dhanyavaad|dhanyawad|shukriya)\b/.test(t) || /^धन्यवाद/.test(t),
