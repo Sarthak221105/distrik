@@ -104,7 +104,7 @@ function today() {
 }
 
 // ---------------------------------------------------------------------------
-export function AdStudio({ fromId }: { fromId?: string }) {
+export function AdStudio({ fromId, change }: { fromId?: string; change?: { city?: string; product_id?: string; template_id?: string } }) {
   const viewer = useViewer();
   const allowed = can(viewer, "approve_ads");
   const router = useRouter();
@@ -138,8 +138,9 @@ export function AdStudio({ fromId }: { fromId?: string }) {
     const r = source.data;
     setGoal(r.goal ?? "new_retailers");
     setWhere((w) => ({ ...w, radius_km: String(r.radius_km), budget: String(Math.round(r.daily_budget_paise / 100)) }));
-    setRequest({ action: "suggest", template_id: r.template_id, product_id: r.product_id, language: r.language, city: r.city, all: true });
+    setRequest({ action: "suggest", template_id: change?.template_id ?? r.template_id, product_id: change?.product_id ?? r.product_id, language: r.language, city: change?.city ?? r.city, all: true });
     setStep(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the ad it starts from arrives
   }, [fromId, source.data]);
 
   const suggest = useQuery({

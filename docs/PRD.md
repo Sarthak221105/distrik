@@ -297,7 +297,7 @@ Browsers read and write through PostgREST and RPC with row level security. Only 
 
 Also exposed with RLS: tables and views for campaigns, prospects, conversations, messages, negotiations, quotations, orders, analytics and notifications; Realtime channels for human_approvals, messages, notifications and prospects; and private Storage buckets for catalogues, quotations and POs, read through signed URLs.
 ### Queues and workers
-pgmq queues: ingest, classify, research, score, outbound_messages, ai_turns, quotation_jobs, po_parse, notifications, embeddings, ad_ops, ad_sync, meta_conversions, indiamart_pull. Each worker claims a small batch with a visibility timeout, does one bounded unit of work, and deletes or retries the message. Messages past the retry limit are archived and appear in a dead letter view in the ops console. Conversational queues are polled every few seconds; batch queues every minute.
+pgmq queues: ingest, classify, research, score, outbound_messages, ai_turns, quotation_jobs, po_parse, notifications, embeddings, ad_ops, ad_sync, meta_conversions, indiamart_pull, creatives, catalogue_jobs, ad_autopilot. Each worker claims a small batch with a visibility timeout, does one bounded unit of work, and deletes or retries the message. Messages past the retry limit are archived and appear in a dead letter view in the ops console. Conversational queues are polled every few seconds; batch queues every minute.
 ### Conventions
 - Mutations that can be retried take an idempotency key.
 - Errors use one shape: code, message, field.
@@ -509,6 +509,17 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - If the WhatsApp catalogue is not connected, or the buyer asks for a file, the agent sends the PDF. A manufacturer can keep their own uploaded PDF instead.
 - Not yet tested with a real Meta account.
 
+### Autopilot
+- Small daily changes to running ads, inside a plan the owner approves: a monthly budget, cities, products, images that may be used, and which changes it may make without asking. It ships switched off twice: Distrik opens it for the platform, then each owner switches it on. One tap stops it.
+- **What it can do:** pause an image that clearly loses to the others in its campaign; move up to a fifth of a daily budget from a weak campaign to a stronger one; replace a worn-out image (seen more often, answered less) with one the owner ticked. Anything not ticked becomes a suggestion with a button. A new city, product or template is only ever suggested, at most one a week, and goes through the ad studio and Distrik's review.
+- **Fair decisions:** it looks at the last 14 full days. An image needs ₹1,000 of spend, 15 chats and 3 days; a campaign ₹2,000, 20 chats and 5 days. It judges on orders when there are at least 10 to compare, else on qualified buyers, else on chats. A loser must cost at least 1.5 times as much, by a gap that chance alone would give about 3 times in 1,000. These numbers are our choice, not Meta's. A budget changes at most once in three days, never twice in a day.
+- **The approved total is never passed.** Budget only moves between campaigns. Meta may spend 1.75 times a daily budget in one day, so campaigns are paused, dearest first, before that worst case could pass the month's budget. The next month it asks before starting them again.
+- **Pre-approved images:** ticking an image in the plan lets it go to Meta without another check by Distrik; the admin is told each time. Its product, language, offer and price must fit the campaign. The old image runs until Meta approves the new one.
+- Every change keeps the reason, the numbers and the state before it, appears on the Ads page as one sentence, and can be undone. What the owner takes back is left alone afterwards.
+- **It stops itself and tells the owner and the admin** when spend figures are 12 hours late, order and lead events stop reaching Meta, Meta rejects an ad, or the wallet can't cover a full day. The month's budget is still held.
+- Every Monday the owner gets a summary in the app and by email: spend, new customers, cost per first order, what changed and one next step.
+- Not yet tested with a real Meta account.
+
 ### IndiaMART Lead Manager
 - The owner connects with a CRM key (pull: Distrik checks about every 6 minutes, within IndiaMART's one call per 5 minutes; regular use also keeps the key from expiring) or a webhook URL (push: enquiries arrive in seconds). The key is kept in Vault; only a hash of the webhook secret is stored.
 - Each enquiry becomes a prospect with consent none: IndiaMART has no reply API and the buyer has not written on WhatsApp. The assigned rep gets a call task due in 10 minutes, with the enquiry and a click to chat link; overdue calls go to the owner and sales heads. When the buyer writes on WhatsApp, the task closes and the normal flow takes over.
@@ -543,6 +554,7 @@ Discovery finds buyers; these channels bring buyers who write first, which is wh
 - No ad reaches Meta without the template's consent line in its WhatsApp message, with a price below the price rules, with an unfilled placeholder, or beyond what the wallet can fund; a manufacturer's own ad is reviewed by Distrik first.
 
 - No trade price appears in the WhatsApp catalogue, the PDF or the web page. Nothing is public before the manufacturer approves.
+- Over 30 made-up days in which Meta overspends every budget, autopilot never passes the approved month, and it changes nothing on thin data.
 - A cart is quoted at the trade price, never at a price WhatsApp sent, and never twice.
 
 ### Going live

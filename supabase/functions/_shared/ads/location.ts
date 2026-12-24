@@ -20,6 +20,13 @@ export function locate(c: { city: string; latitude: number | string | null; long
   return { latitude: city.lat, longitude: city.lng };
 }
 
+/** Distance over the ground, near enough for "the next city". */
+export function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const rad = Math.PI / 180;
+  const h = Math.sin((bLat - aLat) * rad / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin((bLng - aLng) * rad / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+
 /** The last n days in Asia/Kolkata, oldest first, today included. */
 export function lastDaysIst(n: number, now = new Date()): string[] {
   const today = new Date(now.getTime() + 330 * 60_000);

@@ -290,6 +290,7 @@ export type CreativeResult = {
   leads: number;
   qualified: number;
   orders: number;
+  paused?: boolean;
 };
 
 /** How each image of a campaign did, judged on qualified leads and orders rather than clicks. */
@@ -314,6 +315,7 @@ export function CreativeResults({ rows }: { rows: CreativeResult[] }) {
               <span className="flex items-center gap-2 whitespace-nowrap">
                 <CreativeThumb path={r.image_path} />
                 {r.label ?? "Ad"}
+                {r.paused && <Badge tone="neutral">Paused</Badge>}
               </span>
             </TD>
             <TD className="tabular py-2 text-right">{formatINR(r.spend_paise, { whole: true })}</TD>

@@ -101,6 +101,13 @@ Works without any secret. Ads are made as plain layouts from the product's own p
 - Set `APP_URL` to the live site: each product's link in the catalogue uses it.
 - **When deploying `catalogue-worker`:** it uses the same `static_files` as `creative-worker`.
 
+## 9. Autopilot
+1. Leave it off until a few campaigns have run for two weeks on real money and their figures match Meta's.
+2. Deploy `ads-autopilot` together with `meta-ads-manage` and `meta-insights-sync`: they work as one.
+3. **Ads → Autopilot → Open to companies** in the system console. Nothing changes until an owner saves a plan and switches it on.
+4. For the first company, leave every "may do without asking" box unticked for two weeks. It then only suggests, and you can compare its suggestions with your own judgement.
+5. It runs once a day after the nightly spend sync (2:30 am in India). The Ads page shows what it did; the console shows changes, undone changes and why it stopped.
+
 ## Not confirmed in Meta's documentation (checked 24 December 2026, Graph v27.0)
 The go-live test settles the first three; the first real ad settles the rest:
 - Whether a system user token may list its own permissions. If not, the page says so and the go-live test proves them instead.
@@ -116,4 +123,5 @@ The go-live test settles the first three; the first real ad settles the rest:
 - The "View catalogue" button next to a filled-in message in an ad. The fields are documented; an example with both is not. A refusal launches the ad without the button.
 - Whether India needs more product fields, such as origin or importer. If a product is refused, Meta's reason is shown next to it.
 - When exactly WhatsApp demands the Indian seller details. We always send them first.
+- What a budget change does to Meta's learning phase, and any daily limit on budget changes for a campaign. The documented limits are four changes an hour and one edit every 30 seconds. We change a budget at most once in three days, by a fifth at most.
 - The exact ad set for ads that look for buyers. Meta's Click to WhatsApp guide allows the sales objective, another page leaves WhatsApp off it, and none shows the full request. Ask Meta settles it per account.

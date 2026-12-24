@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/domain/confirm-dialog";
 import { type AdCreative, CreativeStrip } from "@/components/domain/creatives";
 import { AdPreview, AdStatusBadge, BuyersBadge, ChangeStatusBadge, costPer, type CreativeResult, CreativeResults, MetaReviewBadge, parseRupees } from "@/components/domain/ads";
 import { AdSpendChart, type AdSpendPoint } from "@/components/manufacturer/charts";
+import { Autopilot } from "@/components/manufacturer/autopilot";
 import { useTrackScreen } from "@/components/manufacturer/hooks";
 import { useViewer } from "@/components/providers";
 import { Badge } from "@/components/ui/badge";
@@ -296,6 +297,8 @@ export function AdsClient({ focus }: { focus?: string }) {
           </CardContent>
         </Card>
       )}
+
+      <Autopilot />
 
       {live.length > 0 && (
         <section className="grid gap-3" aria-labelledby="ads-live">

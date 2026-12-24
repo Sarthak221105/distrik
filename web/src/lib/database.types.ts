@@ -9,6 +9,216 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      ad_autopilot_actions: {
+        Row: {
+          ad_campaign_id: string | null
+          after: Json
+          ask: string | null
+          before: Json
+          created_at: string
+          creative_id: string | null
+          day: string
+          decided_at: string | null
+          decided_by: string | null
+          error: string | null
+          id: string
+          kind: string
+          manufacturer_id: string
+          meta_ad_id: string | null
+          new_meta_ad_id: string | null
+          numbers: Json
+          other_campaign_id: string | null
+          status: string
+          summary: string
+          undone_at: string | null
+          undone_by: string | null
+        }
+        Insert: {
+          ad_campaign_id?: string | null
+          after?: Json
+          ask?: string | null
+          before?: Json
+          created_at?: string
+          creative_id?: string | null
+          day: string
+          decided_at?: string | null
+          decided_by?: string | null
+          error?: string | null
+          id?: string
+          kind: string
+          manufacturer_id: string
+          meta_ad_id?: string | null
+          new_meta_ad_id?: string | null
+          numbers?: Json
+          other_campaign_id?: string | null
+          status: string
+          summary: string
+          undone_at?: string | null
+          undone_by?: string | null
+        }
+        Update: {
+          ad_campaign_id?: string | null
+          after?: Json
+          ask?: string | null
+          before?: Json
+          created_at?: string
+          creative_id?: string | null
+          day?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          error?: string | null
+          id?: string
+          kind?: string
+          manufacturer_id?: string
+          meta_ad_id?: string | null
+          new_meta_ad_id?: string | null
+          numbers?: Json
+          other_campaign_id?: string | null
+          status?: string
+          summary?: string
+          undone_at?: string | null
+          undone_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_autopilot_actions_ad_campaign_id_fkey"
+            columns: ["ad_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_autopilot_actions_creative_id_fkey"
+            columns: ["creative_id"]
+            isOneToOne: false
+            referencedRelation: "ad_creatives"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_autopilot_actions_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_autopilot_actions_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+          {
+            foreignKeyName: "ad_autopilot_actions_other_campaign_id_fkey"
+            columns: ["other_campaign_id"]
+            isOneToOne: false
+            referencedRelation: "ad_campaigns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ad_autopilot_plans: {
+        Row: {
+          allowed_actions: string[]
+          approved_at: string | null
+          approved_by: string | null
+          cities: string[]
+          created_at: string
+          creative_ids: string[]
+          manufacturer_id: string
+          monthly_budget_paise: number
+          product_ids: string[]
+          status: string
+          stop_reason: string | null
+          switched_off_at: string | null
+          switched_on_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          allowed_actions?: string[]
+          approved_at?: string | null
+          approved_by?: string | null
+          cities: string[]
+          created_at?: string
+          creative_ids?: string[]
+          manufacturer_id: string
+          monthly_budget_paise: number
+          product_ids: string[]
+          status?: string
+          stop_reason?: string | null
+          switched_off_at?: string | null
+          switched_on_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          allowed_actions?: string[]
+          approved_at?: string | null
+          approved_by?: string | null
+          cities?: string[]
+          created_at?: string
+          creative_ids?: string[]
+          manufacturer_id?: string
+          monthly_budget_paise?: number
+          product_ids?: string[]
+          status?: string
+          stop_reason?: string | null
+          switched_off_at?: string | null
+          switched_on_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_autopilot_plans_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_autopilot_plans_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: true
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
+      ad_autopilot_runs: {
+        Row: {
+          created_at: string
+          day: string
+          manufacturer_id: string
+          result: Json
+        }
+        Insert: {
+          created_at?: string
+          day: string
+          manufacturer_id: string
+          result?: Json
+        }
+        Update: {
+          created_at?: string
+          day?: string
+          manufacturer_id?: string
+          result?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_autopilot_runs_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "manufacturers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ad_autopilot_runs_manufacturer_id_fkey"
+            columns: ["manufacturer_id"]
+            isOneToOne: false
+            referencedRelation: "v_ai_health"
+            referencedColumns: ["manufacturer_id"]
+          },
+        ]
+      }
       ad_campaigns: {
         Row: {
           approved_at: string | null
@@ -43,6 +253,7 @@ export type Database = {
           proposed_by: string | null
           radius_km: number
           rejection_reason: string | null
+          review_changed_at: string | null
           review_note: string | null
           reviewed_at: string | null
           reviewed_by: string | null
@@ -87,6 +298,7 @@ export type Database = {
           proposed_by?: string | null
           radius_km?: number
           rejection_reason?: string | null
+          review_changed_at?: string | null
           review_note?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -131,6 +343,7 @@ export type Database = {
           proposed_by?: string | null
           radius_km?: number
           rejection_reason?: string | null
+          review_changed_at?: string | null
           review_note?: string | null
           reviewed_at?: string | null
           reviewed_by?: string | null
@@ -371,6 +584,9 @@ export type Database = {
           manufacturer_id: string
           meta_ad_id: string
           meta_adset_id: string | null
+          paused: boolean
+          sync_error: string | null
+          sync_pending: boolean
         }
         Insert: {
           ad_campaign_id: string
@@ -381,6 +597,9 @@ export type Database = {
           manufacturer_id: string
           meta_ad_id: string
           meta_adset_id?: string | null
+          paused?: boolean
+          sync_error?: string | null
+          sync_pending?: boolean
         }
         Update: {
           ad_campaign_id?: string
@@ -391,6 +610,9 @@ export type Database = {
           manufacturer_id?: string
           meta_ad_id?: string
           meta_adset_id?: string | null
+          paused?: boolean
+          sync_error?: string | null
+          sync_pending?: boolean
         }
         Relationships: [
           {
@@ -425,6 +647,7 @@ export type Database = {
       }
       ad_settings: {
         Row: {
+          autopilot_enabled: boolean
           creative_daily_cap_paise: number
           creative_monthly_limit: number
           id: boolean
@@ -434,6 +657,7 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          autopilot_enabled?: boolean
           creative_daily_cap_paise?: number
           creative_monthly_limit?: number
           id?: boolean
@@ -443,6 +667,7 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          autopilot_enabled?: boolean
           creative_daily_cap_paise?: number
           creative_monthly_limit?: number
           id?: boolean
@@ -5181,11 +5406,18 @@ export type Database = {
     }
     Functions: {
       accept_all_enhanced_photos: { Args: never; Returns: number }
+      ad_budget_changed_on: { Args: { p_ad_campaign: string }; Returns: string }
       ad_budget_guard: {
         Args: { p_extra_daily_paise: number; p_manufacturer: string }
         Returns: undefined
       }
       ad_campaign_images: { Args: { p_id: string }; Returns: string[] }
+      ad_campaign_product: {
+        Args: {
+          p_campaign: Database["public"]["Tables"]["ad_campaigns"]["Row"]
+        }
+        Returns: string
+      }
       ad_check_copy: {
         Args: {
           p_body: string
@@ -5211,6 +5443,7 @@ export type Database = {
           leads: number
           meta_ad_id: string
           orders: number
+          paused: boolean
           qualified: number
           spend_paise: number
         }[]
@@ -5225,12 +5458,14 @@ export type Database = {
           leads: number
           meta_ad_id: string
           orders: number
+          paused: boolean
           qualified: number
           spend_paise: number
         }[]
       }
       ad_launch_issues: { Args: { p_ad_campaign: string }; Returns: Json }
       ad_min_price: { Args: { p_product: string }; Returns: number }
+      ad_op_ads_synced: { Args: { p_ads: Json }; Returns: undefined }
       ad_op_created: {
         Args: {
           p_ad_campaign: string
@@ -5293,6 +5528,10 @@ export type Database = {
           p_manufacturer: string
           p_spend_cap_paise?: number
         }
+        Returns: undefined
+      }
+      ad_set_ad_paused: {
+        Args: { p_meta_ad: string; p_paused: boolean }
         Returns: undefined
       }
       ad_set_waiting: {
@@ -5399,6 +5638,125 @@ export type Database = {
       }
       auth_mid: { Args: never; Returns: string }
       auth_role: { Args: never; Returns: string }
+      autopilot_ad_failed: {
+        Args: { p_action: string; p_error: string }
+        Returns: undefined
+      }
+      autopilot_ad_load: { Args: { p_action: string }; Returns: Json }
+      autopilot_ad_made: {
+        Args: { p_action: string; p_label: string; p_meta_ad: string }
+        Returns: boolean
+      }
+      autopilot_ad_reviewed: {
+        Args: { p_action: string; p_reason?: string; p_review: string }
+        Returns: undefined
+      }
+      autopilot_ads_in_review: {
+        Args: { p_manufacturer: string }
+        Returns: Json
+      }
+      autopilot_campaigns: {
+        Args: { p_manufacturer: string }
+        Returns: {
+          approved_at: string | null
+          approved_by: string | null
+          campaign_id: string
+          category: string | null
+          check_result: Json | null
+          city: string
+          created_at: string
+          creative_overrides: Json
+          daily_budget_paise: number
+          ends_on: string | null
+          goal: string | null
+          id: string
+          language: string
+          latitude: number | null
+          launch_notes: string | null
+          launch_requested_at: string | null
+          launched_copy: Json | null
+          longitude: number | null
+          manufacturer_id: string
+          meta_adset_id: string | null
+          meta_campaign_id: string | null
+          meta_review_status: string | null
+          meta_sync_error: string | null
+          meta_sync_pending: boolean
+          meta_synced_at: string | null
+          name: string
+          optimize_for: string
+          origin: string
+          product_id: string | null
+          proposed_by: string | null
+          radius_km: number
+          rejection_reason: string | null
+          review_changed_at: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          source_campaign_id: string | null
+          starts_on: string
+          status: string
+          template_id: string
+          updated_at: string
+          waiting_reason: string | null
+          waiting_since: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "ad_campaigns"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      autopilot_creative_fits: {
+        Args: {
+          p_campaign: Database["public"]["Tables"]["ad_campaigns"]["Row"]
+          p_creative: string
+        }
+        Returns: boolean
+      }
+      autopilot_execute: { Args: { p_action: string }; Returns: undefined }
+      autopilot_hold_month: {
+        Args: { p_manufacturer: string; p_today?: string }
+        Returns: number
+      }
+      autopilot_leads: {
+        Args: { p_ad_campaign: string; p_from: string; p_to: string }
+        Returns: {
+          ad_id: string
+          orders: number
+          prospect_id: string
+          qualified: boolean
+        }[]
+      }
+      autopilot_load: {
+        Args: { p_manufacturer: string; p_today?: string }
+        Returns: Json
+      }
+      autopilot_month: {
+        Args: { p_manufacturer: string; p_today?: string }
+        Returns: Json
+      }
+      autopilot_overview: { Args: never; Returns: Json }
+      autopilot_problem: { Args: { p_manufacturer: string }; Returns: string }
+      autopilot_record: {
+        Args: {
+          p_actions: Json
+          p_day: string
+          p_manufacturer: string
+          p_notes?: Json
+        }
+        Returns: Json
+      }
+      autopilot_stop: {
+        Args: { p_manufacturer: string; p_reason: string }
+        Returns: undefined
+      }
+      autopilot_week: {
+        Args: { p_manufacturer: string; p_to: string }
+        Returns: Json
+      }
       cart_check: { Args: { p_cart: string }; Returns: Json }
       catalogue_blocker: {
         Args: {
@@ -5453,6 +5811,7 @@ export type Database = {
         Returns: undefined
       }
       catalogue_touch: { Args: { p_manufacturer: string }; Returns: undefined }
+      check_autopilots: { Args: never; Returns: number }
       claim_ai_turn: {
         Args: { p_max_attempts?: number; p_turn: string }
         Returns: {
@@ -5628,6 +5987,10 @@ export type Database = {
         }
         Returns: Json
       }
+      decide_autopilot_action: {
+        Args: { p_decision: string; p_id: string }
+        Returns: string
+      }
       decide_enhanced_photo: {
         Args: { p_product: string; p_use: boolean }
         Returns: undefined
@@ -5644,6 +6007,7 @@ export type Database = {
         }
         Returns: string
       }
+      enqueue_autopilots: { Args: { p_manufacturer?: string }; Returns: number }
       enqueue_catalogue_syncs: { Args: never; Returns: number }
       enqueue_catalogues: { Args: never; Returns: number }
       enqueue_indiamart_pulls: { Args: never; Returns: number }
@@ -6150,6 +6514,7 @@ export type Database = {
         Args: { p_decision: string; p_ids: string[]; p_reason?: string }
         Returns: Json
       }
+      save_autopilot_plan: { Args: { p_plan: Json }; Returns: undefined }
       save_creative_video: {
         Args: {
           p_move: string
@@ -6185,6 +6550,7 @@ export type Database = {
           similarity: number
         }[]
       }
+      send_autopilot_weekly: { Args: never; Returns: number }
       send_human_message: {
         Args: {
           p_body: string
@@ -6198,6 +6564,7 @@ export type Database = {
         Args: { p_id: string; p_paused: boolean }
         Returns: string
       }
+      set_autopilot: { Args: { p_on: boolean }; Returns: string }
       set_catalogue_item: {
         Args: { p_changes: Json; p_product: string }
         Returns: undefined
@@ -6322,6 +6689,7 @@ export type Database = {
           leads: number
           meta_ad_id: string
           orders: number
+          paused: boolean
           qualified: number
           spend_paise: number
         }[]
@@ -6352,6 +6720,7 @@ export type Database = {
       sysadmin_ad_settings: {
         Args: never
         Returns: {
+          autopilot_enabled: boolean
           creative_daily_cap_paise: number
           creative_monthly_limit: number
           id: boolean
@@ -6424,6 +6793,22 @@ export type Database = {
           spend_today_paise: number
           starts_on: string
           status: string
+        }[]
+      }
+      sysadmin_autopilot_available: { Args: never; Returns: boolean }
+      sysadmin_autopilots: {
+        Args: never
+        Returns: {
+          allowed_actions: string[]
+          changes_30d: number
+          last_run: string
+          manufacturer_id: string
+          manufacturer_name: string
+          monthly_budget_paise: number
+          spent_paise: number
+          status: string
+          stop_reason: string
+          undone_30d: number
         }[]
       }
       sysadmin_catalogues: {
@@ -6588,6 +6973,10 @@ export type Database = {
         Args: { p_purchase_enabled: boolean; p_purchase_min_events: number }
         Returns: undefined
       }
+      sysadmin_set_autopilot_available: {
+        Args: { p_on: boolean }
+        Returns: undefined
+      }
       sysadmin_set_business: {
         Args: { p_business_id: string; p_manufacturer: string }
         Returns: undefined
@@ -6654,6 +7043,10 @@ export type Database = {
           terms_note: string
           yield_pct: number
         }[]
+      }
+      sysadmin_stop_autopilot: {
+        Args: { p_manufacturer: string; p_reason: string }
+        Returns: undefined
       }
       sysadmin_sync_catalogue: {
         Args: { p_manufacturer: string }
@@ -6780,6 +7173,8 @@ export type Database = {
         }
         Returns: string[]
       }
+      today_ist: { Args: never; Returns: string }
+      undo_autopilot_action: { Args: { p_id: string }; Returns: undefined }
       undo_tenant_provision: {
         Args: { p_application: string }
         Returns: undefined

@@ -93,6 +93,23 @@ export interface AdsetChanges {
   ageMin?: number;
 }
 
+/** One more ad inside a running ad set. Made paused; setAdActive starts it. */
+export interface NewAd {
+  adAccountId: string;
+  pageId: string;
+  metaAdsetId: string;
+  name: string;
+  imageHash: string;
+  headline: string;
+  body: string;
+  prefilledText: string;
+  questions?: string[];
+  catalogueButton?: boolean;
+}
+
+/** What people saw of one ad over a range of days. */
+export interface AdReach { impressions: number; frequency: number; conversations: number }
+
 export type ReviewStatus = "in_review" | "approved" | "rejected" | "with_issues";
 
 /** Who a token belongs to and what it may do. `permissions` is null when Meta would not list them. */
@@ -125,6 +142,13 @@ export interface AdsProvider {
   videoStatus(videoId: string): Promise<{ state: "ready" | "processing" | "failed"; detail: string }>;
   createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign>;
   setCampaignActive(metaCampaignId: string, active: boolean): Promise<void>;
+  setAdActive(metaAdId: string, active: boolean): Promise<void>;
+  addAd(ad: NewAd): Promise<{ metaAdId: string; noButton?: string }>;
+  deleteAd(metaAdId: string): Promise<void>;
+  /** Meta's review of one ad that is switched on. */
+  reviewAd(metaAdId: string): Promise<{ status: ReviewStatus; reason: string | null }>;
+  /** Totals per ad for whole days, first to last. Reach can't be added up from single days. */
+  adReach(adAccountId: string, metaCampaignIds: string[], since: string, until: string): Promise<Record<string, AdReach>>;
   updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void>;
   insights(adAccountId: string, campaigns: CampaignRef[], days: string[]): Promise<CampaignDayInsight[]>;
   review(metaCampaignId: string): Promise<{ status: ReviewStatus; reason: string | null }>;
@@ -212,6 +236,25 @@ export class SandboxAds implements AdsProvider {
   setCampaignActive(metaCampaignId: string, active: boolean): Promise<void> {
     this.calls.push({ op: active ? "resume" : "pause", args: [metaCampaignId] });
     return Promise.resolve();
+  }
+  setAdActive(metaAdId: string, active: boolean): Promise<void> {
+    this.calls.push({ op: active ? "resumeAd" : "pauseAd", args: [metaAdId] });
+    return Promise.resolve();
+  }
+  addAd(ad: NewAd): Promise<{ metaAdId: string; noButton?: string }> {
+    this.calls.push({ op: "addAd", args: [ad.metaAdsetId, ad.name, ad.catalogueButton ?? false] });
+    return Promise.resolve({ metaAdId: `sbx-ad-${crypto.randomUUID().slice(0, 13)}` });
+  }
+  deleteAd(metaAdId: string): Promise<void> {
+    this.calls.push({ op: "deleteAd", args: [metaAdId] });
+    return Promise.resolve();
+  }
+  reviewAd(_metaAdId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
+    return Promise.resolve({ status: "approved", reason: null });
+  }
+  /** Nothing to measure: the sandbox makes up spend and chats, not how often a person saw an ad. */
+  adReach(): Promise<Record<string, AdReach>> {
+    return Promise.resolve({});
   }
   updateAdset(metaAdsetId: string, changes: AdsetChanges): Promise<void> {
     this.calls.push({ op: "updateAdset", args: [metaAdsetId, changes.dailyBudgetPaise] });

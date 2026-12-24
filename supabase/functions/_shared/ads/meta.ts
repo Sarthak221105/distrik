@@ -64,6 +64,7 @@ import {
   type AccountState,
   type AdCampaignSpec,
   type AdExtra,
+  type AdReach,
   type AdsetChanges,
   type AdsProvider,
   AdsProviderError,
@@ -73,6 +74,7 @@ import {
   type CreatedCampaign,
   type HealthReport,
   isConnectionError,
+  type NewAd,
   PURCHASE_VARIANTS,
   type PurchaseVariant,
   type ReviewStatus,
@@ -162,7 +164,7 @@ export function targetingFor(c: { latitude: number; longitude: number; radiusKm:
 }
 
 /** The ad's link_data: the WhatsApp button and either the message it fills in or the questions to tap. */
-type Words = Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions" | "catalogueButton">;
+export type Words = Pick<AdCampaignSpec, "headline" | "body" | "prefilledText" | "questions" | "catalogueButton">;
 const WA_LINK = "https://api.whatsapp.com/send";
 
 export function linkDataFor(spec: Words, imageHash: string): Json {
@@ -213,6 +215,11 @@ function welcomeFor(spec: Words, link?: string): { call_to_action: Json; page_we
   };
 }
 
+function conversationsIn(row: Json): number {
+  const actions = Array.isArray(row.actions) ? (row.actions as { action_type?: string; value?: string }[]) : [];
+  return Math.round(Number(actions.find((a) => a.action_type === CONVERSATION_ACTION)?.value ?? 0));
+}
+
 /** Sums ad level insight rows into one row per campaign and day. */
 export function aggregateInsights(rows: Json[]): CampaignDayInsight[] {
   const out = new Map<string, CampaignDayInsight>();
@@ -225,8 +232,7 @@ export function aggregateInsights(rows: Json[]): CampaignDayInsight[] {
       metaCampaignId: campaign, day, spendPaise: 0, impressions: 0, clicks: 0, conversationsStarted: 0, perAd: {},
     };
     const spend = rupeeStringToPaise(r.spend as string);
-    const actions = Array.isArray(r.actions) ? (r.actions as { action_type?: string; value?: string }[]) : [];
-    const conversations = Math.round(Number(actions.find((a) => a.action_type === CONVERSATION_ACTION)?.value ?? 0));
+    const conversations = conversationsIn(r);
     row.spendPaise += spend;
     row.impressions += Number(r.impressions ?? 0);
     row.clicks += Number(r.clicks ?? 0);
@@ -239,6 +245,18 @@ export function aggregateInsights(rows: Json[]): CampaignDayInsight[] {
     out.set(key, row);
   }
   return [...out.values()].sort((a, b) => (a.metaCampaignId + a.day).localeCompare(b.metaCampaignId + b.day));
+}
+
+/**
+ * Meta's review of one ad that should be running. Paused above it (campaign or
+ * ad set) or still pending says nothing yet, so it stays in review.
+ */
+export function reviewOfAd(ad: { effective_status?: string; ad_review_feedback?: { global?: Record<string, string> } }): { status: ReviewStatus; reason: string | null } {
+  const reason = [...new Set(Object.values(ad.ad_review_feedback?.global ?? {}))].join(" ").slice(0, 500) || null;
+  const s = ad.effective_status ?? "";
+  return s === "DISAPPROVED" ? { status: "rejected", reason }
+    : s === "WITH_ISSUES" ? { status: "with_issues", reason }
+    : s === "ACTIVE" || s === "PREAPPROVED" ? { status: "approved", reason: null } : { status: "in_review", reason };
 }
 
 /** Meta's review of a campaign's ads, reduced to one status. */
@@ -413,6 +431,22 @@ export class MetaMarketingApi implements AdsProvider {
       : { variant: null, detail: `Meta refused both forms. ${refused.join(" | ")}`.slice(0, 600) };
   }
 
+  /**
+   * Makes a creative; a "View catalogue" button Meta refuses is left out. The
+   * code does not matter: Meta also answers "no permission" or "try later" for
+   * a feature an account does not have.
+   */
+  private async creative<W extends Words>(account: string, page: string, name: string, words: W, story: (w: W) => Json): Promise<{ id: string; noButton?: string }> {
+    const make = async (w: W) => String((await this.call("POST", `${account}/adcreatives`, { name, object_story_spec: { page_id: page, ...story(w) } })).id);
+    try {
+      return { id: await make(words) };
+    } catch (e) {
+      if (!words.catalogueButton || !(e instanceof AdsProviderError) || ["token_missing", "token_invalid"].includes(e.code)) throw e;
+      // If this fails too, the button was not the reason, and that is what is reported.
+      return { id: await make({ ...words, catalogueButton: false }), noButton: e.message };
+    }
+  }
+
   async createCampaign(spec: AdCampaignSpec): Promise<CreatedCampaign> {
     if (spec.imageHashes.length === 0) {
       throw new AdsProviderError("image_required", "The ad template has no image; add one in the template library");
@@ -432,24 +466,13 @@ export class MetaMarketingApi implements AdsProvider {
       const ads: CreatedCampaign["ads"] = [];
       // One refusal is enough: the rest of the campaign goes without the button.
       let words: AdCampaignSpec = spec, noButton: string | undefined;
-      const creativeOf = async (label: string, story: (w: AdCampaignSpec) => Json): Promise<Json> => {
-        const make = () => this.call("POST", `${act}/adcreatives`, { name: `${spec.name} · ${label}`, object_story_spec: { page_id: spec.pageId, ...story(words) } });
-        try {
-          return await make();
-        } catch (e) {
-          // Whatever the code: Meta also answers "no permission" or "try later" for a feature an account does not have.
-          if (!words.catalogueButton || !(e instanceof AdsProviderError) || ["token_missing", "token_invalid"].includes(e.code)) throw e;
-          const before = words;
+      const creativeOf = async (label: string, story: (w: AdCampaignSpec) => Json): Promise<string> => {
+        const made = await this.creative(act, spec.pageId, `${spec.name} · ${label}`, words, story);
+        if (made.noButton) {
           words = { ...words, catalogueButton: false };
-          try {
-            const made = await make();
-            noButton = e.message;
-            return made;
-          } catch (again) {
-            words = before; // the button was not the reason
-            throw again;
-          }
+          noButton = made.noButton;
         }
+        return made.id;
       };
       for (const [i, hash] of spec.imageHashes.slice(0, 4).entries()) {
         const label = `Creative ${String.fromCharCode(65 + i)}`;
@@ -457,7 +480,7 @@ export class MetaMarketingApi implements AdsProvider {
         const ad = await this.call("POST", `${act}/ads`, {
           name: `${spec.name} · ${label}`,
           adset_id: adsetId,
-          creative: { creative_id: String(creative.id) },
+          creative: { creative_id: creative },
           status: spec.allPaused ? "PAUSED" : "ACTIVE",
         });
         ads.push({ metaAdId: String(ad.id), label });
@@ -470,7 +493,7 @@ export class MetaMarketingApi implements AdsProvider {
           const ad = await this.call("POST", `${act}/ads`, {
             name: `${spec.name} · ${label}`,
             adset_id: adsetId,
-            creative: { creative_id: String(creative.id) },
+            creative: { creative_id: creative },
             status: spec.allPaused ? "PAUSED" : "ACTIVE",
           });
           ads.push({ metaAdId: String(ad.id), label, extra: i });
@@ -490,6 +513,46 @@ export class MetaMarketingApi implements AdsProvider {
 
   async setCampaignActive(metaCampaignId: string, active: boolean): Promise<void> {
     await this.call("POST", metaCampaignId, { status: active ? "ACTIVE" : "PAUSED" });
+  }
+
+  async setAdActive(metaAdId: string, active: boolean): Promise<void> {
+    await this.call("POST", metaAdId, { status: active ? "ACTIVE" : "PAUSED" });
+  }
+
+  async addAd(x: NewAd): Promise<{ metaAdId: string; noButton?: string }> {
+    const act = this.act(x.adAccountId);
+    const c = await this.creative(act, x.pageId, x.name, x as Words, (w) => ({ link_data: linkDataFor(w, x.imageHash) }));
+    const ad = await this.call("POST", `${act}/ads`, { name: x.name, adset_id: x.metaAdsetId, creative: { creative_id: c.id }, status: "PAUSED" });
+    return { metaAdId: String(ad.id), ...(c.noButton ? { noButton: c.noButton } : {}) };
+  }
+
+  async deleteAd(metaAdId: string): Promise<void> {
+    await this.call("DELETE", metaAdId);
+  }
+
+  async reviewAd(metaAdId: string): Promise<{ status: ReviewStatus; reason: string | null }> {
+    return reviewOfAd(await this.call("GET", metaAdId, { fields: "effective_status,ad_review_feedback" }));
+  }
+
+  async adReach(adAccountId: string, metaCampaignIds: string[], since: string, until: string): Promise<Record<string, AdReach>> {
+    const out: Record<string, AdReach> = {};
+    if (!metaCampaignIds.length) return out;
+    // Without time_increment Meta gives one row per ad for the whole range, with people counted once.
+    let res = await this.call("GET", `${this.act(adAccountId)}/insights`, {
+      level: "ad",
+      time_range: { since, until },
+      fields: "ad_id,impressions,frequency,actions",
+      filtering: [{ field: "campaign.id", operator: "IN", value: metaCampaignIds }],
+      limit: "500",
+    });
+    for (let page = 0; ; page++) {
+      for (const r of (res.data ?? []) as Json[]) {
+        out[String(r.ad_id)] = { impressions: Number(r.impressions ?? 0), frequency: Number(r.frequency ?? 0), conversations: conversationsIn(r) };
+      }
+      const next = (res.paging as Json | undefined)?.next as string | undefined;
+      if (!next || page >= 20) return out;
+      res = await this.call("GET", next);
+    }
   }
 
   /** Removes the campaign with its ad sets and ads. */

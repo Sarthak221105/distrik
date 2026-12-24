@@ -6,7 +6,8 @@
 // which charges only the difference from what was charged before, pauses
 // campaigns when the wallet runs low, and so on. Then it reads Meta's review
 // of new campaigns and resets the ad account's lifetime spend cap so Meta
-// cannot spend more than the wallet holds.
+// cannot spend more than the wallet holds. The nightly run also looks again at
+// ads Meta had approved, and then wakes the autopilot (ads-autopilot).
 
 import { shouldUpdateSpendCap } from "../_shared/ads/money.ts";
 import { lastDaysIst } from "../_shared/ads/location.ts";
@@ -57,6 +58,7 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
 
       // 1. Spend per campaign and day -> wallet
       const days = lastDaysIst(Math.min(Math.max(Number(job.days) || 2, 1), 28));
+      const nightly = days.length >= 28;
       const byMeta = new Map(t.campaigns.map((c) => [c.meta_campaign_id, c]));
       const rows = await provider.insights(
         t.ad_account_id,
@@ -83,9 +85,17 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
 
       // 2. Meta's ad review for campaigns not settled yet
       for (const c of t.campaigns) {
-        if (c.meta_review_status === "approved" || c.meta_review_status === "rejected") continue;
+        // Meta can change its mind about an approved ad: looked at again every night.
+        if (c.meta_review_status === "rejected" || (c.meta_review_status === "approved" && (!nightly || !["active", "approved"].includes(c.status)))) continue;
         const review = await provider.review(c.meta_campaign_id);
         await rpc(svc, "ad_op_review", { p_ad_campaign: c.ad_campaign_id, p_review: review.status, p_reason: review.reason });
+      }
+
+      // New images the autopilot put into running campaigns: approved, the old one stops; refused, the new one does.
+      const added = await rpc<{ action_id: string; meta_ad_id: string }[]>(svc, "autopilot_ads_in_review", { p_manufacturer: mid });
+      for (const a of added) {
+        const review = await provider.reviewAd(a.meta_ad_id);
+        await rpc(svc, "autopilot_ad_reviewed", { p_action: a.action_id, p_review: review.status, p_reason: review.reason });
       }
 
       // 3. Spend cap: what was spent plus what the wallet holds above the threshold
@@ -112,6 +122,7 @@ serveWorker<{ manufacturer_id?: string; days?: number }>({
         p_amount_spent_paise: account.amountSpentPaise,
         p_spend_cap_paise: decision.update ? Number(target) : null,
       });
+      if (nightly) await rpc(svc, "enqueue_autopilots", { p_manufacturer: mid });
       log.info("ad_sync_done", { provider: provider.name, days: days.length, rows: recorded, cap: decision.reason });
     } catch (e) {
       // Nothing is connected: skip quietly, there is nothing to alert about.

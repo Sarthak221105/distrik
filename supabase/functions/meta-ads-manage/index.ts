@@ -7,6 +7,10 @@
 //              switch the campaign on
 //   activate - should run: push budget, end date and radius, switch on
 //   pause    - should not run (paused, low balance, ended): switch off
+// Either way single ads switched on or off since then follow (a losing image,
+// or one replaced). { op: "add_ad", action_id } puts one more approved image
+// into a running campaign for the autopilot; the old one is only paused once
+// Meta has approved the new one (meta-insights-sync).
 // A launch with no token, a refused token or missing assets is not a failure:
 // the campaign waits (ad_op_waiting) and an admin confirms it once Meta is
 // connected. Pausing or changing a campaign already on Meta still alerts,
@@ -71,6 +75,7 @@ interface Loaded {
   } | null;
   whatsapp_display_number: string | null;
   manufacturer_name: string | null;
+  ads: { meta_ad_id: string; label: string | null; paused: boolean }[];
   product: { name: string; unit: string; distributor_price_paise: number | null; moq: number; image_paths: string[] } | null;
 }
 
@@ -163,6 +168,65 @@ async function loadExtras(ctx: JobContext, provider: AdsProvider, account: strin
   return { extras, used, notes };
 }
 
+/** What the buyer can tap in this ad. The same rules for a new campaign and for one more image in it. */
+async function greeting(ctx: JobContext, provider: AdsProvider, l: Pick<Loaded, "campaign" | "template">) {
+  const t = l.template!;
+  const questions = questionsFor(t, l.campaign.language ?? "en");
+  // Checked when the template is saved; a buyer must never lose the way to opt in.
+  if (questions.length && !questions[0].toLowerCase().includes(t.consent_phrase.toLowerCase())) {
+    throw new PermanentError("The template's first question no longer has its opt-in line");
+  }
+  // The button is an extra: anything missing means an ad without it, never a blocked launch.
+  const shop = await rpc<{ ready: boolean; sandbox?: boolean }>(ctx.svc, "catalogue_ready", { p_manufacturer: l.campaign.manufacturer_id }).catch(() => ({ ready: false, sandbox: false }));
+  return { questions, catalogueButton: t.catalogue_button && !questions.length && shop.ready && Boolean(shop.sandbox) === (provider.name === "sandbox") };
+}
+
+/** Single ads switched on or off. One Meta refuses is noted and reported; it must not hold up the campaign. */
+async function syncAds(ctx: JobContext, provider: AdsProvider, ads: Loaded["ads"]): Promise<string[]> {
+  const done: { meta_ad_id: string; paused: boolean; error?: string }[] = [];
+  try {
+    for (const ad of ads) {
+      try {
+        await provider.setAdActive(ad.meta_ad_id, !ad.paused);
+        done.push({ meta_ad_id: ad.meta_ad_id, paused: ad.paused });
+      } catch (e) {
+        if (!(e instanceof AdsProviderError) || e.retryable || isConnectionError(e)) throw e;
+        done.push({ meta_ad_id: ad.meta_ad_id, paused: ad.paused, error: `Could not ${ad.paused ? "pause" : "start"} ${ad.label ?? "an image"}: ${(e as Error).message}` });
+      }
+    }
+  } finally {
+    if (done.length) await rpc(ctx.svc, "ad_op_ads_synced", { p_ads: done });
+  }
+  return done.flatMap((d) => d.error ?? []);
+}
+
+/** Puts one more image into a running campaign for the autopilot. */
+async function addAdJob(actionId: string, ctx: JobContext) {
+  const { svc } = ctx;
+  const job = await rpc<{ go: boolean; ad_campaign_id: string; path: string; label: string; copy: TemplateCopy | null }>(svc, "autopilot_ad_load", { p_action: actionId });
+  if (!job.go) return; // undone or switched off meanwhile
+  try {
+    const l = await rpc<Loaded>(svc, "ad_op_load", { p_ad_campaign: job.ad_campaign_id });
+    if (!l.template || !l.campaign.meta_adset_id || !l.assets?.ad_account_id || !l.assets.page_id) throw new PermanentError("The campaign is not on Meta");
+    const provider = await getAdsProvider(l.assets.token_ref);
+    // The words the running images have: only the picture is new.
+    const copy = job.copy ?? finalCopy(l);
+    const made = await provider.addAd({
+      adAccountId: l.assets.ad_account_id, pageId: l.assets.page_id, metaAdsetId: l.campaign.meta_adset_id, name: `${l.campaign.name} · ${job.label}`,
+      imageHash: await provider.uploadImage(l.assets.ad_account_id, await readFile(ctx, job.path), job.path.split("/").pop()!),
+      headline: copy.headline, body: copy.body, prefilledText: copy.prefilled_text, ...(await greeting(ctx, provider, l)),
+    });
+    const wanted = await rpc<boolean>(svc, "autopilot_ad_made", { p_action: actionId, p_meta_ad: made.metaAdId, p_label: job.label });
+    if (!wanted) await provider.deleteAd(made.metaAdId); // taken back while it was being made; it never ran
+    ctx.log.info("autopilot_ad_added", { action_id: actionId, provider: provider.name, wanted });
+  } catch (e) {
+    const permanent = e instanceof PermanentError || (e instanceof AdsProviderError && !e.retryable);
+    if (permanent || ctx.readCt >= MAX_ATTEMPTS) await rpc(svc, "autopilot_ad_failed", { p_action: actionId, p_error: errorMessage(e) });
+    if (permanent) throw new PermanentError(errorMessage(e));
+    throw e;
+  }
+}
+
 async function campaignJob(adCampaignId: string, ctx: JobContext) {
   const { svc } = ctx;
   const log = ctx.log.child({ ad_campaign_id: adCampaignId });
@@ -214,14 +278,6 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         }
         purchase = { datasetId: loaded.assets.dataset_id, variant: check.variant };
       }
-      const questions = questionsFor(t, c.language ?? "en");
-      // Checked when the template is saved; a buyer must never lose the way to opt in.
-      if (questions.length && !questions[0].toLowerCase().includes(t.consent_phrase.toLowerCase())) {
-        throw new PermanentError("The template's first question no longer has its opt-in line");
-      }
-      // The button is an extra: anything missing means an ad without it, never a blocked launch.
-      const shop = await rpc<{ ready: boolean; sandbox?: boolean }>(svc, "catalogue_ready", { p_manufacturer: c.manufacturer_id }).catch(() => ({ ready: false, sandbox: false }));
-      const catalogueButton = t.catalogue_button && !questions.length && shop.ready && Boolean(shop.sandbox) === (provider.name === "sandbox");
       const spec: AdCampaignSpec = {
         adCampaignId: c.id,
         adAccountId: loaded.assets.ad_account_id,
@@ -238,8 +294,7 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
         body: copy.body,
         imageHashes: hashes,
         prefilledText: copy.prefilled_text,
-        questions,
-        catalogueButton,
+        ...(await greeting(ctx, provider, loaded)),
         purchase,
         ageMin: loaded.template?.default_targeting?.age_min,
         extras,
@@ -287,7 +342,9 @@ async function campaignJob(adCampaignId: string, ctx: JobContext) {
     } else {
       await provider.setCampaignActive(c.meta_campaign_id, false);
     }
+    const stuck = await syncAds(ctx, provider, loaded.ads);
     const outcome = await rpc<string>(svc, "ad_op_done", { p_ad_campaign: c.id, p_applied: loaded.action, p_seen_updated_at: c.updated_at });
+    if (stuck.length) await rpc(svc, "ad_op_failed", { p_ad_campaign: c.id, p_error: stuck.join(" "), p_final: true });
     log.info("ad_campaign_synced", { provider: provider.name, action: loaded.action, outcome });
   } catch (e) {
     if (loaded.action === "create" && isConnectionError(e)) {
@@ -326,7 +383,7 @@ async function healthJob(manufacturerId: string, ctx: JobContext) {
   ctx.log.info("meta_health_checked", { manufacturer_id: manufacturerId, ok: report.ok });
 }
 
-serveWorker<{ ad_campaign_id?: string; op?: string; manufacturer_id?: string }>({
+serveWorker<{ ad_campaign_id?: string; op?: string; manufacturer_id?: string; action_id?: string }>({
   name: "meta-ads-manage",
   queue: "ad_ops",
   vt: 180,
@@ -337,6 +394,10 @@ serveWorker<{ ad_campaign_id?: string; op?: string; manufacturer_id?: string }>(
     if (job?.op === "health") {
       if (!job.manufacturer_id) throw new PermanentError("health job has no manufacturer_id");
       return await healthJob(job.manufacturer_id, ctx);
+    }
+    if (job?.op === "add_ad") {
+      if (!job.action_id) throw new PermanentError("add_ad job has no action_id");
+      return await addAdJob(job.action_id, ctx);
     }
     if (!job?.ad_campaign_id) throw new PermanentError("job has no ad_campaign_id");
     return await campaignJob(job.ad_campaign_id, ctx);

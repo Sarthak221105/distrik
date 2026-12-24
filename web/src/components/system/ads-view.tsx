@@ -14,6 +14,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, NativeSelect } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { ManufacturerSelect } from "@/components/system/admin-utils";
+import { Autopilots } from "@/components/system/autopilots";
 import { AdReviewQueue } from "@/components/system/ad-review-queue";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { unwrap } from "@/lib/errors";
@@ -286,6 +287,7 @@ export function AdsView({ focus }: { focus?: string }) {
           {showing && <CreativeResults rows={creativesOf(showing.ad_campaign_id)} />}
         </DialogContent>
       </Dialog>
+      <Autopilots />
       <MapAdDialog row={mapping} onClose={() => setMapping(null)} />
     </div>
   );
