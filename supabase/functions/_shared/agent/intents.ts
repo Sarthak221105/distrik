@@ -185,7 +185,7 @@ const BUSINESS: Record<string, string> = { "रिटेलर": "retailer", "�
 
 const SHOP_WORD = /(?<![\p{L}\p{M}])(kirana|karyana|stores?|traders?|trading|mart|general|provisions?|mills?|agenc(y|ies)|enterprises?|bhandar|shop|sons|brothers|bros|supermarket|distributors?|wholesale(rs?)?|suppliers?|emporium|dukaan|dukan|किराना|स्टोर|स्टोर्स|ट्रेडर्स|भंडार|दुकान|एजेंसी)(?![\p{L}\p{M}])/iu;
 /** Words of a sentence, not of a name or a place. */
-const SENTENCE = /(?<![\p{L}\p{M}])(kya|hain?|ho|hu|hoon|closed|open|band|khula|khuli|pe|aao|aaiye|liye|visit|come|aana|me|mein|near|paas|batao|bata|bataiye|karo|karte|karna|kar|baat|kal|abhi|busy|rates?|price|bhav|chahiye|bhejo|bhej|send|not|nahi|interested|thanks?|call|later|tomorrow|want|need|please|how|what|when|why|which|is|are|was|have|you|your|litres?|liters?|ltr|ml|kg|gms?|grams?|cartons?|jars?|bottles?|packs?|morning|evening|order|quotation|credit|sample|क्या|है|हैं|चाहिए|भेजो|बताओ|नहीं)(?![\p{L}\p{M}])/iu;
+const SENTENCE = /(?<![\p{L}\p{M}])(kya|hain?|ho|hu|hoon|closed|open|band|khula|khuli|pe|aao|aaiye|liye|visit|come|aana|batao|bata|bataiye|karo|karte|karna|kar|baat|kal|abhi|busy|rates?|price|bhav|chahiye|bhejo|bhej|send|not|nahi|interested|thanks?|call|later|tomorrow|want|need|please|how|what|when|why|which|is|are|was|have|you|your|litres?|liters?|ltr|ml|kg|gms?|grams?|cartons?|jars?|bottles?|packs?|morning|evening|order|quotation|credit|sample|क्या|है|हैं|चाहिए|भेजो|बताओ|नहीं)(?![\p{L}\p{M}])/iu;
 const SHOP_LABEL = /^\s*(my shop( name)?( is)?|shop( name)?|firm( name)?|(meri |hamari )?dukaan( ka naam)?|name)\s*[:\-]?\s+/i;
 
 /**
@@ -197,13 +197,13 @@ export function shopAnswer(raw: string): { shop: string; area: string } | null {
   if (!m || new RegExp(String.raw`\d+\s*` + QTY_UNIT, "i").test(raw)) return null;
   const clean = (s: string) => s.replace(SHOP_LABEL, "").replace(/^\s*(area|address|we are|i am|from)\s*[:\-]?\s+/i, "").replace(/\s+hai\s*[.!]*$/i, "").replace(/[\s.!]+$/, "").trim();
   const shop = clean(m[1]), area = clean(m[2]);
-  if (shop.length < 2 || (!shop.includes(" ") && shop.replace(SHOP_WORD, "") === "") || area.length < 2 || !(SHOP_LABEL.test(m[1]) || SHOP_WORD.test(shop)) || SENTENCE.test(shop) || SENTENCE.test(area)) return null;
+  if (shop.length < 2 || /^(me|mein|near|pe|par|paas) (?!&|and )/i.test(shop) || (!shop.includes(" ") && shop.replace(SHOP_WORD, "") === "") || area.length < 2 || !(SHOP_LABEL.test(m[1]) || SHOP_WORD.test(shop)) || SENTENCE.test(shop) || SENTENCE.test(area)) return null;
   return { shop, area };
 }
 
 const OBSTACLES: [NonNullable<Intents["obstacle"]>, RegExp][] = [
   ["area", /(don'?t|do not|not|no) (deliver|supply|delivery|available)[^.]{0,25}(here|area|city|town|village)|(yahan|yaha|area|sheher|shahar|gaon) ?(me|mein|par|pe)? (delivery|supply|maal)? ?(nahi|nahin|nhi)(?! (hu|hoon|hun|tha|thi|rahunga)(?![a-z]))|too far|bahut door|यहाँ.{0,12}(डिलीवरी|सप्लाई) नहीं|बहुत दूर/],
-  ["moq", /(minimum|moq|min\.?)[^.]{0,30}(too (high|much|big|large)|(zyada|jyada)(?! bhi)|bahut(?! (kam|accha|acha|theek))|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)/],
+  ["moq", /(minimum|moq|min\.?)(?:(?!rate|price|batao|kya|\?)[^.]){0,30}(too (high|much|big|large)|(zyada|jyada)(?! bhi)|bahut(?! (kam|accha|acha|theek))|ज़्यादा)|(itna|itni|इतना|इतनी) (saara |zyada |jyada )?(maal|quantity|stock|माल)[^.]{0,12}(nahi|nahin|nhi|नहीं)|too (much|big) (a )?(quantity|order)|(can'?t|cannot) (buy|order|take|stock) (so|that|this) (much|many)/],
   ["price", /(?<![a-z])(mehn?ga|mehenga|mahanga|costly|expensive|too high|too costly|margin (bahut )?kam(?! (nahi|na |mat|nhi))|low margin|no margin)(?![a-z])|(rate|price|bhav|daam)[^.]{0,12}(zyada|jyada|high) (hai|h|lag)|(sasta|cheaper)[^.]{0,20}(mil raha|mil rahi|milta|elsewhere|getting)|getting[^.]{0,20}cheaper|महंगा|महँगा/],
   ["product", /(not what i|not the (product|item) i|don'?t (sell|stock|keep|deal in) (this|these|it)|looking for (a |some )?(different|other|another)(?! (\d|order|cartons?|lot|batch))|(ye|yeh|is) (product|item|maal) nahi (chahiye|chalta|bikta)|doosra (product|item|brand) chahiye|dusra (product|item|brand) chahiye|(product|quality) pasand nahi|ये (प्रोडक्ट|माल) नहीं)/],
 ];

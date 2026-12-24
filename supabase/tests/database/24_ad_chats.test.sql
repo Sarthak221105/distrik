@@ -244,6 +244,11 @@ update prospects set stage = 'lost', lost_reason = 'product', lost_reason_by = '
 select pg_temp.writes('gone', '919811100045', 'stop messages') is not null as ok;
 select is((select stage || '/' || lost_reason from prospects where id = pg_temp.id('gone_p')), 'lost/product', 'STOP does not reopen a lost lead');
 
+-- The agent understood a no in words no list has: offers end too
+select pg_temp.fresh('heard', '919811100048') is not null as ok;
+select note_lost_reason(pg_temp.id('heard_p'), 'other', true) is null as ok;
+select is((select consent_status_for(contact_id, channel)::text from conversations where id = pg_temp.id('heard')) || '/' || pg_temp.over('heard'), 'engaged/declined/0', 'no more offers or follow-ups, answers go on');
+
 -- A no after a person took over is for good
 select pg_temp.fresh('later', '919811100035') is not null as ok;
 select enqueue_outbound_message(pg_temp.id('later'), 'I will call you', p_actor => 'owner') is not null as ok;
@@ -266,19 +271,22 @@ select is((select array_agg(x) from unnest(array['STOP', 'stop.', 'STOP please',
   'Stop messaging me on WhatsApp', 'kindly stop sending messages on whatsapp', 'stop calling me', 'Stop sending me these messages again and again', 'message na bhejein', 'aap message mat bhejo', 'ye message band karo', 'msg mat karo yaar',
   'कृपया संदेश न भेजें', 'I don''t want to receive messages', 'I dont want to receive any messages from you', 'Never message me again', 'Stop msging me', 'wrong number, stop', 'STOP. Wrong number', 'No messages please',
   'Please remove my number from your database', 'message bandh karo', 'message karna bandh karo', 'message band kr do', 'message nahi bhejo', 'message nahi karna', 'mera number delete karo', 'mera number hata do', 'pareshan mat karo', 'मुझे परेशान मत करो',
-  'Not interested. Don''t message again.', 'wrong number hai bhai band karo', 'baar baar message mat karo', 'message na karo', 'opt me out', 'no more messages please', 'stop these messages', 'whatsapp messages nahi chahiye']) x where not is_stop_message(x)), null, 'all of these stop');
+  'Not interested. Don''t message again.', 'wrong number hai bhai band karo', 'baar baar message mat karo', 'I no longer want messages', 'No need to message me', 'mera number hata dijiye', 'mera no delete kar do', 'message karna chhod do', 'मैसेज बन्द करो', 'मैसेज नहीं भेजो', 'message na karo', 'opt me out', 'no more messages please', 'stop these messages', 'whatsapp messages nahi chahiye']) x where not is_stop_message(x)), null, 'all of these stop');
 select is((select array_agg(x) from unnest(array['Don''t stop the supply', 'shop near bus stop', 'stop, wrong product sent', 'ok', '', 'please send rates', 'oil band hai kya', 'why did you stop supply', 'non stop chalta hai',
   'don''t send the 5 litre jar', 'abhi maal mat bhejo', 'dukaan band hai',
   'Don''t send now', 'Please don''t send now', 'dont send more', 'don''t send these', 'ok dont send', 'stop it', 'stop this', 'ok मत करो', 'abhi mat bhejo', 'don''t stop', 'stop mat karo', 'message karo na', 'not interested', 'ye band karo',
   'don''t send message, send rates', 'please message me', repeat('stop ', 60), 'message mat band karo', 'messages band mat karo', 'whatsapp karo, text mat karo', 'dont text, whatsapp me',
   'don''t contact now, message again', 'Don''t message now', 'offer nahi chahiye', 'no more offers', 'don''t want to stop', 'my whatsapp number band', 'don''t call, message me', 'stop, call me', 'I want messages', 'Don''t call, send message', 'Please don''t call, message', 'Do not call, please send message on WhatsApp', 'stop calling, send message', 'Call mat kijiye, message kijiye', 'call mat karna, message karna',
-  'Don''t message, please call', 'message na karein, call karein', 'no need to stop', 'message nahi mila', 'I did not get your message']) x where is_stop_message(x)), null, 'none of these do');
-select is((select array_agg(x) from unnest(array['no more offers', 'offer nahi chahiye', 'please do not send me offers', 'stop it', 'Stop it please', 'don''t message now', 'don''t call me', 'please stop i already have supplier', 'please stop. I closed my shop', 'list se hatao', 'message mat karo, call karo', 'please unsubscribe this shop from the list',
+  'Don''t message, please call', 'message na karein, call karein', 'no need to stop', 'message nahi mila', 'I did not get your message', 'I don''t get your message', 'I don''t receive messages on this number', 'Please don''t send wrong again', 'galat mat bhejna', 'galat hai, mat bhejo',
+  'stop for now', 'abhi stop karo', 'whatsapp mat karo, sms karo', 'don''t contact on this number, contact on my number', 'Wrong number pe mat bhejna, is number pe bhejna']) x where is_stop_message(x)), null, 'none of these do');
+select is((select array_agg(x) from unnest(array['no more offers', 'offer nahi chahiye', 'please do not send me offers', 'stop it', 'Stop it please', 'don''t message now', 'don''t call me', 'please stop i already have supplier', 'please stop. I closed my shop', 'list se hatao', 'Please take me off your list', 'We do not wish to receive messages', 'I don''t want to be contacted', 'Please don''t bother me', 'Why are you messaging me? Stop', 'aap message kyu kar rahe ho, band karo', 'kuch mat bhejo', 'DND',
+  'मेरा नंबर हटा दो', 'मुझे तंग मत करो', 'remove my number please, not interested', 'message mat karo, call karo', 'please unsubscribe this shop from the list',
   'stop sending so many messages to my shop']) x where not is_stop_hint(x)), null, 'these end offers and follow-ups, not answers');
 select is((select array_agg(x) from unnest(array['Don''t stop the supply', 'shop near bus stop', 'stop, wrong product sent', 'message karo na', 'messages band mat karo', 'please send rates', 'don''t send the 5 litre jar', 'Don''t send now', 'dukaan band hai',
   'Hi, please send me rates and offers', 'why did you stop supply', 'credit nahi chahiye', 'I don''t need credit, send me offers', 'ok', 'whatsapp karo, text mat karo',
   'Don''t call, send message', 'call mat karo, message bhejo', 'Call na karein, message karein', 'stop calling, send message', 'कॉल मत करो, मैसेज भेजो', 'My shop is near bus stop, message me the rate', 'Non stop supply chahiye, message karo', 'one stop shop, send offers',
-  'stop message aaya tha kya?', 'Whatsapp par bill mat bhejo, email karo', 'no need to stop', 'Stop. Send 20 cartons only', 'please stop delivery', 'message nahi mila', 'no more offers?']) x where is_stop_hint(x)), null, 'these end nothing');
+  'stop message aaya tha kya?', 'Whatsapp par bill mat bhejo, email karo', 'no need to stop', 'Stop. Send 20 cartons only', 'please stop delivery', 'don''t send anything now, will confirm tomorrow', 'Dont send anything before payment', 'I don''t need anything else', 'Please block me 50 cartons at this rate', 'Remove my number from invoice', 'number delete ho gaya, dubara bhejo',
+  'I don''t get your message', 'galat hai, mat bhejo', 'message nahi mila', 'no more offers?']) x where is_stop_hint(x)), null, 'these end nothing');
 select pg_temp.fresh('hint', '919811100046') is not null as ok;
 select is(pg_temp.writes('hint', '919811100046', 'no more offers please') ->> 'consent', 'engaged', 'the opt in to offers ends');
 select is(pg_temp.over('hint'), 'declined/0', 'and so does the plan');

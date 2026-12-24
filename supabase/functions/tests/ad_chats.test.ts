@@ -183,4 +183,8 @@ Deno.test("needing credit or missing a sample is not turning it down", () => {
   assertEquals(detectIntents("MOQ, bahut zyada hai").obstacle, "moq");
   assertEquals(detectIntents("dusre se sasta mil raha hai aapka rate high hai").obstacle, "price");
   assertEquals(detectIntents("I will send you a legal notice. " + "rate batao ".repeat(300)).legal, true);
+  for (const t of ["minimum rate batao, zyada maal lenge", "minimum order kya hai, zyada quantity chahiye", "moq batao bahut jaldi chahiye"]) assertEquals(detectIntents(t).obstacle, null, t);
+  assertEquals(shopAnswer("Gupta Kirana, near station"), { shop: "Gupta Kirana", area: "near station" });
+  assertEquals(shopAnswer("Gupta Kirana, station ke paas"), { shop: "Gupta Kirana", area: "station ke paas" });
+  assertEquals(shopAnswer("Me & Sons Traders, Pune"), { shop: "Me & Sons Traders", area: "Pune" });
 });

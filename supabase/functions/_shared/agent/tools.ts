@@ -150,7 +150,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "record_lost_reason",
     description:
-      "Record what keeps this buyer from ordering, when they say it: price too high, we don't deliver to their area, minimum order too big, or the product isn't what they need. Set said_no only when they clearly say they are not interested; follow-ups then stop.",
+      "Record what keeps this buyer from ordering, when they say it: price too high, we don't deliver to their area, minimum order too big, or the product isn't what they need. Set said_no only when they clearly say they are not interested in buying at all, or ask in any words or language not to be messaged; follow-ups and offers then stop, and you can still answer them.",
     input_schema: {
       type: "object",
       properties: { reason: { type: "string", enum: [...LOST_REASONS] }, said_no: { type: "boolean" } },
